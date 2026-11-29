@@ -2014,8 +2014,24 @@ async fn fetch_bytes(client: &Client, url: &str) -> Result<Vec<u8>, String> {
     if !resp.status().is_success() {
         return Err(format!("HTTP {} from {}", resp.status(), url));
     }
-    Ok(resp.bytes().await.map_err(|e| e.to_string())?.to_vec())
+    // Read in chunks and stop at the cap: a server that streams without end must not fill memory
+    // before the SHA-256 check gets a chance to reject the file.
+    if resp.content_length().is_some_and(|n| n > MAX_HELPER_DOWNLOAD) {
+        return Err(format!("{} is larger than {} MB", url, MAX_HELPER_DOWNLOAD / 1_000_000));
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let mut resp = resp;
+    while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
+        if out.len() as u64 + chunk.len() as u64 > MAX_HELPER_DOWNLOAD {
+            return Err(format!("{} is larger than {} MB", url, MAX_HELPER_DOWNLOAD / 1_000_000));
+        }
+        out.extend_from_slice(&chunk);
+    }
+    Ok(out)
 }
+
+/// Largest helper download (yt-dlp, ffmpeg and their checksum files) kept in memory.
+const MAX_HELPER_DOWNLOAD: u64 = 400_000_000;
 
 /// Returns a usable ffmpeg path, installing gyan.dev's essentials build (SHA-256 verified) if needed.
 async fn ensure_ffmpeg(client: &Client, status: &Arc<Mutex<String>>) -> Result<PathBuf, String> {
