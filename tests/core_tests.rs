@@ -1412,3 +1412,18 @@ fn arc_for_windows_profile_is_found_by_package_prefix() {
     assert_eq!(importer::arc_user_data(&empty), None);
     let _ = std::fs::remove_dir_all(&base);
 }
+
+#[test]
+fn the_controls_menu_is_grouped() {
+    let ui = include_str!("../src/ui_chrome.rs");
+    let menu = ui.split("<div id=\"panel-controls\"").nth(1).expect("controls panel").split("<!-- Panel B").next().unwrap();
+    let pos = |s: &str| menu.find(s).unwrap_or_else(|| panic!("missing {s}"));
+    // Groups in reading order; the site card holds only what acts on the site.
+    assert!(pos(">View</div>") < pos(">This page</div>") && pos(">This page</div>") < pos(">Browser</div>") && pos(">Browser</div>") < pos(">Settings</div>"));
+    let site = menu.split("id=\"site-domain-title\"").nth(1).unwrap().split("id=\"site-toggles-grid\"").next().unwrap();
+    assert!(site.contains("btn-clear-site-data") && !site.contains("toggleDrawer(") && !site.contains("NEW_WINDOW"));
+    // Handlers elsewhere look these up by id.
+    for id in ["btn-reader-toggle", "btn-split-toggle", "menu-speed-btn", "btn-update-filters", "theme-seg", "global-toggles-grid"] {
+        assert!(menu.contains(&format!("id=\"{id}\"")), "{id} kept");
+    }
+}
