@@ -1427,3 +1427,28 @@ fn the_controls_menu_is_grouped() {
         assert!(menu.contains(&format!("id=\"{id}\"")), "{id} kept");
     }
 }
+
+#[test]
+fn bang_shortcuts_resolve_locally() {
+    let cfg = GlobalSettings::default();
+    assert_eq!(sanitize_url("!yt rust cats", &cfg), "https://www.youtube.com/results?search_query=rust+cats");
+    assert_eq!(sanitize_url("rust cats !yt", &cfg), "https://www.youtube.com/results?search_query=rust+cats");
+    assert_eq!(sanitize_url("!GH tao wry", &cfg), "https://github.com/search?q=tao+wry");
+    assert_eq!(sanitize_url("!w রবীন্দ্রনাথ", &cfg), "https://en.wikipedia.org/w/index.php?search=%E0%A6%B0%E0%A6%AC%E0%A7%80%E0%A6%A8%E0%A7%8D%E0%A6%A6%E0%A7%8D%E0%A6%B0%E0%A6%A8%E0%A6%BE%E0%A6%A5");
+    // A bang alone opens the site.
+    assert_eq!(sanitize_url("!gh", &cfg), "https://github.com/");
+    // The query is encoded: it cannot add parameters or change the host.
+    assert_eq!(sanitize_url("!yt a&b=c#x", &cfg), "https://www.youtube.com/results?search_query=a%26b%3Dc%23x");
+    // Unknown bangs, a bang in the middle and a bare "!" are ordinary searches, as before.
+    assert!(sanitize_url("!nosuchbang hello", &cfg).starts_with("https://duckduckgo.com/?q="));
+    assert!(sanitize_url("hello !yt world", &cfg).starts_with("https://duckduckgo.com/?q="));
+    assert!(sanitize_url("!", &cfg).starts_with("https://duckduckgo.com/?q="));
+    // Addresses are untouched.
+    assert_eq!(sanitize_url("example.com", &cfg), "https://example.com/");
+    assert_eq!(sanitize_url("https://example.com/a!yt", &cfg), "https://example.com/a!yt");
+    // Every entry is well formed and https only.
+    for (b, search, home) in sanitizer::BANGS {
+        assert!(search.starts_with("https://") && search.contains("%s") && home.starts_with("https://"), "{b}");
+        assert!(b.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()), "{b}");
+    }
+}
