@@ -1,3 +1,9 @@
+## v2.44.0
+
+### Fixed
+- Ctrl plus mouse wheel (and pinch) did not zoom a page. The web view library switches WebView2's own zoom control off unless the builder asks for it; tabs now ask (`with_hotkeys_zoom(true)`). The zoom change is read back through the existing zoom event, so the toolbar percentage and the per site zoom stay in step. Ctrl plus, Ctrl minus and Ctrl 0 are still handled by the browser's own key handler as before.
+- In the Controls menu, a card title and its button (Site Controls with Clear Site Data, UserScripts with Folder) and the Search Engines fields (Name, address, Add) now sit on one row. A long site name is cut with an ellipsis instead of pushing the button down.
+
 ## v2.43.0
 
 ### Fixed

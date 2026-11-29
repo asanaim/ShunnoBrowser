@@ -701,6 +701,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .card:last-child { margin-bottom: 0; }
   .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 6px; flex-wrap: wrap; }
+  /* Controls menu: title and button(s) share one row; a long site name is cut with an ellipsis. */
+  #panel-controls .card-header { flex-wrap: nowrap; }
+  #panel-controls .card-header > .card-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #panel-controls .card-header > .pill-btn, #panel-controls .card-header > div { flex: 0 0 auto; }
   .card-title { font-size: 13px; font-weight: 700; }
   .grid-toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .toggle-tile {
@@ -722,6 +726,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .pill-red { background: rgba(255,59,48,0.16); color: var(--red); }
 
   .input-row { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
+  #panel-controls .input-row { flex-wrap: nowrap; }
+  #panel-controls .input-row > .text-box { flex: 1 1 0; min-width: 0; }
+  #panel-controls .input-row > .pill-btn { flex: 0 0 auto; }
   .text-box {
     flex: 1; min-width: 110px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border);
     background: var(--input-bg); color: var(--text); font-size: 12.5px; outline: none; user-select: text;
@@ -1198,7 +1205,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <span class="card-title">🔎 Search Engines</span>
           </div>
           <div class="input-row">
-            <input class="text-box" id="new-se-name" placeholder="Name" style="max-width:110px;" />
+            <input class="text-box" id="new-se-name" placeholder="Name" style="max-width:84px;" />
             <input class="text-box" id="new-se-url" placeholder="https://example.com/?q=%s" />
             <button class="pill-btn pill-blue" onclick="addSearchEngine()">Add</button>
           </div>

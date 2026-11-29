@@ -1481,3 +1481,15 @@ fn the_controls_menu_is_a_narrow_grid() {
     assert!(ui.contains(".floating-sheet[data-panel=\"controls\"] { width: 330px; }"));
     assert!(ui.contains(".menu-row { display: grid; grid-template-columns: repeat(3, 1fr);"));
 }
+
+#[test]
+fn ctrl_wheel_zoom_is_enabled_and_menu_rows_stay_on_one_line() {
+    // wry's default switches WebView2 Ctrl+wheel and pinch zoom off.
+    let main = include_str!("../src/main.rs");
+    let tab = main.split("fn create_tab_webview(").nth(1).unwrap().split("fn ").next().unwrap();
+    assert!(tab.contains(".with_hotkeys_zoom(true)"));
+    assert!(main.contains("AppEvent::TabZoomChanged(tab_id, z)"), "the change is read back");
+    let ui = include_str!("../src/ui_chrome.rs");
+    assert!(ui.contains("#panel-controls .card-header { flex-wrap: nowrap; }"));
+    assert!(ui.contains("#panel-controls .input-row { flex-wrap: nowrap; }"));
+}
