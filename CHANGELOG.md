@@ -1,3 +1,13 @@
+## v2.40.0
+
+### Added
+- Import from Arc for Windows: its Chromium profile (found under the Store package folder `TheBrowserCompany.Arc_*`) is offered in Import with the other browsers. Arc keeps pinned tabs in its own file, so history is what comes across; bookmarks only if the profile has a `Bookmarks` file.
+
+### Comparison with Search Browser (macOS, WebKit), reviewed
+- The comparison listed Spaces and Profiles as Shunno features. Both were removed in v2.37.0 and v2.38.0, so those rows were out of date. Its Search figures also differ from the project README (about 8 MB, not 10.7 MB, and Arc and Dia import covers saved passwords).
+- Adopted: Arc import (Arc has a Windows build with a Chromium profile). Dia is macOS only, so it is not added.
+- Not adopted now: lazy restoration of session tabs (needs the tab list to hold tabs without a web view, a change across the tab code that cannot be tested without Windows here; sleeping tabs already suspend after 15 minutes idle), vertical tabs with nested folders, rebindable shortcuts (each is a large feature on its own), and a winget manifest (needs a versioned, hashed installer URL per release, and winget review of an unsigned EXE is uncertain).
+
 ## v2.39.0
 
 ### Fixed
