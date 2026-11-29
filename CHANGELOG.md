@@ -1,3 +1,16 @@
+## v2.41.0
+
+### Changed
+- The Controls menu is grouped instead of one wrapped row of 15 buttons: View (zoom, full screen, Split, Reader, appearance), This page (Find, PiP, speed, Capture, PDF, Save), Browser (Library, Passwords, Extensions, Content Blocker, Permissions, New Window, Little, Palette, Sleep Tabs, Set as Default) and Settings. The Site Controls card now holds only what acts on the current site (Clear Site Data and the per site switches); Passwords, Permissions, Extensions, New Window and Content Blocker moved out of it.
+
+### Housekeeping
+- Removed `vendor/webview2-com/.cargo-ok` (a Cargo extraction marker).
+
+### Second audit review
+- Already fixed and unchanged: the 6 earlier High and Medium findings (see v2.39.0), CI failing when `content_guard.min.js` differs from `content_guard.js` (a unit test, run by `cargo test --release --locked` in `main.yml`).
+- The two "high risk" diffs it asked about were checked: the v2.39.0 change to `ui_chrome.rs` renders no new page controlled text (the question sheet still escapes title and message with `escapeHtml`), and the `downloader.rs` change only adds the size cap to helper downloads (redirect, file name, Range, Mark of the Web and yt-dlp argument handling are untouched).
+- Not adopted: splitting `main.rs` and `ui_chrome.rs` (a large refactor with no defect behind it, untestable on Windows here), deleting `scripts/sign_update.py` (the documented key generator), and changes to README, SECURITY and ARCHITECTURE (the audit named no defect in them).
+
 ## v2.40.0
 
 ### Added
