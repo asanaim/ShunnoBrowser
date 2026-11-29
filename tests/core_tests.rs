@@ -1368,3 +1368,32 @@ fn layout_cache_is_dropped_when_the_scale_factor_changes() {
     assert!(main.contains("LAST_SCALE.with(|c| c.replace(scale)) != scale"));
     assert!(main.contains("TAB_APPLIED.with(|m| m.borrow_mut().clear());"));
 }
+
+#[test]
+fn a_question_sheet_never_inherits_the_anchored_popover_state() {
+    // Regression: the bookmark popover sets `anchored` on the shared scrim; a confirm opened after it
+    // (Clear History) kept that class and was drawn clipped in the top left corner.
+    let ui = include_str!("../src/ui_chrome.rs");
+    let ask = ui.split("function askSheet(o)").nth(1).expect("askSheet").split("function askClose").next().unwrap();
+    assert!(ask.contains("scrim.classList.remove('anchored')"));
+    // Plain questions are Apple style alerts: centred text and equal width buttons.
+    assert!(ui.contains("#ask-card.alert { width: 280px; text-align: center;"));
+    assert!(ui.contains("#ask-card.alert .ask-btns button { flex: 1 1 0;"));
+}
+
+#[test]
+fn the_bookmark_popover_always_hangs_from_the_toolbar() {
+    // Same anchor for Add, Edit and Add to Favorites: the bookmark button, else the address field.
+    let ui = include_str!("../src/ui_chrome.rs");
+    let sheet = ui.split("function bookmarkSheet(o)").nth(1).expect("bookmarkSheet").split("const sel = card.querySelector('#bm-folder')").next().unwrap();
+    assert!(sheet.contains("document.getElementById('url-input')"), "falls back to the address field when the button is hidden");
+    assert!(!sheet.contains("!o.askUrl) {"), "no case is left to open centred");
+}
+
+#[test]
+fn helper_downloads_are_read_with_a_size_cap() {
+    let d = include_str!("../src/downloader.rs");
+    let f = d.split("async fn fetch_bytes").nth(1).expect("fetch_bytes").split("const MAX_HELPER_DOWNLOAD").next().unwrap();
+    assert!(f.contains("resp.chunk()") && !f.contains("resp.bytes()"), "streamed, not read whole");
+    assert!(d.contains("const MAX_HELPER_DOWNLOAD: u64 = 400_000_000;"));
+}

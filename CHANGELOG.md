@@ -1,3 +1,18 @@
+## v2.39.0
+
+### Fixed
+- Clear History (and every other question sheet) opened after a bookmark popover was drawn clipped in the top left corner: the popover left its anchored state on the shared sheet. A question is now always a centred Apple style alert with equal width Cancel and action buttons.
+- The bookmark popover (Add, Edit, Add to Favorites) opened in different places: under the bookmark button when it was visible, in the middle of the window when it was not (New Tab page, sidebar). It now always hangs from the toolbar, as in Safari: under the bookmark button, or under the right end of the address field when the button is hidden.
+- yt-dlp and ffmpeg helper downloads (and their checksum files) were read into memory whole before the SHA-256 check. They are now streamed with a 400 MB cap.
+
+### Housekeeping
+- Removed the unused `examples/sample.rs` from the vendored webview2-com copy.
+- The feature guide at the repository root named v2.33.0; it now names the current version.
+
+### Audit review
+- A pasted audit of an older archive listed 15 points. These were already fixed in the source and are unchanged: extension path joins (`safe_join`, locale name check), zip and file size limits (`take(limit + 1)`, entry cap), streamed filter list fetch, per window tab reveal state, extension install off the UI thread, serialised blocker refresh and settings writes, no page script or IPC token on extension pages, a drift test for the minified content script, a parser fuzz test run by CI, no IPC token in the offline page, synthetic test fixtures.
+- Not adopted: splitting `main.rs` into modules (a large refactor with no defect behind it, unverifiable on Windows here), and deleting `scripts/sign_update.py` (documented as the key generator in `docs/RELEASING.md`; CI signs with the Rust binary).
+
 ## v2.38.0
 
 ### Removed

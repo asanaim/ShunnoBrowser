@@ -877,6 +877,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #ask-scrim.anchored #ask-card { position: absolute; transform-origin: var(--caret-x, 300px) 0; }
   #ask-scrim.anchored #ask-card::before { content: ""; position: absolute; top: -6px; left: var(--caret-left, 300px); width: 12px; height: 12px;
     background: var(--glass); border-left: 1px solid var(--border); border-top: 1px solid var(--border); transform: rotate(45deg); border-radius: 3px 0 0 0; }
+  #ask-card.alert { width: 280px; text-align: center; padding: 20px 16px 16px; border-radius: 16px; }
+  #ask-card.alert h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
+  #ask-card.alert p { font-size: 12.5px; margin-bottom: 0; }
+  #ask-card.alert .ask-btns { margin-top: 16px; gap: 8px; }
+  #ask-card.alert .ask-btns button { flex: 1 1 0; height: 30px; }
   #ask-card h3 { font-size: 14px; font-weight: 600; margin-bottom: 6px; }
   #ask-card p { font-size: 12.5px; color: var(--muted); line-height: 1.45; margin-bottom: 10px; white-space: pre-wrap; }
   #ask-card label { display: block; font-size: 11.5px; color: var(--muted); margin: 8px 0 4px; }
@@ -1518,8 +1523,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       scrim.addEventListener('mousedown', (e) => { if (e.target === scrim) askClose(null); });
       document.body.appendChild(scrim);
     }
+    scrim.classList.remove('anchored');
     const fields = o.fields || [];
-    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true">
+    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true"${fields.length ? '' : ' class="alert"'}>
       <h3>${escapeHtml(o.title || '')}</h3>${o.message ? `<p>${escapeHtml(o.message)}</p>` : ''}
       ${fields.map((f, i) => `${f.label ? `<label for="ask-f${i}">${escapeHtml(f.label)}</label>` : ''}
         <input id="ask-f${i}" value="${escapeHtml(f.value || '')}" placeholder="${escapeHtml(f.placeholder || '')}"${f.list ? ` list="ask-l${i}"` : ''} spellcheck="false">
@@ -1671,16 +1677,21 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <input id="bm-title" value="${escapeHtml(o.title || '')}" spellcheck="false">
       ${showUrl ? `<label for="bm-url">Address</label><input id="bm-url" value="${escapeHtml(o.url || '')}" placeholder="example.com" spellcheck="false">` : ''}
       <div class="ask-btns">${o.edit ? '<button class="rm">Remove</button><span style="flex:1"></span>' : ''}<button class="cancel">Cancel</button><button class="ok">${o.edit ? 'Done' : 'Add'}</button></div>`);
-    // Under the bookmark button, right edge aligned with it, as Menu and Downloads hang from theirs.
+    // Always a popover hanging from the toolbar, as in Safari: under the bookmark button when it is
+    // shown, otherwise under the right end of the address field (New Tab page, narrow window).
+    // Same anchor for Add, Edit (also from the sidebar) and Add to Favorites.
     const bmBtn = document.getElementById('btn-bookmark');
-    if (bmBtn && bmBtn.offsetParent !== null && !o.askUrl) {
+    const urlEl = document.getElementById('url-input');
+    const anchorEl = (bmBtn && bmBtn.offsetParent !== null) ? bmBtn : (urlEl && urlEl.parentElement);
+    if (anchorEl) {
       const scrimEl = document.getElementById('ask-scrim');
       scrimEl.classList.add('anchored');
-      const r = bmBtn.getBoundingClientRect(), w = Math.min(340, window.innerWidth - 32);
+      const r = anchorEl.getBoundingClientRect(), w = Math.min(340, window.innerWidth - 32);
       const left = Math.max(12, Math.min(Math.round(r.right - w + 4), window.innerWidth - w - 12));
       card.style.left = left + 'px';
       card.style.top = Math.round(r.bottom + 10) + 'px';
-      const caret = Math.max(14, Math.min(w - 28, Math.round(r.left + r.width / 2 - left - 6)));
+      const caretTarget = anchorEl === bmBtn ? r.left + r.width / 2 : r.right - 24;
+      const caret = Math.max(14, Math.min(w - 28, Math.round(caretTarget - left - 6)));
       card.style.setProperty('--caret-left', caret + 'px');
       card.style.setProperty('--caret-x', (caret + 6) + 'px');
     }
