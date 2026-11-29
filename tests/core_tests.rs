@@ -1397,3 +1397,18 @@ fn helper_downloads_are_read_with_a_size_cap() {
     assert!(f.contains("resp.chunk()") && !f.contains("resp.bytes()"), "streamed, not read whole");
     assert!(d.contains("const MAX_HELPER_DOWNLOAD: u64 = 400_000_000;"));
 }
+
+#[test]
+fn arc_for_windows_profile_is_found_by_package_prefix() {
+    let base = std::env::temp_dir().join(format!("shunno_arc_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let ud = base.join("Packages").join("TheBrowserCompany.Arc_ttt1ap7aakyb4").join("LocalCache").join("Local").join("Arc").join("User Data");
+    std::fs::create_dir_all(&ud).unwrap();
+    std::fs::create_dir_all(base.join("Packages").join("Other.App_xyz")).unwrap();
+    assert_eq!(importer::arc_user_data(&base), Some(ud));
+    // Not installed: nothing is offered.
+    let empty = base.join("none");
+    std::fs::create_dir_all(&empty).unwrap();
+    assert_eq!(importer::arc_user_data(&empty), None);
+    let _ = std::fs::remove_dir_all(&base);
+}

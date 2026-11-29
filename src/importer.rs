@@ -1,4 +1,4 @@
-//! Import bookmarks and history from Chromium-family browsers (Chrome, Edge, Brave, Vivaldi, Opera).
+//! Import bookmarks and history from Chromium-family browsers (Chrome, Edge, Brave, Vivaldi, Opera, Arc).
 //!
 //! Bookmarks are the `Bookmarks` JSON file. History is the `History` SQLite database, read with a
 //! minimal read-only B-tree reader below instead of linking SQLite (keeps the binary lean).
@@ -53,7 +53,7 @@ pub fn scan() {
     let found = detect_sources();
     let mut g = ui().lock().unwrap_or_else(|e| e.into_inner());
     g.status = if found.is_empty() {
-        "No Chrome, Edge, Brave, Vivaldi or Opera profiles found.".into()
+        "No Chrome, Edge, Brave, Vivaldi, Opera or Arc profiles found.".into()
     } else {
         String::new()
     };
@@ -76,12 +76,27 @@ fn user_data_roots() -> Vec<(&'static str, PathBuf, bool)> {
         v.push(("Edge", l.join(r"Microsoft\Edge\User Data"), false));
         v.push(("Brave", l.join(r"BraveSoftware\Brave-Browser\User Data"), false));
         v.push(("Vivaldi", l.join(r"Vivaldi\User Data"), false));
+        if let Some(arc) = arc_user_data(&l) {
+            v.push(("Arc", arc, false));
+        }
     }
     if let Some(r) = &roaming {
         v.push(("Opera", r.join(r"Opera Software\Opera Stable"), true));
         v.push(("Opera GX", r.join(r"Opera Software\Opera GX Stable"), true));
     }
     v
+}
+
+/// Arc for Windows is a packaged (Store) app, so its Chromium profile lives under
+/// `Packages\TheBrowserCompany.Arc_<publisher id>\LocalCache\Local\Arc\User Data`. The folder
+/// is found by its prefix instead of hard coding the publisher id. Arc keeps pinned tabs in its
+/// own file, so the History database is what can be imported from it.
+pub fn arc_user_data(local: &Path) -> Option<PathBuf> {
+    let rd = std::fs::read_dir(local.join("Packages")).ok()?;
+    rd.flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("TheBrowserCompany.Arc_"))
+        .map(|e| e.path().join("LocalCache").join("Local").join("Arc").join("User Data"))
+        .find(|p| p.is_dir())
 }
 
 /// Display names from `Local State` → profile.info_cache.<dir>.name.
