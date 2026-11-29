@@ -57,9 +57,8 @@ pub fn resolve_amp_url(parsed: &Url) -> Option<String> {
     None
 }
 
-/// Search URL for `query` with the active search engine (always a search, even if `query` looks like a domain).
-pub fn search_url(query: &str, global: &GlobalSettings) -> String {
-    let encoded: String = query
+fn encode_query(query: &str) -> String {
+    query
         .trim()
         .bytes()
         .map(|b| match b {
@@ -67,7 +66,12 @@ pub fn search_url(query: &str, global: &GlobalSettings) -> String {
             b' ' => "+".to_string(),
             _ => format!("%{:02X}", b),
         })
-        .collect();
+        .collect()
+}
+
+/// Search URL for `query` with the active search engine (always a search, even if `query` looks like a domain).
+pub fn search_url(query: &str, global: &GlobalSettings) -> String {
+    let encoded = encode_query(query);
     let template = global
         .search_engines
         .get(global.active_search_engine)
@@ -78,6 +82,52 @@ pub fn search_url(query: &str, global: &GlobalSettings) -> String {
     } else {
         format!("{}{}", template, encoded)
     }
+}
+
+/// Bang shortcuts, resolved here on the device: `!yt cats` goes straight to YouTube, and the search
+/// engine never sees the query. (bang, search URL with %s, home page for a bang typed alone.)
+pub const BANGS: &[(&str, &str, &str)] = &[
+    ("g", "https://www.google.com/search?q=%s", "https://www.google.com/"),
+    ("ddg", "https://duckduckgo.com/?q=%s", "https://duckduckgo.com/"),
+    ("b", "https://www.bing.com/search?q=%s", "https://www.bing.com/"),
+    ("sp", "https://www.startpage.com/sp/search?query=%s", "https://www.startpage.com/"),
+    ("yt", "https://www.youtube.com/results?search_query=%s", "https://www.youtube.com/"),
+    ("w", "https://en.wikipedia.org/w/index.php?search=%s", "https://en.wikipedia.org/"),
+    ("wbn", "https://bn.wikipedia.org/w/index.php?search=%s", "https://bn.wikipedia.org/"),
+    ("wt", "https://en.wiktionary.org/w/index.php?search=%s", "https://en.wiktionary.org/"),
+    ("gh", "https://github.com/search?q=%s", "https://github.com/"),
+    ("so", "https://stackoverflow.com/search?q=%s", "https://stackoverflow.com/"),
+    ("r", "https://www.reddit.com/search/?q=%s", "https://www.reddit.com/"),
+    ("maps", "https://www.google.com/maps/search/%s", "https://www.google.com/maps"),
+    ("osm", "https://www.openstreetmap.org/search?query=%s", "https://www.openstreetmap.org/"),
+    ("a", "https://www.amazon.com/s?k=%s", "https://www.amazon.com/"),
+    ("imdb", "https://www.imdb.com/find/?q=%s", "https://www.imdb.com/"),
+    ("npm", "https://www.npmjs.com/search?q=%s", "https://www.npmjs.com/"),
+    ("crates", "https://crates.io/search?q=%s", "https://crates.io/"),
+    ("docsrs", "https://docs.rs/releases/search?query=%s", "https://docs.rs/"),
+    ("pypi", "https://pypi.org/search/?q=%s", "https://pypi.org/"),
+    ("mdn", "https://developer.mozilla.org/en-US/search?q=%s", "https://developer.mozilla.org/"),
+    ("ia", "https://archive.org/search?query=%s", "https://archive.org/"),
+    ("wb", "https://web.archive.org/web/*/%s", "https://web.archive.org/"),
+    ("tr", "https://translate.google.com/?sl=auto&tl=en&text=%s&op=translate", "https://translate.google.com/"),
+    ("scholar", "https://scholar.google.com/scholar?q=%s", "https://scholar.google.com/"),
+    ("ud", "https://www.urbandictionary.com/define.php?term=%s", "https://www.urbandictionary.com/"),
+];
+
+/// `!yt cats`, `cats !yt` or just `!yt`. None when there is no known bang, so the input is handled as before.
+pub fn bang_url(input: &str) -> Option<String> {
+    let t = input.trim();
+    let (name, rest) = if let Some(after) = t.strip_prefix('!') {
+        let (n, r) = after.split_once(char::is_whitespace).unwrap_or((after, ""));
+        (n, r)
+    } else {
+        let (r, n) = t.rsplit_once(char::is_whitespace)?;
+        (n.strip_prefix('!')?, r)
+    };
+    let name = name.to_ascii_lowercase();
+    let (_, search, home) = BANGS.iter().find(|(b, _, _)| *b == name)?;
+    let rest = rest.trim();
+    Some(if rest.is_empty() { (*home).to_string() } else { search.replace("%s", &encode_query(rest)) })
 }
 
 /// Selected page text as a search query: whitespace collapsed, at most 300 characters.
@@ -94,7 +144,9 @@ pub fn sanitize_url(raw: &str, global: &GlobalSettings) -> String {
     if trimmed.len() > 8 && trimmed.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("file:///")) {
         return trimmed.to_string();
     }
-    let normalized = if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+    let normalized = if let Some(b) = bang_url(trimmed) {
+        b
+    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
         trimmed.to_string()
     } else if trimmed.contains('.') && !trimmed.contains(' ') {
         format!("https://{}", trimmed)

@@ -1,3 +1,12 @@
+## v2.42.0
+
+### Added
+- Bang shortcuts in the address bar, resolved on the device: `!yt cats`, `cats !yt` or `!gh` alone (opens the site). 25 built in: g, ddg, b, sp, yt, w, wbn (Bangla Wikipedia), wt, gh, so, r, maps, osm, a, imdb, npm, crates, docsrs, pypi, mdn, ia, wb, tr, scholar, ud. The query is percent encoded and goes only to the site named by the bang, never to your search engine. An unknown bang, or one in the middle of the text, is an ordinary search as before.
+
+### Review of the "other lightweight browsers" list
+- Adopted: local bangs (small, private, testable here). Arc import was added in v2.40.0.
+- Not adopted: vertical tabs and layout presets, end to end encrypted sync with Android, Windows 11 Mica or Fluent window material (each is a large feature, and the window material cannot be checked without Windows), a first launch that makes no network request (it would change when filter lists and update checks run; say if you want it as an option), the 13,000 bang list (25 cover common use, no bulk data to ship), and splitting `main.rs` (see v2.41.0). The comparison's statements about other projects, their star counts and release plans were not verified.
+
 ## v2.41.0
 
 ### Changed
