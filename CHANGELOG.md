@@ -1,3 +1,14 @@
+## v2.43.0
+
+### Fixed
+- EXE icon shown black in Explorer. The icon file has not changed since v2.17.1 and its frames are valid and blue, so the cause could not be reproduced here (no Windows). The EXE resource used 32 bit bitmap frames for 16 to 64 px, the legacy format that depends on an alpha plus mask pair; it now carries PNG frames for every size (`assets/app_res.ico`, same artwork). The window and taskbar icon code still reads `assets/app.ico`. If an old file still shows a black icon after you run the new build, Explorer's icon cache is stale: restart Explorer, or run `ie4uinit.exe -show`.
+
+### Changed
+- The Controls menu is narrower (330 px instead of 400) and its buttons sit in an even 3 column grid with centred labels. Set as Default moved under Settings.
+
+### Review of the browser list, second pass
+- Nothing further is added from the list. Local bangs (v2.42.0) and Arc import (v2.40.0) were the items that fit. What remains (vertical tabs, encrypted sync, Windows 11 window material, a first launch with no network request) is either a large feature or cannot be checked without Windows, and is declined here for that reason.
+
 ## v2.42.0
 
 ### Added

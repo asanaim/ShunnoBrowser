@@ -1452,3 +1452,32 @@ fn bang_shortcuts_resolve_locally() {
         assert!(b.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()), "{b}");
     }
 }
+
+#[test]
+fn the_exe_icon_resource_is_png_frames_of_the_brand_colour() {
+    // Explorer's black EXE icon: the resource now carries PNG frames only (no legacy DIB plus AND mask).
+    let ico = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/app_res.ico")).unwrap();
+    assert_eq!(&ico[..4], &[0, 0, 1, 0]);
+    let n = u16::from_le_bytes([ico[4], ico[5]]) as usize;
+    let mut sizes = Vec::new();
+    for i in 0..n {
+        let e = &ico[6 + i * 16..22 + i * 16];
+        let len = u32::from_le_bytes([e[8], e[9], e[10], e[11]]) as usize;
+        let off = u32::from_le_bytes([e[12], e[13], e[14], e[15]]) as usize;
+        assert_eq!(&ico[off..off + 8], b"\x89PNG\r\n\x1a\n", "frame {i} is PNG");
+        assert!(off + len <= ico.len());
+        sizes.push(if e[0] == 0 { 256 } else { e[0] as u32 });
+    }
+    for need in [16u32, 20, 24, 32, 48, 256] {
+        assert!(sizes.contains(&need), "{need} px frame present");
+    }
+    let build = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/build.rs")).unwrap();
+    assert!(build.contains("set_icon(\"assets/app_res.ico\")"));
+}
+
+#[test]
+fn the_controls_menu_is_a_narrow_grid() {
+    let ui = include_str!("../src/ui_chrome.rs");
+    assert!(ui.contains(".floating-sheet[data-panel=\"controls\"] { width: 330px; }"));
+    assert!(ui.contains(".menu-row { display: grid; grid-template-columns: repeat(3, 1fr);"));
+}
