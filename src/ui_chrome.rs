@@ -531,6 +531,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .floating-sheet[data-panel="tabmenu"], .floating-sheet[data-panel="groupmenu"] { width: 250px; padding: 6px; }
   /* The Downloads list is a compact popover (the other panels keep 400 px). */
   .floating-sheet[data-panel="downloads"] { width: 300px; }
+  .floating-sheet[data-panel="controls"] { width: 330px; }
   #group-swatches { gap: 6px; flex-wrap: nowrap; }
   #group-swatches .swatch { width: 18px; height: 18px; flex-shrink: 0; }
   .floating-sheet.closing { animation: popoverOut var(--dur-fast) var(--ease-in) both; pointer-events: none; }
@@ -878,7 +879,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #ask-scrim.anchored #ask-card::before { content: ""; position: absolute; top: -6px; left: var(--caret-left, 300px); width: 12px; height: 12px;
     background: var(--glass); border-left: 1px solid var(--border); border-top: 1px solid var(--border); transform: rotate(45deg); border-radius: 3px 0 0 0; }
   .menu-sec { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 12px 2px 6px; }
-  .menu-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  /* Equal columns: every button the same width, labels centred, so the groups line up in a tidy grid. */
+  .menu-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .menu-row .pill-btn { min-height: 30px; padding: 5px 4px; text-align: center; line-height: 1.2; display: flex; align-items: center; justify-content: center; gap: 4px; }
   #ask-card.alert { width: 280px; text-align: center; padding: 20px 16px 16px; border-radius: 16px; }
   #ask-card.alert h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
   #ask-card.alert p { font-size: 12.5px; margin-bottom: 0; }
@@ -1154,10 +1157,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="pill-btn pill-soft" onclick="closeDrawer(); send('LITTLE_OPEN');" title="Little Shunno: a small quick window (Ctrl+Alt+N from anywhere)">🪟 Little</button>
             <button class="pill-btn pill-soft" onclick="closeDrawer(); openPalette();" title="Command Palette (Ctrl+K)">⌘ Palette</button>
             <button class="pill-btn pill-soft" onclick="send('SLEEP_INACTIVE_TABS');" title="Hibernate idle background tabs to save RAM">💤 Sleep Tabs</button>
-            <button class="pill-btn pill-soft" onclick="send('SET_DEFAULT_BROWSER')" title="Make Shunno the browser for links from other apps">⭐ Set as Default</button>
           </div>
 
           <div class="menu-sec">Settings</div>
+          <div class="menu-row" style="grid-template-columns:1fr;margin-bottom:6px;">
+            <button class="pill-btn pill-soft" onclick="send('SET_DEFAULT_BROWSER')" title="Make Shunno the browser for links from other apps">⭐ Set as Default</button>
+          </div>
           <div class="grid-toggles" id="global-toggles-grid"></div>
           <div class="meta" id="menu-note" style="display:none;margin-top:4px;"></div>
           <div class="meta" id="force-dark-note" style="display:none;margin-top:2px;">Darken All Sites applies after you restart Shunno.</div>
