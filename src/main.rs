@@ -2663,6 +2663,9 @@ fn create_tab_webview(
         // Painted in the theme colour until the page draws (no white flash on new tabs in dark mode),
         // and hidden until layout_webviews places it.
         .with_background_color(page_background(global.full_dark_mode))
+        // wry turns WebView2's Ctrl+mouse wheel and pinch zoom off unless asked. The change comes
+        // back through ZoomFactorChanged (TabZoomChanged), which keeps the toolbar and the per site zoom in step.
+        .with_hotkeys_zoom(true)
         .with_visible(false);
     #[cfg(windows)]
     {
