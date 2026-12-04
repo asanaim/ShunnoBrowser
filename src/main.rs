@@ -3650,6 +3650,8 @@ struct TabFlow {
     raise_pending: Option<usize>,
     raise_done: Option<usize>,
     home_shown: bool,
+    /// The bounds layout_webviews last applied to this window's tabs.
+    applied: std::collections::HashMap<usize, (bool, [f64; 4])>,
 }
 /// Installs `new` as the current window's tab switching state and returns what it replaces.
 fn swap_tab_flow(new: TabFlow) -> TabFlow {
@@ -3660,6 +3662,7 @@ fn swap_tab_flow(new: TabFlow) -> TabFlow {
         raise_pending: TAB_RAISE_PENDING.with(|c| c.replace(new.raise_pending)),
         raise_done: TAB_RAISE_DONE.with(|c| c.replace(new.raise_done)),
         home_shown: HOME_SHOWN.with(|c| c.replace(new.home_shown)),
+        applied: TAB_APPLIED.with(|c| std::mem::replace(&mut *c.borrow_mut(), new.applied)),
     }
 }
 
@@ -4642,10 +4645,13 @@ fn main() -> wry::Result<()> {
                     Event::UserEvent(ue) => Some(
                         event_tab_id(ue)
                             .and_then(|t| {
-                                if tabs.iter().any(|x| x.id == t) {
+                                if tabs.iter().any(|x| x.id == t) || peek_id() == Some(t) {
                                     Some(current_key)
                                 } else {
-                                    parked.iter().find(|p| p.tabs.iter().any(|x| x.id == t)).map(|p| p.key)
+                                    parked
+                                        .iter()
+                                        .find(|p| p.tabs.iter().any(|x| x.id == t) || p.peek.as_ref().map(|k| k.id) == Some(t))
+                                        .map(|p| p.key)
                                 }
                             })
                             .unwrap_or(focused_key),
@@ -6182,8 +6188,9 @@ fn main() -> wry::Result<()> {
                         // address bar spoofing, and the local network check reads tab.url).
                         let title: String = val.get("title").and_then(|v| v.as_str()).unwrap_or("").chars().take(500).collect();
                         let ck = val.get("cookie").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && s.len() <= 8192).map(|s| s.to_string());
-                        if let Some(ua_str) = val.get("ua").and_then(|v| v.as_str()).filter(|u| u.starts_with("Mozilla/5.0 ") && u.len() <= 512) {
-                            engine.set_user_agent(ua_str);
+                        // Downloads use WebView2's own user agent (read at start), not one a page reports.
+                        if let Some(ua) = DESKTOP_UA.get() {
+                            engine.set_user_agent(ua);
                         }
                         let url = tabs
                             .iter()

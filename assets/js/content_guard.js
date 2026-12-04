@@ -192,6 +192,8 @@
   const NATIVE_STRINGIFY = JSON.stringify;
   const NATIVE_ISARRAY = Array.isArray;
   const NATIVE_KEYS = Object.keys;
+  const NATIVE_STRING = String;
+  const NATIVE_ISFINITE = Number.isFinite;
   // JSON for messages to the browser. Built by hand from captured natives: a page that replaces
   // JSON.stringify, or defines Object.prototype.toJSON / Array.prototype.toJSON, cannot change what
   // Shunno sends (JSON.stringify of a primitive string never consults toJSON).
@@ -199,7 +201,7 @@
     if (v === null || v === undefined) return 'null';
     const t = typeof v;
     if (t === 'string') return NATIVE_STRINGIFY(v);
-    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'number') return NATIVE_ISFINITE(v) ? NATIVE_STRINGIFY(v) : 'null';
     if (t === 'boolean') return v ? 'true' : 'false';
     if (t !== 'object') return 'null';
     let out;
@@ -214,7 +216,7 @@
     for (let i = 0; i < ks.length; i++) {
       const x = v[ks[i]];
       if (x === undefined || typeof x === 'function') continue;
-      out += (first ? '' : ',') + NATIVE_STRINGIFY(String(ks[i])) + ':' + safeJson(x);
+      out += (first ? '' : ',') + NATIVE_STRINGIFY(ks[i]) + ':' + safeJson(x);
       first = false;
     }
     return out + '}';
@@ -510,16 +512,6 @@
     });
   }
 
-  // The player's own verdict: YouTube marks a video it refuses to play as UNPLAYABLE / ERROR in
-  // the player response, whatever the error box looks like.
-  function ytPlayabilityFailed() {
-    try {
-      const mp = document.getElementById('movie_player');
-      const r = mp && typeof mp.getPlayerResponse === 'function' ? mp.getPlayerResponse() : null;
-      const st = r && r.playabilityStatus && r.playabilityStatus.status;
-      return st === 'UNPLAYABLE' || st === 'ERROR';
-    } catch (e) { return false; }
-  }
 
   // Recovery when YouTube answers the removed ads with "Something went wrong" (playability
   // UNPLAYABLE) or a player that never starts. Same approach as uBlock Origin's current YouTube
@@ -528,7 +520,7 @@
   // video is reloaded at the same position. When every variant has failed, the six hour fallback
   // below switches ad removal off. These values are YouTube internals and change without notice.
   const YT_VARIANTS = location.pathname.startsWith('/embed/') ? ['channel', 'eafg'] : ['channel', 'oaeb', 'eafg'];
-  const ytRec = { idx: -1, stuckSince: 0, lastVideo: '', generic: false };
+  const ytRec = { idx: -1, stuckSince: 0, lastVideo: '', generic: false, settleUntil: 0 };
   function ytVariant() { return ytRec.idx >= 0 && ytRec.idx < YT_VARIANTS.length ? YT_VARIANTS[ytRec.idx] : ''; }
   function ytRecoveryLeft() { return ytRec.idx < YT_VARIANTS.length - 1; }
   // Applied to outgoing InnerTube player requests (they carry attestationRequest).
@@ -546,8 +538,12 @@
     if (cpc && typeof cpc.referer === 'string' && cpc.referer.indexOf('#reloadxhr') === -1) cpc.referer += '#reloadxhr';
   }
   function ytRetry(player, resp) {
+    // One retry at a time: loadVideoById answers asynchronously, and until it does the player
+    // still reports the old failure.
+    if (Date.now() < ytRec.settleUntil) return false;
     if (!ytRecoveryLeft()) { ytRec.idx = YT_VARIANTS.length; return false; }
     ytRec.idx++;
+    ytRec.settleUntil = Date.now() + 6000;
     try {
       const id = resp && resp.videoDetails && resp.videoDetails.videoId;
       const q = new URLSearchParams(location.search);
@@ -597,7 +593,7 @@
     try {
       const st = document.createElement('style');
       st.textContent = '#toast:has(> #text-container > yt-formatted-string#text.yt-notification-action-renderer){display:none!important}';
-      (document.head || document.documentElement).appendChild(st);
+      appendWhenReady(st);
     } catch (e) {}
 
     setInterval(() => {
@@ -607,7 +603,8 @@
         if (!player || typeof player.getPlayerResponse !== 'function') return;
         const resp = player.getPlayerResponse();
         const vid = resp && resp.videoDetails && resp.videoDetails.videoId;
-        if (vid && vid !== ytRec.lastVideo) { ytRec.generic = false; if (ytRec.idx >= YT_VARIANTS.length) ytRec.idx = -1; }
+        // Another video (SPA navigation) starts with every variant available again.
+        if (vid && ytRec.lastVideo && vid !== ytRec.lastVideo) { ytRec.generic = false; ytRec.idx = -1; ytRec.settleUntil = 0; }
         if (vid) ytRec.lastVideo = vid;
         const stats = typeof player.getStatsForNerds === 'function' ? player.getStatsForNerds() : null;
         const prog = typeof player.getProgressState === 'function' ? player.getProgressState() : null;
@@ -644,7 +641,9 @@
       try {
         const box = document.querySelector('#movie_player .ytp-error, .ytp-error, #movie_player [class*="ytp-error"]');
         const reason = box ? (box.textContent || '') : '';
-        if ((box && YT_ERROR_RE.test(reason)) || (box && ytPlayabilityFailed())) {
+        // Only YouTube's playback error texts; an unavailable, private or region locked video also
+        // reports UNPLAYABLE but must never switch ad removal off.
+        if (box && YT_ERROR_RE.test(reason)) {
           if (ADBLOCK_ON && ytRec.generic && ytRecoveryLeft()) { errSince = 0; return; } // a retry is still to come
           if (!errSince) errSince = Date.now();
           else if (Date.now() - errSince > 1500) {
@@ -806,26 +805,25 @@
     return false;
   }
 
-  const origFetch = window.fetch;
-  window.fetch = function(input, init) {
+  // Proxy wrappers: the page still sees native functions (toString), as with the other hooks.
+  // A blocked request fails like a network error (TypeError), with no wording that names Shunno.
+  window.fetch = new Proxy(window.fetch, { apply: (t, self, args) => {
+    const input = args[0];
     const u = (typeof input === 'string') ? input : (input && input.url);
-    if (inspectUrl(u)) return Promise.reject(new Error('Blocked by Shunno AdBlock'));
-    return origFetch.apply(this, arguments);
-  };
+    if (inspectUrl(u)) return Promise.reject(new TypeError('Failed to fetch'));
+    return Reflect.apply(t, self, args);
+  } });
 
-  const origOpen = XMLHttpRequest.prototype.open;
-  XMLHttpRequest.prototype.open = function(method, url) {
-    if (inspectUrl(url)) {
-      this._shunnoBlocked = true;
-      return;
-    }
-    return origOpen.apply(this, arguments);
-  };
-  const origSend = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.send = function() {
-    if (this._shunnoBlocked) return;
-    return origSend.apply(this, arguments);
-  };
+  const xhrBlocked = new WeakSet();
+  XMLHttpRequest.prototype.open = new Proxy(XMLHttpRequest.prototype.open, { apply: (t, self, args) => {
+    if (inspectUrl(args[1])) { xhrBlocked.add(self); return undefined; }
+    xhrBlocked.delete(self);
+    return Reflect.apply(t, self, args);
+  } });
+  XMLHttpRequest.prototype.send = new Proxy(XMLHttpRequest.prototype.send, { apply: (t, self, args) => {
+    if (xhrBlocked.has(self)) return undefined;
+    return Reflect.apply(t, self, args);
+  } });
 
   function triggerNativeDownload(targetUrl, threads, via) {
     if (!targetUrl) return;
@@ -1649,7 +1647,7 @@
     postSecure('PEEK:' + href);
   }, true);
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && !document.fullscreenElement) postSecure('KEY_ESC');
+    if (e.isTrusted && e.key === 'Escape' && !document.fullscreenElement) postSecure('KEY_ESC');
   }, true);
 
   // ---------------------------------------------------------------- Password manager (Shunno vault)
