@@ -413,22 +413,30 @@
       });
     } catch (e) {}
 
+    // Wrapped with Proxy, as uBlock's scriptlets do: the functions still report "[native code]"
+    // to a page that inspects them (a replaced function shows its source, which pages can detect).
     const origParse = JSON.parse;
-    JSON.parse = function(text, reviver) {
-      const res = origParse.apply(this, arguments);
+    JSON.parse = new Proxy(origParse, { apply: (t, self, args) => {
+      const res = Reflect.apply(t, self, args);
       if (mayHoldAds(res)) stripAdFields(res);
       return res;
-    };
+    } });
 
-    const origRespJson = Response.prototype.json;
-    Response.prototype.json = function() {
-      return origRespJson.apply(this, arguments).then(data => stripAdFields(data));
-    };
+    Response.prototype.json = new Proxy(Response.prototype.json, { apply: (t, self, args) =>
+      Reflect.apply(t, self, args).then(data => stripAdFields(data)) });
 
-    const origRespText = Response.prototype.text;
-    Response.prototype.text = function() {
-      return origRespText.apply(this, arguments).then(neuterAdText);
-    };
+    Response.prototype.text = new Proxy(Response.prototype.text, { apply: (t, self, args) =>
+      Reflect.apply(t, self, args).then(neuterAdText) });
+
+    // YouTube delays playback by 17 s with a timer when it suspects an ad blocker; run such timers
+    // at once (uBlock's "nano-stb, [native code], 17000, 0.001" rule for youtube.com).
+    window.setTimeout = new Proxy(window.setTimeout, { apply: (t, self, args) => {
+      try {
+        if (Number(args[1]) === 17000 && typeof args[0] === 'function' &&
+            Function.prototype.toString.call(args[0]).indexOf('[native code]') !== -1) args[1] = 17;
+      } catch (e) {}
+      return Reflect.apply(t, self, args);
+    } });
 
     const origXhrText = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
     if (origXhrText && origXhrText.get) {
@@ -468,13 +476,24 @@
     });
   }
 
+  // The player's own verdict: YouTube marks a video it refuses to play as UNPLAYABLE / ERROR in
+  // the player response, whatever the error box looks like.
+  function ytPlayabilityFailed() {
+    try {
+      const mp = document.getElementById('movie_player');
+      const r = mp && typeof mp.getPlayerResponse === 'function' ? mp.getPlayerResponse() : null;
+      const st = r && r.playabilityStatus && r.playabilityStatus.status;
+      return st === 'UNPLAYABLE' || st === 'ERROR';
+    } catch (e) { return false; }
+  }
+
   if (isYouTube && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON)) {
     let errSince = 0;
     setInterval(() => {
       try {
-        const box = document.querySelector('#movie_player .ytp-error, .ytp-error');
+        const box = document.querySelector('#movie_player .ytp-error, .ytp-error, #movie_player [class*="ytp-error"]');
         const reason = box ? (box.textContent || '') : '';
-        if (box && YT_ERROR_RE.test(reason)) {
+        if ((box && YT_ERROR_RE.test(reason)) || (box && ytPlayabilityFailed())) {
           if (!errSince) errSince = Date.now();
           else if (Date.now() - errSince > 1500) {
             errSince = 0;
