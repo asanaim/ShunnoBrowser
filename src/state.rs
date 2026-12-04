@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 /// Stored history entries (newest first).
 pub const HISTORY_CAP: usize = 250;
 
-pub const APP_VERSION: &str = "v2.47.0";
+pub const APP_VERSION: &str = "v2.48.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -363,6 +363,20 @@ pub struct GlobalSettings {
 
 fn default_true() -> bool {
     true
+}
+
+impl GlobalSettings {
+    /// "Reset all settings to defaults": every setting back to its default. Kept, because they are
+    /// the user's content rather than settings: home shortcuts, approved user scripts, and the
+    /// record that the Favorites migration ran.
+    pub fn reset_keeping_content(&self) -> GlobalSettings {
+        GlobalSettings {
+            quick_shortcuts: self.quick_shortcuts.clone(),
+            approved_script_hashes: self.approved_script_hashes.clone(),
+            favorites_migrated: self.favorites_migrated,
+            ..GlobalSettings::default()
+        }
+    }
 }
 
 impl Default for GlobalSettings {

@@ -1,3 +1,15 @@
+## v2.48.0
+
+### Added
+- Settings: "Reset Settings" returns every setting to its default after a confirmation: switches, appearance, search engines, download options (folder, connections, speed limit, queue), reader appearance, per site settings and zoom, and filter list choices. Kept: bookmarks, history, passwords, cookies, downloads, extensions, home shortcuts, approved user scripts and "My filters". Takes effect at once, except "Darken All Sites", which applies at the next start as before.
+
+### Fixed (final review)
+- HLS without FFmpeg read each media segment fully into memory with no limit; a segment over 256 MB is now refused.
+
+### Final review method and result
+- Searched every source file for unbounded network reads, panics outside tests, and HTML built from values without escaping; ran `cargo clippy` for the Windows target. Found: the HLS segment read above (fixed). Clippy reports style lints only (redundant casts, `return` statements, argument counts), no correctness lints. The remaining `unwrap`/`expect` calls are at startup (window creation, Tokio runtime) or after a check that makes them safe. Every interpolated value in the toolbar UI is escaped or is a number, a fixed string or an id.
+- Known limits, unchanged: not code signed; scriptlets can miss a site's first page load; FFmpeg fetches HLS playlists a second time; Peek and Little Shunno lack element hiding; YouTube recovery depends on YouTube internals.
+
 ## v2.47.0
 
 ### Changed

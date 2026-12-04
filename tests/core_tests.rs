@@ -1718,3 +1718,30 @@ fn final_audit_fixes() {
     let meta = main.split("strip_prefix(\"META:\")").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
     assert!(!meta.contains("val.get(\"ua\")") && meta.contains("DESKTOP_UA.get()"));
 }
+
+#[test]
+fn reset_settings_restores_defaults_and_keeps_content() {
+    let mut g = state::GlobalSettings::default();
+    g.https_only = false;
+    g.theme_mode = "dark".into();
+    g.default_threads = 4;
+    g.search_engines.truncate(1);
+    g.quick_shortcuts = vec![state::QuickShortcut { title: "Mine".into(), url: "https://example.com".into() }];
+    g.approved_script_hashes = vec!["abc".into()];
+    g.favorites_migrated = true;
+    let r = g.reset_keeping_content();
+    let d = state::GlobalSettings::default();
+    assert!(r.https_only && r.theme_mode == d.theme_mode && r.default_threads == d.default_threads);
+    assert_eq!(r.search_engines.len(), d.search_engines.len());
+    assert_eq!(r.quick_shortcuts[0].title, "Mine");
+    assert_eq!(r.approved_script_hashes, vec!["abc".to_string()]);
+    assert!(r.favorites_migrated);
+    let main = include_str!("../src/main.rs");
+    let h = main.split("} else if cmd == \"RESET_SETTINGS\" {").nth(1).unwrap().split("} else if cmd == \"CHECK_UPDATES\" {").next().unwrap();
+    for needle in ["reset_keeping_content()", "site_policies.clear();", "blocker::global().reset_settings();", "https_guard::global().set_enabled(", "apply_tab_zoom(&tab.webview, 1.0);", "state::bump_guard_generation();"] {
+        assert!(h.contains(needle), "{needle}");
+    }
+    let ui = include_str!("../src/ui_chrome.rs");
+    assert!(ui.contains("id=\"btn-reset-settings\"") && ui.contains("if (ok) send('RESET_SETTINGS');"));
+    assert!(include_str!("../src/downloader.rs").contains("match read_capped(r, MAX_HLS_SEGMENT_BYTES).await"));
+}

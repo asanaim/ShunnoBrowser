@@ -603,6 +603,17 @@ impl Blocker {
         true
     }
 
+    /// Filter list choices, automatic updates and the interval back to their defaults. Downloaded
+    /// lists and "My filters" are kept.
+    pub fn reset_settings(&self) {
+        update_settings(|s| {
+            let d = FilterSettings::default();
+            s.enabled = d.enabled;
+            s.auto_update = d.auto_update;
+            s.interval_days = d.interval_days;
+        });
+    }
+
     pub fn set_auto_update(&self, on: bool) {
         update_settings(|s| s.auto_update = on);
     }

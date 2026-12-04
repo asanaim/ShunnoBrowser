@@ -2414,6 +2414,20 @@ fn spawn_size_monitor(tasks: Arc<Mutex<Vec<DownloadTask>>>, task_id: u64, path: 
 // =====================================================================
 
 const MAX_PLAYLIST_BYTES: usize = 10 * 1024 * 1024;
+/// One media segment (seconds of video); a larger answer is refused rather than held in memory.
+const MAX_HLS_SEGMENT_BYTES: usize = 256 * 1024 * 1024;
+
+/// Reads a response body into memory, refusing bodies over `cap` bytes.
+async fn read_capped(mut r: reqwest::Response, cap: usize) -> Result<Vec<u8>, String> {
+    let mut body: Vec<u8> = Vec::new();
+    while let Some(chunk) = r.chunk().await.map_err(|e| e.to_string())? {
+        if body.len() + chunk.len() > cap {
+            return Err("Response too large".to_string());
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
 const MAX_HLS_SUBLISTS: usize = 24;
 
 async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
@@ -2555,7 +2569,7 @@ async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
         let bytes = loop {
             let rb = with_headers(ctx.client.get(seg.as_str()), &ctx.ua, &task.referer, &task.cookie);
             match rb.send().await {
-                Ok(r) if r.status().is_success() => match r.bytes().await {
+                Ok(r) if r.status().is_success() => match read_capped(r, MAX_HLS_SEGMENT_BYTES).await {
                     Ok(b) => break b,
                     Err(e) if attempt >= 3 => return Err(e.to_string()),
                     Err(_) => {}
