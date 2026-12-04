@@ -82,8 +82,9 @@ fn default_enabled() -> Vec<String> {
 fn default_true() -> bool {
     true
 }
+/// EasyList and EasyPrivacy declare "Expires: 4 days"; checking every 4 days follows the lists.
 fn default_interval() -> u32 {
-    7
+    4
 }
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
@@ -101,16 +102,30 @@ pub struct FilterSettings {
 
 impl Default for FilterSettings {
     fn default() -> Self {
-        FilterSettings { enabled: default_enabled(), auto_update: true, interval_days: 7, last_update: 0 }
+        FilterSettings { enabled: default_enabled(), auto_update: true, interval_days: default_interval(), last_update: 0 }
     }
 }
 
+/// Lists whose rules another list already contains (EasyList: Fanboy's Annoyance List includes
+/// EasyList Cookie List and Fanboy's Social Blocking List). With the container on, the contained
+/// lists are not downloaded or compiled: the same rules would be parsed twice.
+pub const INCLUDED_IN: &[(&str, &str)] = &[("cookies", "annoyance"), ("social", "annoyance")];
+
+/// The list that already contains `id` and is switched on, if any.
+pub fn included_in(settings: &FilterSettings, id: &str) -> Option<&'static str> {
+    INCLUDED_IN.iter().find(|(inner, outer)| *inner == id && settings.is_on(outer)).map(|(_, outer)| *outer)
+}
+
 impl FilterSettings {
+    /// Enabled lists minus those another enabled list already contains (what is downloaded and compiled).
+    pub fn effective(&self) -> Vec<&'static str> {
+        CATALOG.iter().filter(|l| self.is_on(l.id) && included_in(self, l.id).is_none()).map(|l| l.id).collect()
+    }
     /// Unknown ids dropped, catalog order, interval one of `INTERVALS`.
     pub fn normalized(mut self) -> Self {
         self.enabled = CATALOG.iter().filter(|l| self.enabled.iter().any(|e| e == l.id)).map(|l| l.id.to_string()).collect();
         if !INTERVALS.contains(&self.interval_days) {
-            self.interval_days = 7;
+            self.interval_days = default_interval();
         }
         self
     }
@@ -127,6 +142,8 @@ pub struct ListView {
     pub on: bool,
     /// True when the list's text is on disk.
     pub have: bool,
+    /// Name of the enabled list that already contains this one (then it is not loaded separately).
+    pub included_in: Option<&'static str>,
 }
 
 #[derive(Serialize, Clone)]
@@ -284,7 +301,7 @@ pub fn picker_rule(host: &str, selector: &str) -> Option<String> {
 fn build_key(settings: &FilterSettings, user: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
-    for id in &settings.enabled {
+    for id in settings.effective() {
         h.update(id.as_bytes());
         let meta = fs::metadata(list_path(id)).ok();
         let len = meta.as_ref().map(|m| m.len()).unwrap_or(0);
@@ -309,6 +326,11 @@ pub fn build_engine(list_texts: &[String]) -> (Engine, usize) {
         set.add_filter_list(text.clone(), ParseOptions::default());
     }
     (Engine::new_with_filter_set(set), rules)
+}
+
+/// The scriptlet code adblock-rust assembles for `page_url` (resources must have been added).
+pub fn scriptlet_code_for(engine: &Engine, page_url: &str) -> String {
+    engine.url_cosmetic_resources(page_url).injected_script
 }
 
 /// Builds the CSS that hides ad elements. Each selector becomes its own rule so one invalid
@@ -368,7 +390,14 @@ impl Blocker {
         FiltersView {
             lists: CATALOG
                 .iter()
-                .map(|l| ListView { id: l.id, name: l.name, group: l.group, on: st.is_on(l.id), have: list_path(l.id).exists() })
+                .map(|l| ListView {
+                    id: l.id,
+                    name: l.name,
+                    group: l.group,
+                    on: st.is_on(l.id),
+                    have: list_path(l.id).exists(),
+                    included_in: included_in(&st, l.id).and_then(|o| CATALOG.iter().find(|c| c.id == o)).map(|c| c.name),
+                })
                 .collect(),
             auto_update: st.auto_update,
             interval_days: st.interval_days,
@@ -428,6 +457,7 @@ impl Blocker {
         if let Ok(bytes) = fs::read(cache_path()) {
             let mut engine = Engine::default();
             if unwrap_cache(&bytes).is_some_and(|b| engine.deserialize(b).is_ok()) {
+                engine.use_resources(crate::scriptlets::resources());
                 if let Ok(mut slot) = self.engine.write() {
                     *slot = Some(Arc::new(engine));
                 }
@@ -440,7 +470,8 @@ impl Blocker {
     }
 
     fn missing_lists(&self, settings: &FilterSettings) -> Vec<&'static ListInfo> {
-        CATALOG.iter().filter(|l| settings.is_on(l.id) && !list_path(l.id).exists()).collect()
+        let eff = settings.effective();
+        CATALOG.iter().filter(|l| eff.contains(&l.id) && !list_path(l.id).exists()).collect()
     }
 
     /// True when a download is due: an enabled list is not on disk, nothing is loaded yet, or
@@ -478,7 +509,7 @@ impl Blocker {
             return Err(format!("not downloaded yet: {}", names.join(", ")));
         }
         let mut texts = Vec::new();
-        for id in &settings.enabled {
+        for id in settings.effective() {
             if let Ok(t) = fs::read_to_string(list_path(id)) {
                 texts.push(t);
             }
@@ -503,7 +534,8 @@ impl Blocker {
         let _ = crate::state::write_atomic(&filters_dir().join(KEY_FILE), key.as_bytes());
         // Swap in the compact deserialized form: much smaller than the freshly built engine.
         let mut compact = Engine::default();
-        let engine = if compact.deserialize(&bytes).is_ok() { compact } else { engine };
+        let mut engine = if compact.deserialize(&bytes).is_ok() { compact } else { engine };
+        engine.use_resources(crate::scriptlets::resources());
         if let Ok(mut slot) = self.engine.write() {
             *slot = Some(Arc::new(engine));
         }
@@ -530,7 +562,8 @@ impl Blocker {
         let settings = load_settings();
         let mut errors = Vec::new();
         let mut fetched = 0usize;
-        for l in CATALOG.iter().filter(|l| settings.is_on(l.id)) {
+        let eff = settings.effective();
+        for l in CATALOG.iter().filter(|l| eff.contains(&l.id)) {
             if only_missing && list_path(l.id).exists() {
                 continue;
             }
@@ -631,6 +664,14 @@ impl Blocker {
     }
 
     /// CSS hiding ad containers on `page_url`; empty when lists are not loaded yet.
+    /// Script for the page's `##+js(...)` rules (empty when none apply or no lists are loaded).
+    pub fn scriptlets_for(&self, page_url: &str) -> String {
+        match self.engine() {
+            Some(e) => scriptlet_code_for(&e, page_url),
+            None => String::new(),
+        }
+    }
+
     pub fn cosmetic_css(&self, page_url: &str, classes: &[String], ids: &[String]) -> String {
         self.engine()
             .map(|e| cosmetic_css_for(&e, page_url, classes, ids))

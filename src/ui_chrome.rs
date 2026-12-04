@@ -386,12 +386,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .engine-logo-btn {
     border: none; background: var(--surface-solid); color: var(--text);
-    width: 28px; height: 26px; border-radius: 8px;
+    width: 26px; height: 26px; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
     cursor: pointer; flex-shrink: 0; box-shadow: 0 1px 3px rgba(0,0,0,0.10);
     transition: transform 0.18s var(--ease-spring), background 0.2s ease;
   }
   .engine-logo-btn:hover { transform: scale(1.06); }
+  /* One line per search engine: the URL is cut with an ellipsis (full URL in the tooltip). */
+  .se-row { flex-wrap: nowrap; }
+  .se-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   .engine-menu {
     position: fixed; top: 82px; left: 50%; transform: translateX(-280px);
     background: var(--surface-solid); border: 1px solid var(--border);
@@ -529,9 +532,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   /* Context menus (tab, group) are narrow and open from the item's left edge, like macOS menus. */
   .floating-sheet[data-panel="tabmenu"], .floating-sheet[data-panel="groupmenu"] { width: 250px; padding: 6px; }
-  /* The Downloads list is a compact popover (the other panels keep 400 px). */
-  .floating-sheet[data-panel="downloads"] { width: 300px; }
-  .floating-sheet[data-panel="controls"] { width: 330px; }
+  /* Menu, Library, Downloads and the bookmark popover (#ask-card) share one width (340 px). */
+  .floating-sheet[data-panel="downloads"], .floating-sheet[data-panel="controls"],
+  .floating-sheet[data-panel="bookmarks"] { width: 340px; }
   #group-swatches { gap: 6px; flex-wrap: nowrap; }
   #group-swatches .swatch { width: 18px; height: 18px; flex-shrink: 0; }
   .floating-sheet.closing { animation: popoverOut var(--dur-fast) var(--ease-in) both; pointer-events: none; }
@@ -1127,12 +1130,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
           <div class="menu-sec">View</div>
           <div class="menu-row">
-            <button class="pill-btn pill-soft" onclick="send('ZOOM_OUT')" title="Zoom Out (Ctrl+-)">A−</button>
-            <button class="pill-btn pill-soft" onclick="send('ZOOM_RESET')" title="Reset Zoom (Ctrl+0)">100%</button>
-            <button class="pill-btn pill-soft" onclick="send('ZOOM_IN')" title="Zoom In (Ctrl++)">A+</button>
-            <button class="pill-btn pill-soft" onclick="send('TOGGLE_FULLSCREEN')" title="Full Screen (F11)">⛶</button>
+            <button class="pill-btn pill-soft" onclick="send('TOGGLE_FULLSCREEN')" title="Full Screen (F11)">⛶ Full</button>
             <button class="pill-btn pill-soft" id="btn-split-toggle" onclick="send('TOGGLE_SPLIT_VIEW');" title="View 2 tabs side-by-side">◫ Split</button>
-            <button class="pill-btn pill-soft" id="btn-reader-toggle" onclick="send('READER_MODE');">📖 Reader</button>
+            <button class="pill-btn pill-soft" onclick="send('TRIGGER_PIP'); closeDrawer();">📺 PiP</button>
           </div>
           <div style="display:flex;align-items:center;gap:10px;margin:8px 0 2px;">
             <span style="font-size:11.5px;font-weight:500;white-space:nowrap;">🌓 Appearance</span>
@@ -1145,12 +1145,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
           <div class="menu-sec">This page</div>
           <div class="menu-row">
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('find')">🔍 Find</button>
-            <button class="pill-btn pill-soft" onclick="send('TRIGGER_PIP'); closeDrawer();">📺 PiP</button>
             <button class="pill-btn pill-blue" id="menu-speed-btn" onclick="cycleSpeed()" title="Video &amp; Audio Playback Speed">⏩ 1.0×</button>
-            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('CAPTURE_SCREENSHOT');" title="Save PNG screenshot of current page">📸 Capture</button>
-            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('PRINT_TO_PDF');" title="Save current page as PDF">📄 PDF</button>
-            <button class="pill-btn pill-green" onclick="send('SAVE_OFFLINE_HTML'); closeDrawer();">💾 Save</button>
+            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('PRINT_TO_PDF');" title="Save current page as PDF (or Ctrl+P)">📄 PDF</button>
           </div>
 
           <div class="menu-sec">Browser</div>
@@ -1158,13 +1154,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="pill-btn pill-soft" onclick="toggleDrawer('bookmarks')">⭐ Library</button>
             <button class="pill-btn pill-soft" onclick="toggleDrawer('passwords', document.getElementById('btn-controls'))" title="Saved passwords">🔑 Passwords</button>
             <button class="pill-btn pill-soft" onclick="toggleDrawer('extensions', document.getElementById('btn-controls'))" title="Add and manage browser extensions">🧩 Extensions</button>
-            <button class="pill-btn pill-soft" id="btn-update-filters" onclick="toggleDrawer('blocker', document.getElementById('btn-controls'))" title="Filter lists, My Filters and the element picker">🛡️ Content Blocker</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))" title="Camera, microphone, location and more, per site">🛡️ Permissions</button>
-            <button class="pill-btn pill-soft" onclick="send('NEW_WINDOW'); closeDrawer()" title="New Window (Ctrl+N)">🪟 New Window</button>
+            <button class="pill-btn pill-soft" id="btn-update-filters" onclick="toggleDrawer('blocker', document.getElementById('btn-controls'))" title="Filter lists, My Filters and the element picker">🛡️ Blocker</button>
+            <button class="pill-btn pill-soft" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))" title="Camera, microphone, location and more, per site (site permissions)">🔐 Sites</button>
+            <button class="pill-btn pill-soft" onclick="send('NEW_WINDOW'); closeDrawer()" title="New Window (Ctrl+N)">🪟 Window</button>
             <button class="pill-btn pill-soft" onclick="closeDrawer(); send('LITTLE_OPEN');" title="Little Shunno: a small quick window (Ctrl+Alt+N from anywhere)">🪟 Little</button>
             <button class="pill-btn pill-soft" onclick="closeDrawer(); openPalette();" title="Command Palette (Ctrl+K)">⌘ Palette</button>
-            <button class="pill-btn pill-soft" onclick="send('SLEEP_INACTIVE_TABS');" title="Hibernate idle background tabs to save RAM">💤 Sleep Tabs</button>
           </div>
+
+          <div class="meta" id="menu-keys" style="margin:8px 0 2px;line-height:1.5;" title="Keyboard shortcuts">⌨ Zoom Ctrl + / − / 0 · Find Ctrl+F · Reader F9 · Save page Ctrl+S · Sleep background tabs Ctrl+Shift+S · Little window Ctrl+Alt+N · Screenshot Win+Shift+S</div>
 
           <div class="menu-sec">Settings</div>
           <div class="menu-row" style="grid-template-columns:1fr;margin-bottom:6px;">
@@ -2884,7 +2881,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       const rows = f.lists.filter(l => l.group === g);
       if (!rows.length) return '';
       return `<div class="cb-site"><span>${escapeHtml(g)}</span></div>` + rows.map(l => `
-        <div class="cb-row" data-k="${escapeHtml(l.id)}"><span class="lbl" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}${l.on && !l.have ? ' <span class="meta">(downloading)</span>' : ''}</span>
+        <div class="cb-row" data-k="${escapeHtml(l.id)}"><span class="lbl" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}${l.on && l.included_in ? ' <span class="meta">(in ' + escapeHtml(l.included_in) + ')</span>' : (l.on && !l.have ? ' <span class="meta">(downloading)</span>' : '')}</span>
           <button class="switch ${l.on ? 'on' : ''}" role="switch" aria-checked="${l.on}" aria-label="${escapeHtml(l.name)}"
             data-id="${escapeHtml(l.id)}" onclick="this.classList.toggle('on'); send('FILTER_LIST:' + this.dataset.id + '|' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>`).join('');
     }).join('');
@@ -3060,6 +3057,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       case 'downloads': toggleDrawer('downloads', document.getElementById('btn-downloads')); break;
       case 'reader': send('READER_MODE'); break;
       case 'bookmark': bookmarkCurrentPage(); break;
+      case 'save-page': send('SAVE_OFFLINE_HTML'); break;
+      case 'sleep-tabs': send('SLEEP_INACTIVE_TABS'); break;
     }
   }
   window.__shunnoShortcut = runShortcut;
@@ -3377,11 +3376,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           </div>
         `).join('');
 
-    const rBtn = document.getElementById('btn-reader-toggle');
-    if (rBtn) {
-      rBtn.className = 'pill-btn ' + (state.active_reader ? 'pill-blue' : 'pill-soft');
-      rBtn.textContent = state.active_reader ? '📖 Reader: ON' : '📖 Reader';
-    }
 
     const globalItems = [
       ['force_dark_pages', '🌑 Darken All Sites', state.global.force_dark_pages],
@@ -3447,8 +3441,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         `).join('');
 
     document.getElementById('search-engines-list').innerHTML = (state.global.search_engines || []).map((se, i) => `
-      <div class="list-row">
-        <div style="overflow:hidden;">
+      <div class="list-row se-row">
+        <div class="se-txt" title="${escapeHtml(se.query_url)}">
           <span style="font-size:12px;font-weight:600;">${escapeHtml(se.name)}</span>
           <span class="meta" style="margin-left:6px;">${escapeHtml(se.query_url)}</span>
         </div>
@@ -3539,7 +3533,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       return '<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#6573FF"/><circle cx="11" cy="11" r="4" fill="none" stroke="#FFF" stroke-width="2.2"/><line x1="14" y1="14" x2="17.5" y2="17.5" stroke="#FFF" stroke-width="2.2" stroke-linecap="round"/></svg>';
     }
     const letter = escapeHtml((name || 'S').charAt(0).toUpperCase());
-    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:4px;background:var(--blue);color:#fff;font-size:10px;font-weight:800;">${letter}</span>`;
+    return `<span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:var(--blue);color:#fff;font-size:9px;font-weight:800;">${letter}</span>`;
   }
 
   function toggleEngineMenu(e) {
@@ -3591,9 +3585,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 't') {
       e.preventDefault();
       if (!e.repeat) runShortcut('reopen-tab');
-    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark' })[e.key.toLowerCase()]) {
+    } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
-      if (!e.repeat) runShortcut(({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark' })[e.key.toLowerCase()]);
+      if (!e.repeat) runShortcut('sleep-tabs');
+    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page' })[e.key.toLowerCase()]) {
+      e.preventDefault();
+      if (!e.repeat) runShortcut(({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page' })[e.key.toLowerCase()]);
     } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === 'r') { e.preventDefault(); send('RELOAD'); }

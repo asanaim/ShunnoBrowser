@@ -10,6 +10,7 @@ mod permissions;
 mod little;
 mod updater;
 mod sanitizer;
+mod scriptlets;
 mod state;
 mod ui_chrome;
 mod userscripts;
@@ -1746,6 +1747,8 @@ fn page_shortcut_id(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'sta
         (0x46, false) => "find",          // Ctrl+F
         (0x4E, false) => "new-window",    // Ctrl+N
         (0x44, false) => "bookmark",      // Ctrl+D (Add Bookmark)
+        (0x53, false) => "save-page",     // Ctrl+S (Save Page, as in Chrome)
+        (0x53, true) => "sleep-tabs",     // Ctrl+Shift+S (Sleep background tabs)
         _ => return None,
     })
 }
@@ -2034,8 +2037,16 @@ fn attach_native_webview2_hooks(
                     return Ok(());
                 }
                 let uri = webview2_com::take_pwstr(p);
-                let pol = state::site_policy_for(&extract_host(&uri));
+                let host = extract_host(&uri);
+                let pol = state::site_policy_for(&host);
                 TAB_NET_POLICY.with(|m| m.borrow_mut().insert(tab_id, (pol.adblock, !pol.images_enabled)));
+                // Scriptlets of the filter lists (##+js rules) for the page being opened.
+                let code = if pol.adblock && uri.starts_with("http") && !scriptlets::skip_host(&host) {
+                    scriptlets::page_script(&host, &blocker::global().scriptlets_for(&uri))
+                } else {
+                    None
+                };
+                install_scriptlets(&sender, tab_id, code);
                 if let Ok(settings) = sender.Settings() {
                     let _ = settings.SetIsScriptEnabled(pol.js_enabled);
                     if let (Some(desktop), Ok(s2)) = (DESKTOP_UA.get(), settings.cast::<ICoreWebView2Settings2>()) {
@@ -2747,6 +2758,54 @@ fn create_tab_webview(
     }
     let _ = wv.set_visible(true);
     Ok(wv)
+}
+
+thread_local! {
+    /// Per tab: (install sequence, id of the scriptlet script currently installed in it).
+    static SCRIPTLET_IDS: std::cell::RefCell<HashMap<usize, (u64, Option<String>)>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Replaces the tab's scriptlet script with `script` (None: removes it). Called when a navigation
+/// starts, so the new document gets the scripts of its own site. Registration completes
+/// asynchronously; the script itself checks the host, so a late registration never acts on
+/// another site (at worst the first page load of a site runs without its scriptlets).
+#[cfg(windows)]
+fn install_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, tab_id: usize, script: Option<String>) {
+    use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
+    let seq = SCRIPTLET_IDS.with(|g| {
+        let mut g = g.borrow_mut();
+        let e = g.entry(tab_id).or_insert((0, None));
+        if let Some(old) = e.1.take() {
+            unsafe {
+                let _ = core.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(old));
+            }
+        }
+        e.0 += 1;
+        e.0
+    });
+    let Some(script) = script else { return };
+    let core2 = core.clone();
+    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {
+        if res.is_err() {
+            return Ok(());
+        }
+        let current = SCRIPTLET_IDS.with(|g| match g.borrow_mut().get_mut(&tab_id) {
+            Some(e) if e.0 == seq => {
+                e.1 = Some(id.clone());
+                true
+            }
+            _ => false,
+        });
+        if !current {
+            unsafe {
+                let _ = core2.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(id));
+            }
+        }
+        Ok(())
+    }));
+    unsafe {
+        let _ = core.AddScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(script), &handler);
+    }
 }
 
 thread_local! {

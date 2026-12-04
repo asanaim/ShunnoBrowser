@@ -8,6 +8,8 @@ mod userscripts;
 mod downloader;
 #[path = "../src/https_guard.rs"]
 mod https_guard;
+#[path = "../src/scriptlets.rs"]
+mod scriptlets;
 #[path = "../src/blocker.rs"]
 mod blocker;
 #[path = "../src/updater.rs"]

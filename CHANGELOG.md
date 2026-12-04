@@ -1,3 +1,30 @@
+## v2.45.0
+
+### Added
+- Scriptlet support for filter lists. Rules like `example.com##+js(set, ads.enabled, false)` were parsed but produced nothing, because adblock-rust needs the script bodies and Shunno gave it none; every such rule in uBlock filters, Privacy, Badware risks and Unbreak was ignored. Shunno now ships its own implementations of 17 common scriptlets (set-constant, abort-on-property-read/write, abort-current-script, json-prune, json-prune-fetch-response, no-setTimeout-if, no-setInterval-if, adjust-setTimeout, adjust-setInterval, no-fetch-if, addEventListener-defuser, no-window-open-if, noeval-if, remove-attr, remove-class, remove-node-text, with their usual short names). They run in the top frame of the site being opened, registered at each navigation. "trusted-*" scriptlets stay unsupported (adblock-rust refuses them for untrusted lists). YouTube is left to Shunno's own player code. Tested: the assembled code in Node and in Chromium (Playwright); not run in WebView2 on Windows.
+- Shortcuts: Ctrl+S saves the page, Ctrl+Shift+S puts background tabs to sleep. A shortcut line in the menu lists the rest.
+
+### Changed
+- The menu drops the buttons that have shortcuts or a better place: zoom (Ctrl + / − / 0 and Ctrl+wheel), Find (Ctrl+F), Reader (F9 and the address bar icon), Save (Ctrl+S), Sleep Tabs (Ctrl+Shift+S) and Capture. Capture saved only the visible part of the page, which Windows' Win+Shift+S also does (with a region choice).
+- Menu, Library, Downloads and the bookmark popover share one width (340 px).
+- The search engine button in the address bar is a circle; in the menu each search engine takes one line (long addresses end with an ellipsis, full address in the tooltip).
+- With Fanboy's Annoyance List on, EasyList Cookie List and Fanboy's Social Blocking List are no longer downloaded or compiled separately: the Annoyance List already contains both (easylist.to). The panel marks them "(in Fanboy's Annoyance List)".
+- New installs check filter lists every 4 days instead of 7 (EasyList and EasyPrivacy declare "Expires: 4 days"). Existing settings are kept; 1 day can be chosen in the panel.
+- YouTube: the JSON and Response hooks are now Proxy wrappers, so the page sees native functions, as with uBlock's scriptlets. YouTube's 17 second anti blocker timer runs at once (the timer uBlock's `nano-stb, [native code], 17000` rule targets). The six hour fallback (ad removal off, one reload) now also triggers when the player response says UNPLAYABLE or ERROR, not only on known error texts.
+
+### YouTube "Something went wrong" (reported with Brave working)
+- uBlock Origin's current YouTube fixes (quick-fixes.txt, 3 December 2026) include trusted scriptlets that rewrite YouTube's own inline script, change the InnerTube client context and retry the video when the player reports UNPLAYABLE. Brave runs those rules; Shunno cannot (they need the trusted scriptlet engine, and uBlock's code is GPL while Shunno is proprietary). Shunno's fallback is therefore to stop its YouTube ad removal when YouTube refuses playback. Not tested against live YouTube.
+
+### Review of the filter list audit
+- True and acted on: Fanboy's Annoyance List contains the Cookie and Social lists; uBlock specific scriptlets were skipped (all of them, not partly); no CNAME uncloaking; adblock-rust is 0.13.6; fingerprint farbling uses Proxy wrappers.
+- Wrong: "Week, switch to Day if available". Day is available (1, 4, 7 or 14 days).
+- Not verified (no measurement here): rule counts (135k, 250k to 300k), RAM (15 to 35 MB), "85 to 90% of Brave", and the statements about Brave, Firefox, Helium, Chrome and Safari in the comparison table.
+
+### Review of the feature list
+- Wrong: Shunno has no Spaces (removed in v2.38.0). Tab groups and Peek exist.
+- Done: README and SECURITY now state the ad blocking ceiling, the YouTube limit, no third party audit and one maintainer.
+- Not adopted: vertical tab rail and nested pinned folders (large, cannot be checked without Windows; declined before), sync through a file in OneDrive or Google Drive (needs an encryption and merge design shared with the Android app; a project of its own), a local CLI or MCP control bridge (any local program could then drive the browser and its signed in sessions).
+
 ## v2.44.0
 
 ### Fixed

@@ -10,6 +10,8 @@ mod userscripts;
 mod downloader;
 #[path = "../src/https_guard.rs"]
 mod https_guard;
+#[path = "../src/scriptlets.rs"]
+mod scriptlets;
 #[path = "../src/blocker.rs"]
 mod blocker;
 #[path = "../src/updater.rs"]
@@ -1013,7 +1015,7 @@ fn filter_catalog_and_settings_are_sane() {
     assert_eq!(d.enabled, vec!["easylist".to_string(), "easyprivacy".to_string()], "defaults unchanged from v2.30");
     let odd = blocker::FilterSettings { enabled: vec!["easyprivacy".into(), "nope".into(), "easylist".into()], interval_days: 3, ..d.clone() }.normalized();
     assert_eq!(odd.enabled, vec!["easylist".to_string(), "easyprivacy".to_string()]);
-    assert_eq!(odd.interval_days, 7);
+    assert_eq!(odd.interval_days, 4);
     let old: blocker::FilterSettings = serde_json::from_str("{}").unwrap();
     assert_eq!(old, d);
 }
@@ -1345,7 +1347,7 @@ fn the_profile_feature_is_removed() {
 #[test]
 fn download_popovers_are_compact() {
     let ui = include_str!("../src/ui_chrome.rs");
-    assert!(ui.contains(".floating-sheet[data-panel=\"downloads\"] { width: 300px; }"));
+    assert!(ui.contains(".floating-sheet[data-panel=\"downloads\"], .floating-sheet[data-panel=\"controls\"],"));
     let js = include_str!("../assets/js/content_guard.js");
     assert!(js.contains("max-width: 280px;") && js.contains("Math.min(280, Math.max(120, vw - 16))"));
 }
@@ -1423,7 +1425,7 @@ fn the_controls_menu_is_grouped() {
     let site = menu.split("id=\"site-domain-title\"").nth(1).unwrap().split("id=\"site-toggles-grid\"").next().unwrap();
     assert!(site.contains("btn-clear-site-data") && !site.contains("toggleDrawer(") && !site.contains("NEW_WINDOW"));
     // Handlers elsewhere look these up by id.
-    for id in ["btn-reader-toggle", "btn-split-toggle", "menu-speed-btn", "btn-update-filters", "theme-seg", "global-toggles-grid"] {
+    for id in ["btn-split-toggle", "menu-speed-btn", "btn-update-filters", "theme-seg", "global-toggles-grid"] {
         assert!(menu.contains(&format!("id=\"{id}\"")), "{id} kept");
     }
 }
@@ -1478,7 +1480,7 @@ fn the_exe_icon_resource_is_png_frames_of_the_brand_colour() {
 #[test]
 fn the_controls_menu_is_a_narrow_grid() {
     let ui = include_str!("../src/ui_chrome.rs");
-    assert!(ui.contains(".floating-sheet[data-panel=\"controls\"] { width: 330px; }"));
+    assert!(ui.contains(".floating-sheet[data-panel=\"bookmarks\"] { width: 340px; }"));
     assert!(ui.contains(".menu-row { display: grid; grid-template-columns: repeat(3, 1fr);"));
 }
 
@@ -1492,4 +1494,72 @@ fn ctrl_wheel_zoom_is_enabled_and_menu_rows_stay_on_one_line() {
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(ui.contains("#panel-controls .card-header { flex-wrap: nowrap; }"));
     assert!(ui.contains("#panel-controls .input-row { flex-wrap: nowrap; }"));
+}
+
+#[test]
+fn scriptlet_rules_produce_page_code() {
+    let rules = "example.com##+js(set, ads.enabled, false)\nexample.com##+js(aopr, adblockDetector)\n\
+example.com##+js(json-prune, adPlacements)\nexample.com##+js(nostif, adblock, 2000)\n\
+example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
+    let (mut engine, _) = blocker::build_engine(&[rules.to_string()]);
+    // Without resources adblock-rust produces nothing for these rules (Shunno before v2.45).
+    assert!(blocker::scriptlet_code_for(&engine, "https://example.com/").is_empty());
+    engine.use_resources(scriptlets::resources());
+    let code = blocker::scriptlet_code_for(&engine, "https://example.com/page");
+    assert!(code.contains("shunnoSetConstant(\"ads.enabled\", \"false\")"), "{code}");
+    assert!(code.contains("shunnoAbortOnRead(\"adblockDetector\")"));
+    assert!(code.contains("shunnoJsonPrune(\"adPlacements\")"));
+    assert!(code.contains("shunnoNoTimeout(\"adblock\", \"2000\")"));
+    assert_eq!(code.matches("function shunnoPat(").count(), 1, "helpers emitted once");
+    assert!(!code.contains("set-cookie") && !code.contains("\"x\""), "trusted and other-site rules ignored");
+    assert!(blocker::scriptlet_code_for(&engine, "https://unrelated.net/").is_empty());
+    // Wrapped per host, top frame only.
+    let page = scriptlets::page_script("example.com", &code).unwrap();
+    assert!(page.contains("location.hostname!==\"example.com\"") && page.contains("window.top!==window"));
+    assert!(scriptlets::page_script("example.com", "  ").is_none());
+    assert!(scriptlets::skip_host("www.youtube.com") && scriptlets::skip_host("music.youtube.com"));
+    assert!(!scriptlets::skip_host("notyoutube.com"));
+    for n in ["set.js", "aopr.js", "acis.js", "nostif.js", "nano-stb.js", "rmnt.js", "jpfr.js", "aeld.js", "nowoif.js"] {
+        assert!(scriptlets::names().contains(&n), "{n}");
+    }
+    assert!(scriptlets::all_source().starts_with("function shunnoPat("));
+}
+
+#[test]
+fn annoyance_list_replaces_its_parts_and_updates_follow_list_expiry() {
+    let mut s = blocker::FilterSettings::default();
+    assert_eq!(s.interval_days, 4, "EasyList says Expires: 4 days");
+    s.enabled = vec!["easylist".into(), "cookies".into(), "social".into(), "annoyance".into()];
+    assert_eq!(s.effective(), vec!["easylist", "annoyance"]);
+    assert_eq!(blocker::included_in(&s, "cookies"), Some("annoyance"));
+    s.enabled = vec!["cookies".into(), "social".into()];
+    assert_eq!(s.effective(), vec!["cookies", "social"], "without the Annoyance list both stay");
+    assert_eq!(blocker::included_in(&s, "social"), None);
+}
+
+#[test]
+fn shortcuts_replace_menu_buttons() {
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("(0x53, false) => \"save-page\""));
+    assert!(main.contains("(0x53, true) => \"sleep-tabs\""));
+    let ui = include_str!("../src/ui_chrome.rs");
+    let menu = ui.split("<div id=\"panel-controls\"").nth(1).unwrap().split("<!-- Panel B").next().unwrap();
+    for gone in ["ZOOM_OUT", "ZOOM_IN", "'find'", "SAVE_OFFLINE_HTML", "SLEEP_INACTIVE_TABS", "CAPTURE_SCREENSHOT", "READER_MODE"] {
+        assert!(!menu.contains(gone), "{gone} left in the menu");
+    }
+    assert!(menu.contains("id=\"menu-keys\""));
+    assert!(ui.contains("case 'save-page': send('SAVE_OFFLINE_HTML')") && ui.contains("case 'sleep-tabs': send('SLEEP_INACTIVE_TABS')"));
+    assert!(ui.contains("width: 26px; height: 26px; border-radius: 50%;"), "round engine button");
+    assert!(ui.contains(".se-txt { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap;"));
+}
+
+#[test]
+fn youtube_hooks_look_native_and_errors_are_read_from_the_player() {
+    let g = include_str!("../assets/js/content_guard.js");
+    assert!(g.contains("JSON.parse = new Proxy(origParse"));
+    assert!(!g.contains("JSON.parse = function"));
+    assert!(g.contains("Number(args[1]) === 17000"));
+    assert!(g.contains("st === 'UNPLAYABLE' || st === 'ERROR'"));
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("install_scriptlets(&sender, tab_id, code);"));
 }
