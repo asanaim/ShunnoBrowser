@@ -1170,8 +1170,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           </div>
 
           <div class="menu-sec">Settings</div>
-          <div class="menu-row" style="grid-template-columns:1fr;margin-bottom:6px;">
+          <div class="menu-row c2" style="margin-bottom:6px;">
             <button class="pill-btn pill-soft" onclick="send('SET_DEFAULT_BROWSER')" title="Make Shunno the browser for links from other apps">⭐ Set as Default</button>
+            <button class="pill-btn pill-soft" id="btn-reset-settings" onclick="askConfirm('Reset all settings?', 'Every setting returns to its default: switches, appearance, search engines, download options, site settings and zoom, and filter list choices. Bookmarks, history, passwords, cookies, downloads, extensions and home shortcuts are kept.', 'Reset').then(ok => { if (ok) send('RESET_SETTINGS'); })" title="Reset all settings to defaults">↺ Reset Settings</button>
           </div>
           <div class="grid-toggles" id="global-toggles-grid"></div>
           <div class="meta" id="menu-note" style="display:none;margin-top:4px;"></div>

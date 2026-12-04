@@ -6696,6 +6696,35 @@ fn main() -> wry::Result<()> {
                         _ => {}
                     }
                     BrowserStorage::save_global_settings(&global_settings);
+                } else if cmd == "RESET_SETTINGS" {
+                    // Settings only: bookmarks, history, passwords, cookies, downloads, extensions,
+                    // home shortcuts and approved user scripts stay.
+                    global_settings = global_settings.reset_keeping_content();
+                    global_settings.full_dark_mode = state::effective_dark(&global_settings.theme_mode, system_prefers_dark());
+                    apply_theme(&window, &tabs, global_settings.full_dark_mode);
+                    for p in &parked {
+                        apply_theme(&p.window, &p.tabs, global_settings.full_dark_mode);
+                    }
+                    https_guard::global().set_enabled(global_settings.https_only);
+                    engine.auto_clean_completed.store(global_settings.auto_clean_completed, Ordering::SeqCst);
+                    engine.max_concurrent.store(global_settings.max_concurrent_downloads, Ordering::SeqCst);
+                    engine.speed_limit_bps.store(global_settings.speed_limit_bps, Ordering::SeqCst);
+                    let peek_js = format!("window.__shunnoPeekOn = {};", global_settings.peek_links);
+                    for tab in tabs.iter().chain(parked.iter().flat_map(|p| p.tabs.iter())) {
+                        apply_privacy_settings(&tab.webview, global_settings.save_passwords && !tab.incognito, global_settings.strict_tracking);
+                        apply_tab_zoom(&tab.webview, 1.0);
+                        let _ = tab.webview.evaluate_script(&peek_js);
+                    }
+                    // Per-site settings (switches and zoom) are settings too.
+                    site_policies.clear();
+                    BrowserStorage::save_site_policies(&site_policies);
+                    BrowserStorage::save_global_settings(&global_settings);
+                    blocker::global().reset_settings();
+                    blocker::global().set_notice(String::new());
+                    apply_filter_change(&rt_handle, &proxy);
+                    state::bump_guard_generation();
+                    engine.pump_scheduler(&rt_handle);
+                    let _ = proxy.send_event(AppEvent::RefreshChrome);
                 } else if cmd == "CHECK_UPDATES" {
                     let px = proxy.clone();
                     rt_handle.spawn(async move {

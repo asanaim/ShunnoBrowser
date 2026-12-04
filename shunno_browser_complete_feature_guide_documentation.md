@@ -1,4 +1,4 @@
-# Shunno Browser (`v2.47.0`)
+# Shunno Browser (`v2.48.0`)
 
 **Shunno Browser** is a fast, lightweight, privacy-first Windows desktop web browser built in **Rust** (`tao` + `wry` / Microsoft Edge WebView2 + `tokio` + `reqwest`) with an integrated **multi-connection download accelerator (1 to 32 connections)**, **live media stream sniffer**, **floating media download pill**, and **optional FFmpeg DASH HD muxer**.
 
