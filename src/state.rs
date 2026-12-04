@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 /// Stored history entries (newest first).
 pub const HISTORY_CAP: usize = 250;
 
-pub const APP_VERSION: &str = "v2.45.0";
+pub const APP_VERSION: &str = "v2.46.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -806,7 +806,14 @@ impl BrowserStorage {
 
     pub fn load_tab_groups() -> Vec<TabGroup> {
         let path = Self::app_data_dir().join("tab_groups.json");
-        load_json(&path).unwrap_or_default()
+        // The file is read back as input: names and colours go through the same check as edits.
+        let mut groups: Vec<TabGroup> = load_json(&path).unwrap_or_default();
+        for g in groups.iter_mut() {
+            let (n, c) = clean_group(&g.name, &g.color);
+            g.name = n;
+            g.color = c;
+        }
+        groups
     }
     pub fn save_tab_groups(groups: &[TabGroup]) {
         save_json(&Self::app_data_dir().join("tab_groups.json"), groups);

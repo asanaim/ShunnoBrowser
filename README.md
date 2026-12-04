@@ -1,4 +1,4 @@
-# Shunno Browser (শূন্য ব্রাউজার) — v2.45.0
+# Shunno Browser (শূন্য ব্রাউজার) — v2.46.0
 
 **Shunno Browser** is a lightweight, fast desktop web browser and multi-threaded download manager for Windows 10 & 11 built in pure **Rust** (`tao` + `wry` Edge WebView2 + `tokio` + `reqwest` with native Windows TLS / SChannel).
 
@@ -23,7 +23,7 @@
 - **Background Media Playback & Video Speed (`0.75×` – `4.0×`):** Keeps media playing in background tabs and adjusts playback speed on any webpage.
 
 ### 3. Docked Controls, Dark Mode & Hardened Security
-- **Non-Overlapping Docked Controls & Downloads (`•••` / `⚡`):** Opens cleanly alongside the live webpage so every button is immediately clickable while keeping the page visible.
+- **Popover Menu, Library & Downloads (`•••`, `⭐`, `↓`):** Each opens as a floating panel under its toolbar button and closes with Esc or a click outside.
 - **Full Dark Mode & Custom Search Engines:** Toggle Dark Mode across both browser UI and webpages, switch between DuckDuckGo, Google, Startpage, Bing, and YouTube, or add custom `%s` search engines.
 - **Cryptographic IPC Token & Explicit User-Script Approval:** Protects `postMessage` with a per-launch random token and requires explicit SHA-256 approval for scripts in `%LOCALAPPDATA%\ShunnoBrowser\scripts\`.
 
@@ -33,7 +33,7 @@
 - **`Ctrl + W`** — Close Active Tab (exits cleanly when closing the final tab)
 - **`Ctrl + L`** — Focus Address Bar
 - **`Ctrl + F`** — Find in Page
-- **`Ctrl + J`** — Open Downloads Downloads
+- **`Ctrl + J`** — Open Downloads
 - **`Ctrl + R`** — Reload Page
 - **`Ctrl + +` / `Ctrl + -` / `Ctrl + 0`** — Zoom In / Out / Reset (also Ctrl + mouse wheel)
 - **`Ctrl + S`** — Save Page
@@ -41,6 +41,7 @@
 - **`F9`** — Reader
 - **`Ctrl + Alt + N`** — Little Shunno (small quick window, works from any app)
 - **`Ctrl + K`** — Command Palette
+- **`Ctrl + H`** — History · **`Ctrl + Shift + O`** — Bookmarks · **`Ctrl + Shift + A`** — Search Tabs (as in Chrome)
 - **`Esc`** — Close Side Panel
 
 

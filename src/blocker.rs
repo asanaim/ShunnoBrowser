@@ -409,14 +409,14 @@ impl Blocker {
     }
 
     fn summary(&self, settings: &FilterSettings, rules: Option<usize>) -> String {
-        let n = settings.enabled.len();
+        let eff = settings.effective();
+        let n = eff.len();
         let lists = match n {
             0 => "No lists".to_string(),
-            1 => CATALOG.iter().find(|l| settings.is_on(l.id)).map(|l| l.name.to_string()).unwrap_or_default(),
-            2 => settings
-                .enabled
+            1 => CATALOG.iter().find(|l| l.id == eff[0]).map(|l| l.name.to_string()).unwrap_or_default(),
+            2 => eff
                 .iter()
-                .filter_map(|id| CATALOG.iter().find(|l| l.id == id).map(|l| l.name))
+                .filter_map(|id| CATALOG.iter().find(|l| l.id == *id).map(|l| l.name))
                 .collect::<Vec<_>>()
                 .join(" + "),
             n => format!("{} lists", n),
@@ -719,8 +719,8 @@ fn last_update_age(settings: &FilterSettings) -> Option<Duration> {
     } else {
         // Before the first full update: the oldest list on disk, else the (pre v2.31) cache file.
         settings
-            .enabled
-            .iter()
+            .effective()
+            .into_iter()
             .filter_map(|id| fs::metadata(list_path(id)).and_then(|m| m.modified()).ok())
             .min()
             .or_else(|| fs::metadata(cache_path()).and_then(|m| m.modified()).ok())?

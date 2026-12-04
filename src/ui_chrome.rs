@@ -1130,7 +1130,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
           <div class="menu-sec">View</div>
           <div class="menu-row">
-            <button class="pill-btn pill-soft" onclick="send('TOGGLE_FULLSCREEN')" title="Full Screen (F11)">⛶ Full</button>
             <button class="pill-btn pill-soft" id="btn-split-toggle" onclick="send('TOGGLE_SPLIT_VIEW');" title="View 2 tabs side-by-side">◫ Split</button>
             <button class="pill-btn pill-soft" onclick="send('TRIGGER_PIP'); closeDrawer();">📺 PiP</button>
           </div>
@@ -1161,7 +1160,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="pill-btn pill-soft" onclick="closeDrawer(); openPalette();" title="Command Palette (Ctrl+K)">⌘ Palette</button>
           </div>
 
-          <div class="meta" id="menu-keys" style="margin:8px 0 2px;line-height:1.5;" title="Keyboard shortcuts">⌨ Zoom Ctrl + / − / 0 · Find Ctrl+F · Reader F9 · Save page Ctrl+S · Sleep background tabs Ctrl+Shift+S · Little window Ctrl+Alt+N · Screenshot Win+Shift+S</div>
+          <div class="meta" id="menu-keys" style="margin:8px 0 2px;line-height:1.5;" title="Keyboard shortcuts">⌨ Full screen F11 · Zoom Ctrl + / − / 0 · Find Ctrl+F · Reader F9 · Save page Ctrl+S · Sleep background tabs Ctrl+Shift+S · Little window Ctrl+Alt+N · History Ctrl+H · Bookmarks Ctrl+Shift+O · Search tabs Ctrl+Shift+A · Screenshot Win+Shift+S</div>
 
           <div class="menu-sec">Settings</div>
           <div class="menu-row" style="grid-template-columns:1fr;margin-bottom:6px;">
@@ -1508,8 +1507,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   const SVG_REVEAL = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg>';
   const SVG_LINK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6.5 9.5l3-3"/><path d="M7.3 4.3l1-1a2.8 2.8 0 0 1 4 4l-1 1"/><path d="M8.7 11.7l-1 1a2.8 2.8 0 0 1-4-4l1-1"/></svg>';
   const SVG_X = '<svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
-  const speedHistory = new Array(36).fill(0);
-  let peakSpeedBps = 0;
 
   // ---------------------------------------------------------------- Ask sheet
   // askSheet({title, message, fields:[{label, value, list}], ok, danger}) resolves to the field
@@ -2507,7 +2504,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const total = open.length + closed.length;
     if (tsSel >= total) tsSel = Math.max(0, total - 1);
     let k = 0, h = '';
-    const row = (cls, cmd, t) => `<button class="ts-row ${cls} ${k++ === tsSel ? 'sel' : ''}" data-cmd="${escapeHtml(cmd)}" onclick="tabSearchGo(this.dataset.cmd)">${tsFav(t)}<span class="ts-t">${escapeHtml(t.title || t.url || 'New Tab')}</span><span class="ts-u">${escapeHtml(hostOf(t.url))}</span></button>`;
+    const row = (cls, cmd, t) => `<button class="ts-row ${cls} ${k++ === tsSel ? 'sel' : ''}" data-cmd="${escapeHtml(cmd)}" onclick="tabSearchGo(this.dataset.cmd)">${tsFav(t)}<span class="ts-t">${escapeHtml(t.title || t.url || 'New Tab')}</span><span class="ts-u">${escapeHtml(tsHostOf(t.url))}</span></button>`;
     if (open.length) h += '<div class="ts-label">Open tabs</div>' + open.map(x => row(x.i === active ? 'cur' : '', 'SWITCH_TAB:' + x.i, x.t)).join('');
     if (closed.length) h += '<div class="ts-label">Recently closed</div>' + closed.map(x => row('', 'REOPEN_CLOSED_TAB:' + x.n, x.t)).join('');
     if (!total) h = '<div class="ts-empty">No matching tabs</div>';
@@ -2515,7 +2512,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const sel = body.querySelector('.ts-row.sel');
     if (sel) sel.scrollIntoView({ block: 'nearest' });
   }
-  function hostOf(u) {
+  function tsHostOf(u) {
     try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u && u.startsWith('shunno://') ? 'New Tab' : ''; }
   }
   function tabSearchGo(cmd) {
@@ -2979,7 +2976,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   // ---------------------------------------------------------------- Extensions
   const PUZZLE_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 5h2.5a1.5 1.5 0 1 1 3 0H11v2.5a1.5 1.5 0 1 1 0 3V13H8.5a1.5 1.5 0 1 0-3 0H3v-2.5a1.5 1.5 0 1 0 0-3z"/></svg>';
   function extIcon(e, size) {
-    return e.icon ? `<img src="${e.icon}" alt="">` : `<span class="ph" style="${size ? 'width:' + size + 'px;height:' + size + 'px' : ''}">${escapeHtml(profileInitial(e.name))}</span>`;
+    const initial = (Array.from(String(e.name || '?').trim())[0] || '?').toUpperCase();
+    return e.icon ? `<img src="${escapeHtml(e.icon)}" alt="">` : `<span class="ph" style="${size ? 'width:' + size + 'px;height:' + size + 'px' : ''}">${escapeHtml(initial)}</span>`;
   }
   function renderExtensions(state) {
     const list = state.extensions || [];
@@ -3059,6 +3057,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       case 'bookmark': bookmarkCurrentPage(); break;
       case 'save-page': send('SAVE_OFFLINE_HTML'); break;
       case 'sleep-tabs': send('SLEEP_INACTIVE_TABS'); break;
+      case 'history': case 'bookmarks': {
+        const v = id === 'history' ? 'history' : 'bookmarks';
+        if (activeDrawer !== 'bookmarks') toggleDrawer('bookmarks', document.getElementById('btn-library'));
+        setLibView(v);
+        setTimeout(() => { const q = document.getElementById('lib-search'); if (q) q.focus(); }, 50);
+        break;
+      }
+      case 'tab-search': if (activeDrawer !== 'tabsearch') toggleDrawer('tabsearch', document.getElementById('btn-tabsearch')); break;
     }
   }
   window.__shunnoShortcut = runShortcut;
@@ -3475,31 +3481,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
     renderLibrary();
 
-    // Update live download speed sparkline
+    // Live total download speed in the Downloads header (the old sparkline elements are gone).
     const totalSpeed = state.downloads
       .filter(d => d.status === 'DOWNLOADING')
       .reduce((acc, d) => acc + (d.speed_bps || 0), 0);
-    if (totalSpeed > peakSpeedBps) peakSpeedBps = totalSpeed;
-    speedHistory.push(totalSpeed);
-    if (speedHistory.length > 36) speedHistory.shift();
-
     const liveSpdEl = document.getElementById('dl-live-speed');
-    const peakSpdEl = document.getElementById('dl-peak-speed');
     if (liveSpdEl) liveSpdEl.textContent = totalSpeed > 0 ? '· ' + fmtBytes(totalSpeed) + '/s' : '';
-    if (peakSpdEl) peakSpdEl.textContent = 'Peak: ' + fmtBytes(peakSpeedBps) + '/s';
-
-    const polyLine = document.getElementById('dl-speed-line');
-    const polyArea = document.getElementById('dl-speed-area');
-    if (polyLine && polyArea) {
-      const maxVal = Math.max(10240, ...speedHistory);
-      const pts = speedHistory.map((v, i) => {
-        const x = (i / (speedHistory.length - 1)) * 360;
-        const y = 34 - ((v / maxVal) * 30);
-        return x.toFixed(1) + ',' + y.toFixed(1);
-      }).join(' ');
-      polyLine.setAttribute('points', pts);
-      polyArea.setAttribute('points', '0,36 ' + pts + ' 360,36');
-    }
 
     const clearSiteBtn = document.getElementById('btn-clear-site-data');
     if (clearSiteBtn) {
@@ -3588,9 +3575,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       if (!e.repeat) runShortcut('sleep-tabs');
-    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page' })[e.key.toLowerCase()]) {
+    } else if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'o' || e.key.toLowerCase() === 'a')) {
       e.preventDefault();
-      if (!e.repeat) runShortcut(({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page' })[e.key.toLowerCase()]);
+      if (!e.repeat) runShortcut(e.key.toLowerCase() === 'o' ? 'bookmarks' : 'tab-search');
+    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page', h: 'history' })[e.key.toLowerCase()]) {
+      e.preventDefault();
+      if (!e.repeat) runShortcut(({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page', h: 'history' })[e.key.toLowerCase()]);
     } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === 'r') { e.preventDefault(); send('RELOAD'); }

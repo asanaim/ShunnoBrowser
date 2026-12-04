@@ -44,7 +44,7 @@ fn run<F:Fn(&str)>(name:&str,f:F){ let mut r=Rng(0x9E3779B97F4A7C15); let mut ba
   run("content_range",|s|{ let _=downloader::parse_content_range(s); });
   run("split_route_prefix",|s|{ let _=downloader::split_route_prefix(s); });
   run("is_ytdlp/hls",|s|{ let _=downloader::is_ytdlp_url(s); let _=downloader::is_hls_url(s); });
-  run("netscape_cookie_jar",|s|{ let _=downloader::netscape_cookie_jar("a.com",s); let _=downloader::netscape_cookie_jar(s,"a=b; c=d"); });
+  run("netscape_cookie_jar",|s|{ let _=downloader::netscape_cookie_jar("a.com",s,true); let _=downloader::netscape_cookie_jar(s,"a=b; c=d",false); });
   run("clean_group",|s|{ let _=state::clean_group(s,s); });
   run("reader_prefs",|s|{ let _=state::valid_reader_prefs(s); });
   run("site_policy_for",|s|{ let _=state::site_policy_for(s); });

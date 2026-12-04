@@ -538,6 +538,26 @@ fn decode_record(r: &[u8]) -> Option<Vec<Val>> {
 
 // ---------------------------------------------------------------- top level
 
+/// SQLite WAL checksum over `data` (a multiple of 8 bytes), continuing from `(s0, s1)`; words are
+/// big endian when the WAL magic says so, else little endian.
+fn wal_checksum(data: &[u8], (mut s0, mut s1): (u32, u32), big: bool) -> Option<(u32, u32)> {
+    if data.len() % 8 != 0 {
+        return None;
+    }
+    let word = |b: &[u8]| {
+        let a = [b[0], b[1], b[2], b[3]];
+        if big { u32::from_be_bytes(a) } else { u32::from_le_bytes(a) }
+    };
+    for c in data.chunks_exact(8) {
+        s0 = s0.wrapping_add(word(&c[..4])).wrapping_add(s1);
+        s1 = s1.wrapping_add(word(&c[4..])).wrapping_add(s0);
+    }
+    Some((s0, s1))
+}
+
+/// Largest database the WAL merge builds in memory (a browser History file is far smaller).
+const MAX_WAL_DB_BYTES: usize = 512 * 1024 * 1024;
+
 /// Apply a SQLite write-ahead log (`History-wal`) to the main file: while Chrome or Edge is open,
 /// recent visits live only in the WAL. Frames count up to the last commit whose salts match the
 /// WAL header (frames from an earlier, already checkpointed log are ignored). None = no usable WAL.
@@ -561,6 +581,13 @@ pub fn apply_wal(db: &[u8], wal: &[u8]) -> Option<Vec<u8>> {
         return None;
     }
     let (salt1, salt2) = (be(wal, 16, 4)?, be(wal, 20, 4)?);
+    // SQLite's running checksum: the header's, then each frame's continues from the previous one.
+    // A frame whose checksum fails (a half written commit while the browser runs) ends the log.
+    let big = magic == 0x377f_0683;
+    let mut ck = wal_checksum(&wal[..24], (0, 0), big)?;
+    if (be(wal, 24, 4)? as u32, be(wal, 28, 4)? as u32) != ck {
+        return None;
+    }
     let frame = page_size.checked_add(24)?;
     let mut pending: Vec<(usize, usize)> = Vec::new(); // (page number, offset of page data)
     let mut committed: Vec<(usize, usize)> = Vec::new();
@@ -572,6 +599,13 @@ pub fn apply_wal(db: &[u8], wal: &[u8]) -> Option<Vec<u8>> {
         if be(wal, off + 8, 4)? != salt1 || be(wal, off + 12, 4)? != salt2 || pgno == 0 {
             break;
         }
+        let Some(c) = wal_checksum(&wal[off..off + 8], ck, big).and_then(|c| wal_checksum(&wal[off + 24..off + frame], c, big)) else {
+            break;
+        };
+        if (be(wal, off + 16, 4)? as u32, be(wal, off + 20, 4)? as u32) != c {
+            break;
+        }
+        ck = c;
         pending.push((pgno, off + 24));
         if commit != 0 {
             committed.append(&mut pending);
@@ -582,7 +616,13 @@ pub fn apply_wal(db: &[u8], wal: &[u8]) -> Option<Vec<u8>> {
     if committed.is_empty() || db_pages == 0 || db_pages > 4_000_000 {
         return None;
     }
-    let mut out = vec![0u8; db_pages.checked_mul(page_size)?];
+    // db_pages comes from the WAL file: cap the bytes, not only the page count (4,000,000 pages of
+    // 64 KiB would be a 262 GB allocation).
+    let out_len = db_pages.checked_mul(page_size)?;
+    if out_len > MAX_WAL_DB_BYTES {
+        return None;
+    }
+    let mut out = vec![0u8; out_len];
     let keep = db.len().min(out.len());
     out[..keep].copy_from_slice(&db[..keep]);
     for (pgno, data) in committed {

@@ -129,7 +129,11 @@ pub fn same_program(other: &std::path::Path) -> bool {
     let low = |p: Option<&std::ffi::OsStr>| p.map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
     let (Some(our_dir), Some(their_dir)) = (ours.parent(), other.parent()) else { return false };
     let stem = low(ours.file_stem());
-    !stem.is_empty() && low(Some(our_dir.as_os_str())) == low(Some(their_dir.as_os_str())) && low(other.file_name()).starts_with(&stem)
+    // Exactly this EXE, or its `.old.exe` name during an update; not any file that starts the same.
+    let theirs = low(other.file_name());
+    !stem.is_empty()
+        && low(Some(our_dir.as_os_str())) == low(Some(their_dir.as_os_str()))
+        && (theirs == low(ours.file_name()) || theirs == format!("{stem}.old.exe"))
 }
 
 /// If this profile is already running, give it `url` (or ask it to come forward) and return true:

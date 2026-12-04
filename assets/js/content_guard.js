@@ -190,6 +190,35 @@
 
   // Natives captured at document start, before any page script can replace them.
   const NATIVE_STRINGIFY = JSON.stringify;
+  const NATIVE_ISARRAY = Array.isArray;
+  const NATIVE_KEYS = Object.keys;
+  // JSON for messages to the browser. Built by hand from captured natives: a page that replaces
+  // JSON.stringify, or defines Object.prototype.toJSON / Array.prototype.toJSON, cannot change what
+  // Shunno sends (JSON.stringify of a primitive string never consults toJSON).
+  function safeJson(v) {
+    if (v === null || v === undefined) return 'null';
+    const t = typeof v;
+    if (t === 'string') return NATIVE_STRINGIFY(v);
+    if (t === 'number') return isFinite(v) ? String(v) : 'null';
+    if (t === 'boolean') return v ? 'true' : 'false';
+    if (t !== 'object') return 'null';
+    let out;
+    if (NATIVE_ISARRAY(v)) {
+      out = '[';
+      for (let i = 0; i < v.length; i++) out += (i ? ',' : '') + safeJson(v[i]);
+      return out + ']';
+    }
+    out = '{';
+    let first = true;
+    const ks = NATIVE_KEYS(v);
+    for (let i = 0; i < ks.length; i++) {
+      const x = v[ks[i]];
+      if (x === undefined || typeof x === 'function') continue;
+      out += (first ? '' : ',') + NATIVE_STRINGIFY(String(ks[i])) + ':' + safeJson(x);
+      first = false;
+    }
+    return out + '}';
+  }
   // Entry points the browser calls with data from outside the page (cross-origin request URLs,
   // probe results): fixed, so a page cannot replace them to read that data.
   function fixedFn(name, fn) {
@@ -206,7 +235,7 @@
       value: function () {
         if (window.top !== window) return;
         const root = document.documentElement;
-        postSecure('OFFLINE_HTML:' + NATIVE_STRINGIFY({ title: String(document.title || ''), html: '<!DOCTYPE html>' + (root ? root.outerHTML : '') }));
+        postSecure('OFFLINE_HTML:' + safeJson({ title: String(document.title || ''), html: '<!DOCTYPE html>' + (root ? root.outerHTML : '') }));
       },
       writable: false,
       configurable: false,
@@ -304,7 +333,7 @@
             theme: ['auto', 'light', 'sepia', 'gray', 'dark'].includes(data.theme) ? data.theme : 'auto',
             width: ['narrow', 'normal', 'wide'].includes(data.width) ? data.width : 'normal',
           };
-          postSecure('READER_PREFS:' + JSON.stringify(p));
+          postSecure('READER_PREFS:' + safeJson(p));
         }
       },
       writable: false,
@@ -368,6 +397,11 @@
       if (obj.auxiliaryUi && obj.auxiliaryUi.messageRenderers) delete obj.auxiliaryUi.messageRenderers;
       if (obj.playerConfig && obj.playerConfig.ssapConfig) delete obj.playerConfig.ssapConfig;
       if (obj.playerConfig && obj.playerConfig.adRequestConfig) delete obj.playerConfig.adRequestConfig;
+      // Shorts feed: ad entries are marked in their reel endpoint; drop the whole entry.
+      if (Array.isArray(obj.entries)) {
+        obj.entries = obj.entries.filter(en => !(en && en.command && en.command.reelWatchEndpoint &&
+          en.command.reelWatchEndpoint.adClientParams && en.command.reelWatchEndpoint.adClientParams.isAd));
+      }
       for (const k of YT_NESTS) {
         const v = obj[k];
         if (v && typeof v === 'object') stripAdFields(v, depth + 1);
@@ -376,7 +410,7 @@
     return obj;
   }
   function mayHoldAds(obj) {
-    return !!obj && typeof obj === 'object' && (Array.isArray(obj) || YT_AD_KEYS.some(k => k in obj) || 'streamingData' in obj || 'playerResponse' in obj);
+    return !!obj && typeof obj === 'object' && (Array.isArray(obj) || YT_AD_KEYS.some(k => k in obj) || 'streamingData' in obj || 'playerResponse' in obj || Array.isArray(obj.entries));
   }
   // Raw JSON text: rename the ad keys before anything parses it (uBlock's "no_ads" replacement).
   // Cheaper than parse + stringify on multi-megabyte responses, and the result stays valid JSON.
@@ -487,6 +521,123 @@
     } catch (e) { return false; }
   }
 
+  // Recovery when YouTube answers the removed ads with "Something went wrong" (playability
+  // UNPLAYABLE) or a player that never starts. Same approach as uBlock Origin's current YouTube
+  // fixes (quick-fixes.txt, December 2026), written for Shunno: the player request is sent again
+  // with a different client variant (channel screen, then two request "params" values), and the
+  // video is reloaded at the same position. When every variant has failed, the six hour fallback
+  // below switches ad removal off. These values are YouTube internals and change without notice.
+  const YT_VARIANTS = location.pathname.startsWith('/embed/') ? ['channel', 'eafg'] : ['channel', 'oaeb', 'eafg'];
+  const ytRec = { idx: -1, stuckSince: 0, lastVideo: '', generic: false };
+  function ytVariant() { return ytRec.idx >= 0 && ytRec.idx < YT_VARIANTS.length ? YT_VARIANTS[ytRec.idx] : ''; }
+  function ytRecoveryLeft() { return ytRec.idx < YT_VARIANTS.length - 1; }
+  // Applied to outgoing InnerTube player requests (they carry attestationRequest).
+  function ytEditRequest(o) {
+    const v = ytVariant();
+    if (!v || !o || typeof o !== 'object') return;
+    const embed = !!o.serializedThirdPartyEmbedConfig || !!(o.context && o.context.thirdParty && o.context.thirdParty.embeddedPlayerContext);
+    if (!o.attestationRequest && !embed) return;
+    const client = o.context && o.context.client;
+    if (!client) return;
+    if (v === 'channel' && (client.clientName === 'WEB' || client.clientName === 'WEB_EMBEDDED_PLAYER')) client.clientScreen = 'CHANNEL';
+    if (v === 'oaeb' && !embed) o.params = 'oAEBogYBLg';
+    if (v === 'eafg') o.params = 'eAFgAQ';
+    const cpc = o.playbackContext && o.playbackContext.contentPlaybackContext;
+    if (cpc && typeof cpc.referer === 'string' && cpc.referer.indexOf('#reloadxhr') === -1) cpc.referer += '#reloadxhr';
+  }
+  function ytRetry(player, resp) {
+    if (!ytRecoveryLeft()) { ytRec.idx = YT_VARIANTS.length; return false; }
+    ytRec.idx++;
+    try {
+      const id = resp && resp.videoDetails && resp.videoDetails.videoId;
+      const q = new URLSearchParams(location.search);
+      const start = (resp && resp.playerConfig && resp.playerConfig.playbackStartConfig && resp.playerConfig.playbackStartConfig.startSeconds) || parseInt(q.get('t'), 10) || 0;
+      if (id && typeof player.loadVideoById === 'function') { player.loadVideoById(id, start); return true; }
+    } catch (e) {}
+    return false;
+  }
+  window.__shunnoYtRecovering = () => ytRecoveryLeft();
+
+  if (isYouTube && !ytSafe && ADBLOCK_ON) {
+    JSON.stringify = new Proxy(JSON.stringify, { apply: (t, self, args) => {
+      try { if (ytVariant()) ytEditRequest(args[0]); } catch (e) {}
+      return Reflect.apply(t, self, args);
+    } });
+    // YouTube's anti blocker callback is passed to promise chains; replaced by a no-op.
+    Promise.prototype.then = new Proxy(Promise.prototype.then, { apply: (t, self, args) => {
+      try {
+        if (typeof args[0] === 'function' && Function.prototype.toString.call(args[0]).indexOf('onAbnormalityDetected') !== -1) args[0] = function () {};
+      } catch (e) {}
+      return Reflect.apply(t, self, args);
+    } });
+    // An inline script that saves a clean copy of fetch (to read the real ad data) is emptied before
+    // it runs; and iframes added to the page get this page's fetch and Request, not pristine ones.
+    try {
+      const mo = new MutationObserver(list => {
+        for (const m of list) for (const n of m.addedNodes) {
+          const sc = n.nodeName === 'SCRIPT' ? n : (n.nodeType === 3 && n.parentNode && n.parentNode.nodeName === 'SCRIPT' ? n.parentNode : null);
+          if (sc && !sc.src && (sc.textContent || '').indexOf('window,"fetch"') !== -1) sc.textContent = '';
+        }
+      });
+      mo.observe(document, { childList: true, subtree: true });
+      window.addEventListener('load', () => setTimeout(() => mo.disconnect(), 5000), { once: true });
+    } catch (e) {}
+    Node.prototype.appendChild = new Proxy(Node.prototype.appendChild, { apply: (t, self, args) => {
+      const r = Reflect.apply(t, self, args);
+      try {
+        const n = args[0];
+        if (n && n.nodeName === 'IFRAME' && n.contentWindow) {
+          n.contentWindow.fetch = window.fetch;
+          n.contentWindow.Request = window.Request;
+        }
+      } catch (e) {}
+      return r;
+    } });
+    // The "ad blockers are not allowed" toast.
+    try {
+      const st = document.createElement('style');
+      st.textContent = '#toast:has(> #text-container > yt-formatted-string#text.yt-notification-action-renderer){display:none!important}';
+      (document.head || document.documentElement).appendChild(st);
+    } catch (e) {}
+
+    setInterval(() => {
+      try {
+        if (!/^\/(watch|embed\/)/.test(location.pathname)) { ytRec.idx = -1; ytRec.stuckSince = 0; return; }
+        const player = document.getElementById('movie_player');
+        if (!player || typeof player.getPlayerResponse !== 'function') return;
+        const resp = player.getPlayerResponse();
+        const vid = resp && resp.videoDetails && resp.videoDetails.videoId;
+        if (vid && vid !== ytRec.lastVideo) { ytRec.generic = false; if (ytRec.idx >= YT_VARIANTS.length) ytRec.idx = -1; }
+        if (vid) ytRec.lastVideo = vid;
+        const stats = typeof player.getStatsForNerds === 'function' ? player.getStatsForNerds() : null;
+        const prog = typeof player.getProgressState === 'function' ? player.getProgressState() : null;
+        // An ad stitched into the stream (server side): jump to its end.
+        if (stats && String(stats.debug_info || '').indexOf('SSAP, AD') === 0 && prog && prog.duration > 0) {
+          if (typeof player.seekTo === 'function') player.seekTo(prog.duration);
+          return;
+        }
+        const ps = resp && resp.playabilityStatus;
+        if (ps && ps.status === 'UNPLAYABLE') {
+          const es = ps.errorScreen || {};
+          const runs = JSON.stringify((es.playerErrorMessageRenderer && es.playerErrorMessageRenderer.subreason && es.playerErrorMessageRenderer.subreason.runs) || null) || '';
+          const captcha = !!(es.playerErrorMessageRenderer && es.playerErrorMessageRenderer.playerCaptchaViewModel);
+          // Only YouTube's generic error (help article 3037019); region locks and removed videos are real.
+          if (!captcha && runs.indexOf('3037019') !== -1) { ytRec.generic = true; ytRetry(player, resp); }
+          return;
+        }
+        // Stuck: the player waits with nothing loaded (0x0, no buffer) for over 4 seconds.
+        const st = typeof player.getPlayerStateObject === 'function' ? player.getPlayerStateObject() : null;
+        const stuck = st && st.isBuffering && stats && stats.buffer_health_seconds === '0.00 s' && stats.resolution === '0x0';
+        if (stuck) {
+          if (!ytRec.stuckSince) ytRec.stuckSince = Date.now();
+          else if (Date.now() - ytRec.stuckSince > 4000) { ytRec.stuckSince = 0; ytRetry(player, resp); }
+        } else {
+          ytRec.stuckSince = 0;
+        }
+      } catch (e) {}
+    }, 1000);
+  }
+
   if (isYouTube && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON)) {
     let errSince = 0;
     setInterval(() => {
@@ -494,6 +645,7 @@
         const box = document.querySelector('#movie_player .ytp-error, .ytp-error, #movie_player [class*="ytp-error"]');
         const reason = box ? (box.textContent || '') : '';
         if ((box && YT_ERROR_RE.test(reason)) || (box && ytPlayabilityFailed())) {
+          if (ADBLOCK_ON && ytRec.generic && ytRecoveryLeft()) { errSince = 0; return; } // a retry is still to come
           if (!errSince) errSince = Date.now();
           else if (Date.now() - errSince > 1500) {
             errSince = 0;
@@ -562,7 +714,7 @@
   function requestSizeProbe(targetUrl) {
     if (!targetUrl || probedSizes.has(targetUrl) || targetUrl === location.href) return;
     probedSizes.set(targetUrl, 'Probing...');
-    postSecure('PROBE_STREAM:' + JSON.stringify({
+    postSecure('PROBE_STREAM:' + safeJson({
       url: targetUrl,
       referer: location.href,
       cookie: document.cookie || ''
@@ -677,7 +829,7 @@
 
   function triggerNativeDownload(targetUrl, threads, via) {
     if (!targetUrl) return;
-    postSecure('FLOAT_DL:' + JSON.stringify({
+    postSecure('FLOAT_DL:' + safeJson({
       url: targetUrl,
       threads: threads || 16,
       via: via || '',
@@ -1169,11 +1321,11 @@
         }
       }
       if (classes.length || ids.length) {
-        postSecure('COSMETIC:' + JSON.stringify({ url: location.href, classes: classes, ids: ids }));
+        postSecure('COSMETIC:' + safeJson({ url: location.href, classes: classes, ids: ids }));
       }
     }
     // Page-specific rules as early as possible, generic class/id rules once the DOM exists.
-    postSecure('COSMETIC:' + JSON.stringify({ url: location.href, classes: [], ids: [] }));
+    postSecure('COSMETIC:' + safeJson({ url: location.href, classes: [], ids: [] }));
     let cosmeticTimer = null;
     const cosmeticObserver = new MutationObserver(() => {
       if (cosmeticTimer) return;
@@ -1300,7 +1452,7 @@
       }
     });
 
-    postSecure('GRAB_RESULTS:' + JSON.stringify(found.slice(0, 60)));
+    postSecure('GRAB_RESULTS:' + safeJson(found.slice(0, 60)));
   });
 
   // 10. Non-Destructive Find-in-Page Range Walker & Match Counter (1 / N)
@@ -1411,7 +1563,10 @@
   });
 
   function sendPageMeta() {
-    postSecure('META:' + JSON.stringify({
+    // Top frame only: a frame's title and address are not the tab's. The browser takes the address
+    // itself from WebView2; this message supplies title, cookies and user agent.
+    if (window.top !== window) return;
+    postSecure('META:' + safeJson({
       title: document.title || location.hostname || location.href,
       url: location.href,
       cookie: document.cookie || '',
@@ -1453,6 +1608,7 @@
   } catch (e) {}
 
   document.addEventListener('keydown', (e) => {
+    if (!e.isTrusted) return; // a page's synthetic key events must not close or open tabs
     if (e.key === 'F11') {
       e.preventDefault();
       postSecure('KEY:f11');
@@ -1523,7 +1679,7 @@
       // Sign-up and change-password forms: the last filled password field is the new one.
       const pw = filled[filled.length - 1];
       const u = userFieldFor(pw);
-      const payload = NATIVE_STRINGIFY({ u: u ? u.value.trim() : '', p: pw.value });
+      const payload = safeJson({ u: u ? u.value.trim() : '', p: pw.value });
       if (payload === lastOffer) return;
       lastOffer = payload;
       postSecure('PW_OFFER:' + payload);
@@ -1798,7 +1954,7 @@
           const sel = input.value.trim();
           if (count(sel) <= 0) return;
           hideNow(sel);
-          if (a === 'always') postSecure('PICK_FILTER:' + NATIVE_STRINGIFY({ selector: sel }));
+          if (a === 'always') postSecure('PICK_FILTER:' + safeJson({ selector: sel }));
           close(a === 'always');
         }
       });
