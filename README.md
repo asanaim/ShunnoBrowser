@@ -1,4 +1,4 @@
-# Shunno Browser (শূন্য ব্রাউজার) — v2.46.0
+# Shunno Browser (শূন্য ব্রাউজার) — v2.47.0
 
 **Shunno Browser** is a lightweight, fast desktop web browser and multi-threaded download manager for Windows 10 & 11 built in pure **Rust** (`tao` + `wry` Edge WebView2 + `tokio` + `reqwest` with native Windows TLS / SChannel).
 
@@ -11,7 +11,7 @@
 
 ### 1. Downloads Multi-Threaded Download Engine (`1–32 Threads`)
 - **32-Thread HTTP Range Acceleration:** Verifies `206 Partial Content` + `Content-Range` before splitting downloads across up to **32 concurrent async Tokio streams** with live segment progress bars (`[████▓▓▒▒]`) and graceful single-stream fallback on `200 OK` servers.
-- **Duplicate Detection & Auto-Cleanup:** Detects existing active or completed files before creating duplicate tasks (offering one-click **Open** or **Download Again**), plus **🧹 Clean** and **Auto-Clean Done** switches.
+- **Duplicate Detection & Auto-Cleanup:** Detects existing active or completed files before creating duplicate tasks (offering one-click **Open** or **Download Again**), plus **🧹 Clean** and the **Tidy on Start** switch.
 - **Trusted-Types Safe Floating Media Pill + Picture-in-Picture (`📺 PiP`):** Hovering over YouTube videos, HTML5 `<video>`/`<audio>` players, or downloadable links floats an isolated Shadow-DOM **`0↓ Download`** pill with live HTTP `HEAD`/`Range` file-size probing (`MB`/`GB`), stream quality selector, and a one-click **`📺 PiP`** button.
 - **HLS (`.m3u8`) & DASH:** HLS is downloaded through FFmpeg (encrypted, byte-ranged and fMP4 streams included) with a plain segment fallback; split DASH video + audio are muxed losslessly (`-c copy`). FFmpeg is auto-installed on first use (SHA-256 verified) into `%LOCALAPPDATA%\ShunnoBrowser\bin\`, or picked up from `PATH`.
 - **YouTube via yt-dlp:** YouTube watch/shorts/live pages and `.mpd` manifests are routed to yt-dlp (auto-installed, SHA-256 verified), which merges the best video and audio into MP4 with live progress, pause and resume.
@@ -22,7 +22,7 @@
 - **YouTube Pre-Roll Ad Stripper & Debounced Cleaner:** Strips `adPlacements` and `playerAds` from YouTube player JSON before playback starts, blocks ad requests natively in `WebResourceRequested`, and uses a `MutationObserver` (zero idle polling) for ad skipping and cookie banner rejection.
 - **Background Media Playback & Video Speed (`0.75×` – `4.0×`):** Keeps media playing in background tabs and adjusts playback speed on any webpage.
 
-### 3. Docked Controls, Dark Mode & Hardened Security
+### 3. Controls, Dark Mode & Hardened Security
 - **Popover Menu, Library & Downloads (`•••`, `⭐`, `↓`):** Each opens as a floating panel under its toolbar button and closes with Esc or a click outside.
 - **Full Dark Mode & Custom Search Engines:** Toggle Dark Mode across both browser UI and webpages, switch between DuckDuckGo, Google, Startpage, Bing, and YouTube, or add custom `%s` search engines.
 - **Cryptographic IPC Token & Explicit User-Script Approval:** Protects `postMessage` with a per-launch random token and requires explicit SHA-256 approval for scripts in `%LOCALAPPDATA%\ShunnoBrowser\scripts\`.

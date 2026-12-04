@@ -333,6 +333,10 @@ pub struct HlsPlaylist {
     pub segments: Vec<url::Url>,
     pub encrypted: bool,
     pub byte_ranges: bool,
+    /// Other URIs the playlist makes a player fetch: alternative renditions (#EXT-X-MEDIA, audio
+    /// and subtitles, themselves playlists), keys (#EXT-X-KEY, #EXT-X-SESSION-KEY) and I-frame playlists.
+    pub media: Vec<url::Url>,
+    pub keys: Vec<url::Url>,
 }
 
 pub fn parse_hls_playlist(text: &str, base: &url::Url) -> HlsPlaylist {
@@ -347,10 +351,17 @@ pub fn parse_hls_playlist(text: &str, base: &url::Url) -> HlsPlaylist {
         if upper.starts_with("#EXT-X-STREAM-INF") {
             let bw = attr_value(line, "BANDWIDTH").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
             pending_bw = Some(bw);
-        } else if upper.starts_with("#EXT-X-KEY") {
+        } else if upper.starts_with("#EXT-X-KEY") || upper.starts_with("#EXT-X-SESSION-KEY") {
             let method = attr_value(line, "METHOD").unwrap_or_default().to_ascii_uppercase();
-            if method != "NONE" && !method.is_empty() {
+            if method != "NONE" && !method.is_empty() && upper.starts_with("#EXT-X-KEY") {
                 pl.encrypted = true;
+            }
+            if let Some(u) = attr_value(line, "URI").and_then(|uri| base.join(&uri).ok()) {
+                pl.keys.push(u);
+            }
+        } else if upper.starts_with("#EXT-X-MEDIA") || upper.starts_with("#EXT-X-I-FRAME-STREAM-INF") {
+            if let Some(u) = attr_value(line, "URI").and_then(|uri| base.join(&uri).ok()) {
+                pl.media.push(u);
             }
         } else if upper.starts_with("#EXT-X-MAP") {
             if let Some(uri) = attr_value(line, "URI") {
@@ -1109,7 +1120,7 @@ impl NativeDownloadEngine {
             let stale: Vec<(u64, Option<String>)> = self
                 .tasks
                 .lock()
-                .map(|l| l.iter().filter(|t| t.url == normalized_url).map(|t| (t.id, t.saved_path.clone())).collect())
+                .map(|l| l.iter().filter(|t| t.url == normalized_url && t.kind == kind).map(|t| (t.id, t.saved_path.clone())).collect())
                 .unwrap_or_default();
             for (id, saved) in stale {
                 self.delete(id);
@@ -2402,6 +2413,9 @@ fn spawn_size_monitor(tasks: Arc<Mutex<Vec<DownloadTask>>>, task_id: u64, path: 
 // HLS (.m3u8)
 // =====================================================================
 
+const MAX_PLAYLIST_BYTES: usize = 10 * 1024 * 1024;
+const MAX_HLS_SUBLISTS: usize = 24;
+
 async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     let out_name = {
         let n = ctx
@@ -2418,29 +2432,47 @@ async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     let get_text = |u: url::Url| {
         let rb = with_headers(ctx.client.get(u.as_str()), &ctx.ua, &task.referer, &task.cookie);
         async move {
-            let r = rb.send().await.map_err(|e| e.to_string())?;
+            let mut r = rb.send().await.map_err(|e| e.to_string())?;
             if !r.status().is_success() {
                 return Err(format!("HTTP {} for playlist", r.status()));
             }
-            r.text().await.map_err(|e| e.to_string())
+            // Playlists are text of a few hundred KB at most; a larger body is refused, not buffered.
+            let mut body: Vec<u8> = Vec::new();
+            while let Some(chunk) = r.chunk().await.map_err(|e| e.to_string())? {
+                if body.len() + chunk.len() > MAX_PLAYLIST_BYTES {
+                    return Err("Playlist too large".to_string());
+                }
+                body.extend_from_slice(&chunk);
+            }
+            Ok(String::from_utf8_lossy(&body).into_owned())
         }
     };
 
     // A public playlist may not point FFmpeg (or the fallback) at the user's own network. FFmpeg
     // reads the playlists itself, so they are checked here first: every variant and every segment.
     if crate::sanitizer::is_public_http_url(&task.url) {
+        let local = || Err("Playlist points at a local address; refused".to_string());
         let master = parse_hls_playlist(&get_text(base.clone()).await?, &base);
-        let mut lists = vec![master];
-        let variants: Vec<url::Url> = lists[0].variants.iter().map(|(_, u)| u.clone()).take(12).collect();
-        if lists[0].variants.iter().any(|(_, u)| !crate::sanitizer::is_public_http_url(u.as_str())) {
-            return Err("Playlist points at a local address; refused".to_string());
+        // Every playlist FFmpeg may open: variants and renditions. Too many to check is refused
+        // rather than checked in part.
+        let subs: Vec<url::Url> = master.variants.iter().map(|(_, u)| u.clone()).chain(master.media.iter().cloned()).collect();
+        if subs.len() > MAX_HLS_SUBLISTS {
+            return Err(format!("Playlist has more than {MAX_HLS_SUBLISTS} variants and renditions; refused"));
         }
-        for v in variants {
+        if subs.iter().chain(master.keys.iter()).any(|u| !crate::sanitizer::is_public_http_url(u.as_str())) {
+            return local();
+        }
+        let mut lists = vec![master];
+        for v in subs {
             lists.push(parse_hls_playlist(&get_text(v.clone()).await?, &v));
         }
-        if lists.iter().any(|pl| pl.init_segment.iter().chain(pl.segments.iter()).any(|u| !crate::sanitizer::is_public_http_url(u.as_str()))) {
-            return Err("Playlist points at a local address; refused".to_string());
+        if lists.iter().any(|pl| {
+            pl.init_segment.iter().chain(pl.segments.iter()).chain(pl.keys.iter()).chain(pl.media.iter()).any(|u| !crate::sanitizer::is_public_http_url(u.as_str()))
+        }) {
+            return local();
         }
+        // Not covered: FFmpeg fetches the playlists again (a server could answer differently),
+        // and it follows HTTP redirects and resolves names itself.
     }
 
     // FFmpeg handles encryption, byte ranges, discontinuities and remuxes to a real MP4.

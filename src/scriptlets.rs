@@ -25,19 +25,21 @@ const HELPERS: &str = r#"function shunnoPat(s) {
   const hit = re ? (x) => re.test(String(x)) : (x) => String(x).indexOf(s) !== -1;
   return { any: false, test: (x) => hit(x) !== not };
 }
+var shunnoAbortMagic = '';
 function shunnoAbortError() {
-  // One random marker per page (a fixed text would identify Shunno to the page); errors carrying
-  // it are kept out of the page's error handlers and the console, as an aborted script should be.
-  if (!window.__shunnoAbortMagic) {
-    const m = 'ReferenceError ' + Math.random().toString(36).slice(2, 10);
-    try { Object.defineProperty(window, '__shunnoAbortMagic', { value: m }); } catch (e) {}
+  // One random marker per page (a fixed text would identify Shunno to the page), kept in this
+  // script's own scope, not on window. Errors carrying it are kept out of the page's error
+  // handlers and the console, as an aborted script should be.
+  if (!shunnoAbortMagic) {
+    shunnoAbortMagic = 'ReferenceError ' + Math.random().toString(36).slice(2, 10);
+    const m = shunnoAbortMagic;
     try {
       window.addEventListener('error', (ev) => {
         if (String(ev && ev.message).indexOf(m) !== -1) { ev.preventDefault(); ev.stopImmediatePropagation(); }
       }, true);
     } catch (e) {}
   }
-  return new ReferenceError(window.__shunnoAbortMagic);
+  return new ReferenceError(shunnoAbortMagic);
 }
 function shunnoWrap(owner, prop, apply) {
   try {

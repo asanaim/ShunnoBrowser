@@ -889,6 +889,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #ask-scrim.anchored #ask-card::before { content: ""; position: absolute; top: -6px; left: var(--caret-left, 300px); width: 12px; height: 12px;
     background: var(--glass); border-left: 1px solid var(--border); border-top: 1px solid var(--border); transform: rotate(45deg); border-radius: 3px 0 0 0; }
   .menu-sec { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 12px 2px 6px; }
+  .menu-row.c4 { grid-template-columns: repeat(4, 1fr); }
+  .menu-row.c2 { grid-template-columns: repeat(2, 1fr); }
+  .menu-keys { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
+  .menu-keys summary { cursor: pointer; font-size: 11.5px; font-weight: 500; list-style: none; }
+  .menu-keys summary::-webkit-details-marker { display: none; }
+  .menu-keys .meta { line-height: 1.55; margin-top: 4px; }
   /* Equal columns: every button the same width, labels centred, so the groups line up in a tidy grid. */
   .menu-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .menu-row .pill-btn { min-height: 30px; padding: 5px 4px; text-align: center; line-height: 1.2; display: flex; align-items: center; justify-content: center; gap: 4px; }
@@ -1128,39 +1134,40 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             </div>
           </div>
 
-          <div class="menu-sec">View</div>
-          <div class="menu-row">
-            <button class="pill-btn pill-soft" id="btn-split-toggle" onclick="send('TOGGLE_SPLIT_VIEW');" title="View 2 tabs side-by-side">◫ Split</button>
-            <button class="pill-btn pill-soft" onclick="send('TRIGGER_PIP'); closeDrawer();">📺 PiP</button>
-          </div>
-          <div style="display:flex;align-items:center;gap:10px;margin:8px 0 2px;">
-            <span style="font-size:11.5px;font-weight:500;white-space:nowrap;">🌓 Appearance</span>
-            <div class="segmented" id="theme-seg" style="flex:1;margin:0;">
-              <button data-mode="system" onclick="setThemeMode('system')">System</button>
-              <button data-mode="light" onclick="setThemeMode('light')">Light</button>
-              <button data-mode="dark" onclick="setThemeMode('dark')">Dark</button>
-            </div>
-          </div>
-
           <div class="menu-sec">This page</div>
-          <div class="menu-row">
+          <div class="menu-row c4">
             <button class="pill-btn pill-blue" id="menu-speed-btn" onclick="cycleSpeed()" title="Video &amp; Audio Playback Speed">⏩ 1.0×</button>
+            <button class="pill-btn pill-soft" onclick="send('TRIGGER_PIP'); closeDrawer();" title="Picture in Picture">📺 PiP</button>
+            <button class="pill-btn pill-soft" id="btn-split-toggle" onclick="send('TOGGLE_SPLIT_VIEW');" title="View 2 tabs side-by-side">◫ Split</button>
             <button class="pill-btn pill-soft" onclick="closeDrawer(); send('PRINT_TO_PDF');" title="Save current page as PDF (or Ctrl+P)">📄 PDF</button>
           </div>
 
-          <div class="menu-sec">Browser</div>
+          <div class="menu-sec">Your data</div>
           <div class="menu-row">
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('bookmarks')">⭐ Library</button>
+            <button class="pill-btn pill-soft" onclick="toggleDrawer('bookmarks')" title="Bookmarks and History (Ctrl+H)">⭐ Library</button>
             <button class="pill-btn pill-soft" onclick="toggleDrawer('passwords', document.getElementById('btn-controls'))" title="Saved passwords">🔑 Passwords</button>
             <button class="pill-btn pill-soft" onclick="toggleDrawer('extensions', document.getElementById('btn-controls'))" title="Add and manage browser extensions">🧩 Extensions</button>
+          </div>
+
+          <div class="menu-sec">Privacy</div>
+          <div class="menu-row c2">
             <button class="pill-btn pill-soft" id="btn-update-filters" onclick="toggleDrawer('blocker', document.getElementById('btn-controls'))" title="Filter lists, My Filters and the element picker">🛡️ Blocker</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))" title="Camera, microphone, location and more, per site (site permissions)">🔐 Sites</button>
-            <button class="pill-btn pill-soft" onclick="send('NEW_WINDOW'); closeDrawer()" title="New Window (Ctrl+N)">🪟 Window</button>
+            <button class="pill-btn pill-soft" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))" title="Camera, microphone, location and more, per site (site permissions)">🔐 Site Permissions</button>
+          </div>
+
+          <div class="menu-sec">Windows</div>
+          <div class="menu-row">
+            <button class="pill-btn pill-soft" onclick="send('NEW_WINDOW'); closeDrawer()" title="New Window (Ctrl+N)">🪟 New</button>
             <button class="pill-btn pill-soft" onclick="closeDrawer(); send('LITTLE_OPEN');" title="Little Shunno: a small quick window (Ctrl+Alt+N from anywhere)">🪟 Little</button>
             <button class="pill-btn pill-soft" onclick="closeDrawer(); openPalette();" title="Command Palette (Ctrl+K)">⌘ Palette</button>
           </div>
 
-          <div class="meta" id="menu-keys" style="margin:8px 0 2px;line-height:1.5;" title="Keyboard shortcuts">⌨ Full screen F11 · Zoom Ctrl + / − / 0 · Find Ctrl+F · Reader F9 · Save page Ctrl+S · Sleep background tabs Ctrl+Shift+S · Little window Ctrl+Alt+N · History Ctrl+H · Bookmarks Ctrl+Shift+O · Search tabs Ctrl+Shift+A · Screenshot Win+Shift+S</div>
+          <div class="menu-sec">Appearance</div>
+          <div class="segmented" id="theme-seg" style="margin:0 0 2px;">
+            <button data-mode="system" onclick="setThemeMode('system')">System</button>
+            <button data-mode="light" onclick="setThemeMode('light')">Light</button>
+            <button data-mode="dark" onclick="setThemeMode('dark')">Dark</button>
+          </div>
 
           <div class="menu-sec">Settings</div>
           <div class="menu-row" style="grid-template-columns:1fr;margin-bottom:6px;">
@@ -1178,6 +1185,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <option value="168">7 days</option>
             </select>
           </div>
+          <details id="menu-keys" class="menu-keys">
+            <summary>⌨ Keyboard shortcuts</summary>
+            <div class="meta">Full screen F11<br>Zoom Ctrl + / − / 0<br>Find Ctrl+F<br>Reader F9<br>Save page Ctrl+S<br>Sleep background tabs Ctrl+Shift+S<br>Little window Ctrl+Alt+N<br>History Ctrl+H<br>Bookmarks Ctrl+Shift+O<br>Search tabs Ctrl+Shift+A<br>Screenshot Win+Shift+S</div>
+          </details>
         </div>
 
         <div class="card">

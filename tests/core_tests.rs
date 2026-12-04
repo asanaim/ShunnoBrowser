@@ -1421,7 +1421,8 @@ fn the_controls_menu_is_grouped() {
     let menu = ui.split("<div id=\"panel-controls\"").nth(1).expect("controls panel").split("<!-- Panel B").next().unwrap();
     let pos = |s: &str| menu.find(s).unwrap_or_else(|| panic!("missing {s}"));
     // Groups in reading order; the site card holds only what acts on the site.
-    assert!(pos(">View</div>") < pos(">This page</div>") && pos(">This page</div>") < pos(">Browser</div>") && pos(">Browser</div>") < pos(">Settings</div>"));
+    let order = [">This page</div>", ">Your data</div>", ">Privacy</div>", ">Windows</div>", ">Appearance</div>", ">Settings</div>", "id=\"menu-keys\""];
+    assert!(order.windows(2).all(|w| pos(w[0]) < pos(w[1])), "groups in reading order");
     let site = menu.split("id=\"site-domain-title\"").nth(1).unwrap().split("id=\"site-toggles-grid\"").next().unwrap();
     assert!(site.contains("btn-clear-site-data") && !site.contains("toggleDrawer(") && !site.contains("NEW_WINDOW"));
     // Handlers elsewhere look these up by id.
@@ -1559,7 +1560,8 @@ fn youtube_hooks_look_native_and_errors_are_read_from_the_player() {
     assert!(g.contains("JSON.parse = new Proxy(origParse"));
     assert!(!g.contains("JSON.parse = function"));
     assert!(g.contains("Number(args[1]) === 17000"));
-    assert!(g.contains("st === 'UNPLAYABLE' || st === 'ERROR'"));
+    // Since v2.47 only error texts trigger the fallback: an unavailable video is UNPLAYABLE too.
+    assert!(!g.contains("ytPlayabilityFailed()"));
     let main = include_str!("../src/main.rs");
     assert!(main.contains("install_scriptlets(&sender, tab_id, code);"));
 }
@@ -1683,4 +1685,36 @@ fn scriptlet_and_youtube_follow_ups() {
         assert!(g.contains(needle), "{needle}");
     }
     assert!(g.contains("if (ADBLOCK_ON && ytRec.generic && ytRecoveryLeft())"), "fallback waits for the retries");
+}
+
+#[test]
+fn final_audit_fixes() {
+    let g = include_str!("../assets/js/content_guard.js");
+    // YouTube: one retry at a time, a new video resets, unavailable videos never trigger the fallback.
+    assert!(g.contains("if (Date.now() < ytRec.settleUntil) return false;") && g.contains("ytRec.settleUntil = Date.now() + 6000;"));
+    assert!(g.contains("ytRec.generic = false; ytRec.idx = -1; ytRec.settleUntil = 0;"));
+    assert!(g.contains("if (box && YT_ERROR_RE.test(reason)) {"));
+    let toast = g.split("// The \"ad blockers are not allowed\" toast.").nth(1).unwrap().split("setInterval").next().unwrap();
+    assert!(toast.contains("appendWhenReady(st);"));
+    // Hooks look native; nothing names Shunno.
+    assert!(g.contains("window.fetch = new Proxy(window.fetch") && g.contains("XMLHttpRequest.prototype.open = new Proxy("));
+    assert!(!g.contains("Blocked by Shunno") && !g.contains("_shunnoBlocked"));
+    assert!(g.contains("const NATIVE_ISFINITE = Number.isFinite;") && !g.split("function safeJson(v)").nth(1).unwrap().split("\n  }\n").next().unwrap().contains("String("));
+    assert!(g.contains("if (e.isTrusted && e.key === 'Escape'"));
+    let sl = scriptlets::all_source();
+    assert!(sl.contains("var shunnoAbortMagic = '';") && !sl.contains("__shunnoAbortMagic"));
+    // HLS: renditions and keys checked, too many refused, size capped.
+    let base = url::Url::parse("https://cdn.example.com/m/master.m3u8").unwrap();
+    let pl = downloader::parse_hls_playlist("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"http://127.0.0.1/a.m3u8\"\n#EXT-X-KEY:METHOD=AES-128,URI=\"http://10.0.0.1/k\"\n#EXT-X-STREAM-INF:BANDWIDTH=1\nv.m3u8\n", &base);
+    assert_eq!(pl.media[0].as_str(), "http://127.0.0.1/a.m3u8");
+    assert_eq!(pl.keys[0].as_str(), "http://10.0.0.1/k");
+    assert_eq!(pl.variants.len(), 1);
+    let d = include_str!("../src/downloader.rs");
+    assert!(d.contains("if subs.len() > MAX_HLS_SUBLISTS {") && d.contains("body.len() + chunk.len() > MAX_PLAYLIST_BYTES"));
+    assert!(d.contains("t.url == normalized_url && t.kind == kind).map(|t| (t.id, t.saved_path.clone()))"), "Replace keeps the other kinds");
+    // Windows: Peek events reach their window; each window keeps its own layout cache.
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("p.peek.as_ref().map(|k| k.id) == Some(t)") && main.contains("applied: TAB_APPLIED.with("));
+    let meta = main.split("strip_prefix(\"META:\")").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
+    assert!(!meta.contains("val.get(\"ua\")") && meta.contains("DESKTOP_UA.get()"));
 }

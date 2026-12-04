@@ -1,4 +1,4 @@
-# Shunno Browser (`v2.46.0`)
+# Shunno Browser (`v2.47.0`)
 
 **Shunno Browser** is a fast, lightweight, privacy-first Windows desktop web browser built in **Rust** (`tao` + `wry` / Microsoft Edge WebView2 + `tokio` + `reqwest`) with an integrated **multi-connection download accelerator (1 to 32 connections)**, **live media stream sniffer**, **floating media download pill**, and **optional FFmpeg DASH HD muxer**.
 
@@ -7,14 +7,13 @@
 ## Key Features
 
 ### 1. Multi-Threaded Download Engine & Media Sniffer
-* **Up to 16 Parallel HTTP Range Segments:** Automatically probes `Accept-Ranges` and splits large downloads across up to 16 concurrent connections for maximum throughput.
+* **Up to 32 Parallel HTTP Range Connections:** Probes `Accept-Ranges` and splits large downloads across 1 to 32 connections (16 by default).
 * **Authenticated Session Cookie & Referer Forwarding:** Extracts active tab cookies (`document.cookie`), `Referer`, and `User-Agent` headers so login-protected files, courses, and gated attachments download seamlessly without 403/login redirects.
 * **Smart Filename & Extension Resolution:** Resolves clean filenames from HTTP `Content-Disposition` (`filename*=` UTF-8 and `filename=`), page/media titles, and MIME `Content-Type` headers—preventing tokenized CDN streams (`videoplayback`, hashes) from saving as garbled or extensionless files.
 * **Floating Shadow-DOM Media Download Menu (`0↓ Download`):** Hovering over any HTML5 video player, `<audio>` player, or downloadable file link displays an isolated floating download pill with **live HTTP `HEAD` / `Range(0-0)` file size probing** (`MB` / `GB`).
 * **Native WebView2 `WebResourceRequested` Stream Hook:** Intercepts `.mp4`, `.webm`, `.m4s`, `.m3u8`, `.mpd`, `.mp3`, `.m4a`, `.flac`, and `.ogg` media requests in real time inside the Downloads drawer.
 * **Optional FFmpeg DASH Video + Audio Muxer:** Automatically pairs split DASH video and audio streams and muxes them losslessly into a single `.mp4` file (`ffmpeg -c copy`) when `ffmpeg.exe` is available in `PATH` or placed next to `ShunnoBrowser.exe`.
 * **Multi-Line Batch URL Downloader:** Paste dozens of URLs (separated by newlines, commas, or spaces) to deduplicate and queue all downloads concurrently.
-* **Draggable Floating Download Basket (`🧺 Drop 0↓`):** Enable from `☰ Menu` to get an on-page draggable drop zone where dragging any link, media URL, or multi-line text selection starts an immediate download.
 
 ### 2. Privacy Shields, Ad Blocking & YouTube Ad Stripper
 * **Network-Level Ad & Tracker Shield:** Blocks ad networks and tracking endpoints directly in WebView2 `WebResourceRequested` before requests leave your PC.
@@ -26,10 +25,10 @@
 
 ### 3. Clean Interface, Full Dark Mode & Multi-Search
 * **Decluttered Top Toolbar:** Minimal tab strip (`+` new tab, `✕` close tab — closing the final tab exits the browser cleanly) and compact navigation bar (`‹`, `›`, `↻`, Search Engine Selector, Omnibox, `⚡ Downloads`, `☰ Menu`).
-* **Full Dark Mode (`Ctrl + Shift + D`):** Transforms both the Shunno Browser interface and active webpages into a comfortable dark theme while preserving natural colors on images and videos.
+* **Full Dark Mode (Menu, Appearance):** Transforms both the Shunno Browser interface and active webpages into a comfortable dark theme while preserving natural colors on images and videos.
 * **Multiple Search Engines + Custom Engine Manager:** Switch instantly between **DuckDuckGo**, **Google**, **Startpage**, **Bing**, and **YouTube**, or add any custom `%s` search provider inside `☰ Menu`.
 * **True Live-DOM Offline HTML Snapshot:** Saves the live rendered DOM (`outerHTML`) as a standalone `.html` file instead of fetching a cold redirect stub.
-* **Distraction-Free Reader Mode (`Alt + R`):** Strips page clutter into clean typography for long-form reading.
+* **Distraction-Free Reader Mode (`F9`):** Strips page clutter into clean typography for long-form reading.
 
 ---
 
@@ -40,13 +39,15 @@
 | `Ctrl + T` | Open New Tab |
 | `Ctrl + W` | Close Active Tab (exits browser if last tab) |
 | `Ctrl + Tab` / `Ctrl + Shift + Tab` | Switch to Next / Previous Tab |
-| `Ctrl + L` / `Alt + D` / `F6` | Focus Address Bar |
+| `Ctrl + L` | Focus Address Bar |
 | `Ctrl + R` / `F5` | Reload Current Page |
 | `Alt + Left` / `Alt + Right` | Navigate Back / Forward |
 | `Ctrl + J` | Open Multi-Threaded Downloads & Sniffer Drawer |
 | `Ctrl + D` | Bookmark Current Page |
-| `Ctrl + Shift + D` | Toggle Full Dark Mode |
-| `Alt + R` | Toggle Reader Mode |
+| `F9` | Toggle Reader Mode |
+| `F11` | Full Screen |
+| `Ctrl + S` / `Ctrl + Shift + S` | Save Page / Sleep Background Tabs |
+| `Ctrl + H` / `Ctrl + Shift + O` / `Ctrl + Shift + A` | History / Bookmarks / Search Tabs |
 | `Ctrl + +` / `Ctrl + -` / `Ctrl + 0` | Zoom In / Zoom Out / Reset Zoom (100%) |
 
 ---

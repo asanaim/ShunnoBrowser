@@ -1,3 +1,21 @@
+## v2.47.0
+
+### Changed
+- The menu is regrouped: This page (speed, PiP, Split, PDF), Your data (Library, Passwords, Extensions), Privacy (Blocker, Site Permissions), Windows (New, Little, Palette), Appearance, Settings. The shortcut list folds away under "Keyboard shortcuts", one per line.
+
+### Fixed (final audit)
+- YouTube recovery: a retry waited for nothing, so all three client variants could be used up before the first had loaded; now one retry at a time with 6 seconds to settle. Opening another video resets the variants. The six hour fallback reacted to any UNPLAYABLE player response, which deleted, private and region locked videos also give (a regression from v2.45.0); it now reacts only to YouTube's playback error texts, as before v2.45.0.
+- The rule hiding YouTube's "ad blockers" toast was never added (the page has no document element when Shunno's script starts); it is now added when the page is ready.
+- HLS before FFmpeg: alternative renditions (#EXT-X-MEDIA) and key URLs are checked as well; a playlist with more than 24 variants and renditions is refused instead of checked in part; playlists over 10 MB are refused instead of read into memory. Still not covered: FFmpeg fetches the playlists again and follows redirects and name lookups itself.
+- Replace (overwrite) on an audio download removed the video download of the same page too; it now replaces only the same kind.
+- Events from a Peek in a background window went to the focused window and were lost. Each window keeps its own layout cache (the windows wiped each other's).
+- The page script's fetch and XMLHttpRequest hooks are Proxy wrappers like the others, and a blocked request fails like a network error without Shunno's name. The scriptlet error marker is kept inside the script, not on window. The message serializer no longer calls the page's String or isFinite. Escape for Peek ignores synthetic key events.
+- Downloads use WebView2's own user agent, not one the page reports.
+- README and the feature guide: Tidy on Start, 32 connections, removed Drop Basket and old shortcuts (Ctrl+Shift+D, Alt+R, Alt+D, F6), current shortcut table.
+
+### Review of the final audit
+- All findings were checked against the code and were true. The HLS double fetch (FFmpeg reading a playlist a second time) is reduced, not closed: closing it means handing FFmpeg rewritten local copies of every playlist, which cannot be checked without Windows and FFmpeg.
+
 ## v2.46.0
 
 ### Security
