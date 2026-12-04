@@ -14,7 +14,7 @@ for (const x of b) { h ^= BigInt(x); h = (h * 0x100000001b3n) & 0xffffffffffffff
 process.stdout.write(h.toString(16).padStart(16, "0"));
 ' "$src")
 tmp=$(mktemp)
-npx --yes terser "$src" --compress --mangle --keep-fnames --ecma 2020 -o "$tmp"
+npx --yes terser@5.51.4 "$src" --compress --mangle --keep-fnames --ecma 2020 -o "$tmp"
 { printf '/*src:%s*/' "$hash"; cat "$tmp"; } > "$out"
 rm -f "$tmp"
 echo "wrote $out ($(wc -c < "$out") bytes from $(wc -c < "$src"))"

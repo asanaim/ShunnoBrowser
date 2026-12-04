@@ -1,3 +1,39 @@
+## v2.46.0
+
+### Security
+- A page could set the address shown for its tab. Shunno's page script reported the address in a message built with the page's own `JSON.stringify`, which a page can replace, and the browser stored whatever address the message held: address bar spoofing, a false history entry, and a way around the local network check for download probes (that check compares against the tab's address). The address now comes from WebView2 only; the page message supplies title and cookies. The page script builds its messages with its own serializer from functions saved at start, ignores `Object.prototype.toJSON`, sends page details from the top frame only, and ignores synthetic key events (a page could dispatch Ctrl+W).
+- Extension pages opened in Peek received the page script and its message token when a setting changed. They are now skipped.
+- HLS through FFmpeg: a public playlist could point FFmpeg at the local network. Every variant playlist and segment is now checked before FFmpeg starts (as the built in fallback already did). Not covered: key URLs and redirects inside FFmpeg.
+- yt-dlp cookie files mark cookies from https pages as Secure.
+- History import: a crafted `History-wal` could request a 262 GB buffer (64 KiB pages times 4,000,000). Capped at 512 MB, and frames are now accepted only with a valid SQLite checksum, so a half written commit from a running browser is not applied.
+- The update manifest is read with a 64 KiB cap even when the server sends no length.
+- Only this EXE (or its `.old.exe` name during an update) counts as Shunno for link hand off; a file such as `ShunnoBrowser_evil.exe` beside it no longer does.
+
+### Fixed
+- Extensions without a PNG icon stopped the toolbar UI from updating (a leftover call to a function removed with Profiles).
+- HTTPS-Only: http links in Peek and Little Shunno stayed blank (the upgrade and the warning page looked for the tab only among normal tabs).
+- HTTPS-Only: two tabs opening the same http site at once showed a false "no secure connection" warning in the second.
+- With several windows: a sheet open in one window stretched another window's toolbar view, windows shared one toolbar height, and a closed window's handle was forgotten before it was destroyed. Per tab bookkeeping of closed tabs is now released.
+- Filter lists: the status line counted lists already contained in Fanboy's Annoyance List, and their age could keep an update pending.
+- Scriptlets: json-prune-fetch-response read only JSON or text responses (not media) and drops stale length and encoding headers; remove-node-text also cleans scripts inside inserted elements and script text added after the element; aborted scripts throw a random per page marker instead of a fixed word, kept out of the page's error handlers.
+- Downloads: deleting a yt-dlp download removes its work folder; Overwrite also replaces a copy that had been renamed from the server's file name.
+- Reader: srcset values with data: URLs were dropped (split on every comma); pages that enforce Trusted Types get a named policy for the article parser where the page allows one.
+- Library and tab search each have their own host helper (one silently replaced the other).
+- Saved tab groups are checked on load like edited ones.
+
+### YouTube
+- When YouTube answers the removed ads with its generic "Something went wrong" (playability UNPLAYABLE, help article 3037019) or a player that never loads, Shunno now requests the video again with a different client variant (channel screen, then two request parameter values) and reloads it at the same position, the approach of uBlock Origin's current YouTube fixes, written as Shunno's own code. Also from those fixes: YouTube's anti blocker promise callback becomes a no op, the inline script that saves a clean `fetch` is emptied, iframes get the page's `fetch`, server side stitched ads are skipped to their end, Shorts ad entries are removed, and the anti blocker toast is hidden. Only when every variant has failed does the six hour fallback switch ad removal off. Tested with a simulated player in Chromium; not against live YouTube, and YouTube changes these internals often.
+
+### Changed
+- Full screen left the menu (F11). New Chrome shortcuts: Ctrl+H History, Ctrl+Shift+O Bookmarks, Ctrl+Shift+A Search Tabs.
+- The minifier is pinned (terser 5.51.4). The release notes text no longer lists Spaces and profiles. README, ARCHITECTURE, the feature guide and THIRD_PARTY_NOTICES were corrected (panel layout, connection count, site settings file, filter list update interval).
+
+### Review of the code audit
+- True and fixed: findings 1 to 13 and the low items above, with these limits: Peek and Little Shunno still lack element hiding, the element picker and HttpOnly cookies for floating pill downloads (finding 3, second part); Readability itself still assigns HTML and can fail on Trusted Types pages (finding 12).
+- True, not fixable here: scriptlets can miss a site's first page load. WebView2's NavigationStarting offers no deferral in this SDK, so registration cannot be awaited. How often this happens was not measured.
+- Not verified: that a page's iframes could send the tab's messages (WebView2 delivers frame messages through separate frame events); the top frame check is in place either way.
+- Not adopted: clippy and cargo audit in CI (clippy is not clean yet; the dependency advisories are listed in SECURITY.md).
+
 ## v2.45.0
 
 ### Added

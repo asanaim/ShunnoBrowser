@@ -1563,3 +1563,124 @@ fn youtube_hooks_look_native_and_errors_are_read_from_the_player() {
     let main = include_str!("../src/main.rs");
     assert!(main.contains("install_scriptlets(&sender, tab_id, code);"));
 }
+
+#[test]
+fn page_cannot_set_the_tab_address() {
+    // META: the address comes from WebView2, never from the page's message.
+    let main = include_str!("../src/main.rs");
+    let meta = main.split("strip_prefix(\"META:\")").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
+    assert!(meta.contains(".and_then(|t| t.webview.url().ok())"));
+    assert!(!meta.contains("val.get(\"url\")"));
+    let g = include_str!("../assets/js/content_guard.js");
+    assert!(g.contains("function safeJson(v)") && g.contains("const NATIVE_KEYS = Object.keys;"));
+    for p in ["META:", "FLOAT_DL:", "PROBE_STREAM:", "COSMETIC:", "GRAB_RESULTS:", "READER_PREFS:", "OFFLINE_HTML:", "PICK_FILTER:"] {
+        assert!(!g.contains(&format!("postSecure('{p}' + JSON.stringify(")), "{p}");
+        assert!(g.contains(&format!("postSecure('{p}' + safeJson(")), "{p} uses safeJson");
+    }
+    let send_meta = g.split("function sendPageMeta() {").nth(1).unwrap();
+    assert!(send_meta.trim_start().split('\n').skip_while(|l| l.trim_start().starts_with("//")).next().unwrap().contains("if (window.top !== window) return;"));
+    assert!(g.contains("if (!e.isTrusted) return;"));
+    // Extension pages never receive the page script on a settings change.
+    assert!(main.contains("let is_ext = |wv: &WebView| wv.url().map(|u| u.starts_with(\"chrome-extension://\"))"));
+}
+
+#[test]
+fn https_only_is_per_tab_and_reaches_peek_and_little() {
+    use https_guard::{Decision, HttpsGuard};
+    let g = HttpsGuard::default();
+    g.set_enabled(true);
+    assert!(matches!(g.decide(1, "http://same.example.com/"), Decision::Upgrade(_)));
+    // A second tab opening the same http site before the first finished: upgraded, not a warning.
+    assert!(matches!(g.decide(2, "http://same.example.com/"), Decision::Upgrade(_)));
+    let main = include_str!("../src/main.rs");
+    let nav = main.split("Event::UserEvent(AppEvent::NavigateTab(tab_id, target)) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::NavigationDone").next().unwrap();
+    assert!(nav.contains("little.as_ref().filter(|l| l.id == tab_id)") && nav.contains("PEEK.with("));
+    let inter = main.split("Event::UserEvent(AppEvent::HttpsInterstitial(tab_id, insecure)) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::DownloadIntercepted").next().unwrap();
+    assert!(inter.contains("show_html_in_tab(&l.content, &html)") && inter.contains("show_html_in_tab(&p.webview, &html)"));
+}
+
+/// SQLite WAL checksum, written independently of the importer for the test.
+fn wal_ck(data: &[u8], mut s: (u32, u32)) -> (u32, u32) {
+    for c in data.chunks_exact(8) {
+        s.0 = s.0.wrapping_add(u32::from_be_bytes([c[0], c[1], c[2], c[3]])).wrapping_add(s.1);
+        s.1 = s.1.wrapping_add(u32::from_be_bytes([c[4], c[5], c[6], c[7]])).wrapping_add(s.0);
+    }
+    s
+}
+
+#[test]
+fn wal_with_a_huge_page_count_is_refused_not_allocated() {
+    // 64 KiB pages (stored as 1) and a commit claiming 3,999,999 pages: 262 GB if allocated.
+    let page = 65536usize;
+    let mut db = vec![0u8; 100];
+    db[16] = 0;
+    db[17] = 1;
+    let mut wal = vec![0u8; 32];
+    wal[0..4].copy_from_slice(&0x377f_0683u32.to_be_bytes());
+    wal[8..12].copy_from_slice(&1u32.to_be_bytes());
+    wal[16..20].copy_from_slice(&7u32.to_be_bytes());
+    wal[20..24].copy_from_slice(&9u32.to_be_bytes());
+    let h = wal_ck(&wal[..24], (0, 0));
+    wal[24..28].copy_from_slice(&h.0.to_be_bytes());
+    wal[28..32].copy_from_slice(&h.1.to_be_bytes());
+    let mut fh = vec![0u8; 24];
+    fh[0..4].copy_from_slice(&1u32.to_be_bytes());
+    fh[4..8].copy_from_slice(&3_999_999u32.to_be_bytes());
+    fh[8..12].copy_from_slice(&7u32.to_be_bytes());
+    fh[12..16].copy_from_slice(&9u32.to_be_bytes());
+    let data = vec![0u8; page];
+    let c = wal_ck(&data, wal_ck(&fh[..8], h));
+    fh[16..20].copy_from_slice(&c.0.to_be_bytes());
+    fh[20..24].copy_from_slice(&c.1.to_be_bytes());
+    wal.extend_from_slice(&fh);
+    wal.extend_from_slice(&data);
+    assert!(importer::apply_wal(&db, &wal).is_none());
+    // The same log with a broken frame checksum is not applied either (half written commit).
+    let mut bad = wal.clone();
+    bad[32 + 24] ^= 1;
+    assert!(importer::apply_wal(&db, &bad).is_none());
+}
+
+#[test]
+fn audit_fixes_in_downloads_little_updater_and_ui() {
+    let jar = downloader::netscape_cookie_jar("example.com", "a=1", true).unwrap();
+    assert!(jar.contains(".example.com\tTRUE\t/\tTRUE\t0\ta\t1"));
+    assert!(downloader::netscape_cookie_jar("example.com", "a=1", false).unwrap().contains("/\tFALSE\t0\ta"));
+    let exe = std::env::current_exe().unwrap();
+    let dir = exe.parent().unwrap();
+    let stem = exe.file_stem().unwrap().to_string_lossy().to_string();
+    assert!(little::same_program(&exe));
+    assert!(little::same_program(&dir.join(format!("{stem}.old.exe"))));
+    assert!(!little::same_program(&dir.join(format!("{stem}_evil.exe"))));
+    let d = include_str!("../src/downloader.rs");
+    assert!(d.contains("let _ = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };"));
+    let hls = d.split("async fn run_hls(").nth(1).unwrap();
+    assert!(hls.find("Playlist points at a local address").unwrap() < hls.find("ensure_ffmpeg(").unwrap(), "checked before FFmpeg");
+    let u = include_str!("../src/updater.rs");
+    assert!(u.contains("while let Some(chunk) = resp.chunk().await") && !u.contains("resp.text().await"));
+    let ui = include_str!("../src/ui_chrome.rs");
+    assert!(!ui.contains("profileInitial") && ui.contains("<img src=\"${escapeHtml(e.icon)}\""));
+    assert_eq!(ui.matches("function hostOf(").count(), 1);
+    assert!(!ui.contains("TOGGLE_FULLSCREEN')\" title=\"Full Screen"), "F11 only");
+    assert!(include_str!("../src/main.rs").contains("(0x48, false) => \"history\""));
+    let s = include_str!("../src/state.rs");
+    assert!(s.split("pub fn load_tab_groups()").nth(1).unwrap().contains("clean_group(&g.name, &g.color)"));
+}
+
+#[test]
+fn scriptlet_and_youtube_follow_ups() {
+    let src = scriptlets::all_source();
+    assert!(!src.contains("ReferenceError('shunno')") && src.contains("function shunnoAbortError()"));
+    assert!(src.contains("if (ct.indexOf('json') === -1 && ct.indexOf('text') === -1) return res;"));
+    assert!(src.contains("headers.delete('content-length');"));
+    let mut s = blocker::FilterSettings::default();
+    s.enabled = vec!["cookies".into(), "annoyance".into()];
+    assert_eq!(s.effective(), vec!["annoyance"]);
+    let b = include_str!("../src/blocker.rs");
+    assert!(b.split("fn last_update_age(").nth(1).unwrap().contains(".effective()"));
+    let g = include_str!("../assets/js/content_guard.js");
+    for needle in ["o.params = 'oAEBogYBLg'", "o.params = 'eAFgAQ'", "client.clientScreen = 'CHANNEL'", "'#reloadxhr'", "onAbnormalityDetected", "window,\"fetch\"", "SSAP, AD", "reelWatchEndpoint.adClientParams.isAd"] {
+        assert!(g.contains(needle), "{needle}");
+    }
+    assert!(g.contains("if (ADBLOCK_ON && ytRec.generic && ytRecoveryLeft())"), "fallback waits for the retries");
+}

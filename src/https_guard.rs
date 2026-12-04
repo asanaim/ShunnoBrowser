@@ -31,7 +31,9 @@ pub struct HttpsGuard {
     enabled: AtomicBool,
     allowed_hosts: Mutex<HashSet<String>>,
     nonces: Mutex<HashMap<String, String>>,          // nonce -> host
-    in_flight_hosts: Mutex<HashMap<String, Instant>>, // host -> when we upgraded it
+    // (tab id, host) -> when we upgraded it. Per tab: two tabs opening the same http site at once
+    // must not read each other's upgrade as a redirect loop.
+    in_flight_hosts: Mutex<HashMap<(usize, String), Instant>>,
     in_flight_tabs: Mutex<HashMap<usize, String>>,    // tab id -> https URL we sent it to
 }
 
@@ -89,7 +91,7 @@ impl HttpsGuard {
             .in_flight_hosts
             .lock()
             .ok()
-            .and_then(|mut m| m.remove(&host))
+            .and_then(|mut m| m.remove(&(tab_id, host.clone())))
             .is_some_and(|t| t.elapsed() < LOOP_WINDOW);
         if looped {
             if let Ok(mut t) = self.in_flight_tabs.lock() {
@@ -106,7 +108,7 @@ impl HttpsGuard {
         }
         let target = u.to_string();
         if let Ok(mut m) = self.in_flight_hosts.lock() {
-            m.insert(host, Instant::now());
+            m.insert((tab_id, host), Instant::now());
         }
         if let Ok(mut t) = self.in_flight_tabs.lock() {
             t.insert(tab_id, target.clone());
@@ -123,7 +125,7 @@ impl HttpsGuard {
         let https_url = self.in_flight_tabs.lock().ok()?.remove(&tab_id)?;
         if let Some(host) = Url::parse(&https_url).ok().and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase())) {
             if let Ok(mut m) = self.in_flight_hosts.lock() {
-                m.remove(&host);
+                m.remove(&(tab_id, host));
             }
         }
         if success {

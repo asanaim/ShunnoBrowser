@@ -645,6 +645,10 @@ struct ParkedWindow {
     find_total: usize,
     site_data_cleared: bool,
     chrome_last_h: f64,
+    /// Per window: a sheet open in one window must not stretch another window's toolbar view,
+    /// and each window measures its own toolbar height.
+    sheet_open: bool,
+    chrome_bar_h: f64,
     peek_rect: [f64; 4],
     tab_flow: TabFlow,
 }
@@ -1749,6 +1753,9 @@ fn page_shortcut_id(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'sta
         (0x44, false) => "bookmark",      // Ctrl+D (Add Bookmark)
         (0x53, false) => "save-page",     // Ctrl+S (Save Page, as in Chrome)
         (0x53, true) => "sleep-tabs",     // Ctrl+Shift+S (Sleep background tabs)
+        (0x48, false) => "history",       // Ctrl+H (History, as in Chrome)
+        (0x4F, true) => "bookmarks",      // Ctrl+Shift+O (Bookmarks, as in Chrome)
+        (0x41, true) => "tab-search",     // Ctrl+Shift+A (Search tabs, as in Chrome)
         _ => return None,
     })
 }
@@ -4356,6 +4363,7 @@ fn main() -> wry::Result<()> {
     let mut next_window_key: u64 = 2;
 
     let mut seen_guard_gen = state::guard_generation();
+    let mut seen_view_count = 0usize;
     event_loop.run(move |event, elwt, control_flow| {
         *control_flow = ControlFlow::Wait;
         if let Event::LoopDestroyed = event {
@@ -4380,14 +4388,42 @@ fn main() -> wry::Result<()> {
             if let Some(l) = little.as_ref() {
                 views.push((&l.content, l.id));
             }
+            // Extension pages (popups and options open in Peek) never get the page script or its token.
+            let is_ext = |wv: &WebView| wv.url().map(|u| u.starts_with("chrome-extension://")).unwrap_or(false);
             for (wv, id) in views {
-                install_content_guard(wv, id, &script, None);
+                if !is_ext(wv) {
+                    install_content_guard(wv, id, &script, None);
+                }
             }
             PEEK.with(|p| {
                 if let Some(p) = p.borrow().as_ref() {
-                    install_content_guard(&p.webview, p.id, &script, None);
+                    if !is_ext(&p.webview) {
+                        install_content_guard(&p.webview, p.id, &script, None);
+                    }
                 }
             });
+        }
+
+        // Fewer web views than last time: drop per-tab bookkeeping of the ones that closed.
+        {
+            let mut live: std::collections::HashSet<usize> = tabs.iter().chain(parked.iter().flat_map(|p| p.tabs.iter())).map(|t| t.id).collect();
+            live.extend(parked.iter().filter_map(|p| p.peek.as_ref()).map(|p| p.id));
+            live.extend(little.as_ref().map(|l| l.id));
+            live.extend(PEEK.with(|p| p.borrow().as_ref().map(|p| p.id)));
+            if live.len() < seen_view_count {
+                pending_picks.retain(|id| live.contains(id));
+                pending_grabs.retain(|id| live.contains(id));
+                pending_offline_saves.retain(|id| live.contains(id));
+                READER_AVAILABLE.with(|m| m.borrow_mut().retain(|id| live.contains(id)));
+                MAIN_NAV.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
+                TAB_NET_POLICY.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
+                #[cfg(windows)]
+                {
+                    GUARD_IDS.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
+                    SCRIPTLET_IDS.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
+                }
+            }
+            seen_view_count = live.len();
         }
 
         // Swap another window's state into the loop's locals (and the current one out).
@@ -4408,6 +4444,8 @@ fn main() -> wry::Result<()> {
                 std::mem::swap(&mut site_data_cleared, &mut p.site_data_cleared);
                 std::mem::swap(&mut current_key, &mut p.key);
                 p.chrome_last_h = CHROME_LAST_H.with(|c| c.replace(p.chrome_last_h));
+                p.sheet_open = SHEET_OPEN.with(|c| c.replace(p.sheet_open));
+                p.chrome_bar_h = f64::from_bits(CHROME_BAR_H_BITS.swap(p.chrome_bar_h.to_bits(), Ordering::Relaxed));
                 p.tab_flow = swap_tab_flow(std::mem::take(&mut p.tab_flow));
                 PEEK.with(|k| std::mem::swap(&mut *k.borrow_mut(), &mut p.peek));
                 p.peek_rect = PEEK_RECT.with(|c| c.replace(p.peek_rect));
@@ -4511,6 +4549,8 @@ fn main() -> wry::Result<()> {
                                     find_total: 0,
                                     site_data_cleared: false,
                                     chrome_last_h: 0.0,
+                                    sheet_open: false,
+                                    chrome_bar_h: chrome_bar_height(),
                                     peek: None,
                                     peek_rect: [0.0; 4],
                                     tab_flow: TabFlow::default(),
@@ -4552,14 +4592,17 @@ fn main() -> wry::Result<()> {
                     set_tab_group(t.id, None);
                 }
                 #[cfg(windows)]
-                {
+                let closing_hwnd = {
                     use tao::platform::windows::WindowExtWindows;
-                    forget_window_native(window.hwnd() as isize);
-                }
+                    window.hwnd() as isize
+                };
                 little::hotkey_owner_closed();
                 let mut next = parked.pop().expect("another window");
                 swap_window!(&mut next);
+                // Destroyed first, forgotten after: its WM_DESTROY still finds its own window procedure.
                 drop(next);
+                #[cfg(windows)]
+                forget_window_native(closing_hwnd);
                 focused_key = current_key;
                 window.set_focus();
                 #[cfg(windows)]
@@ -5340,7 +5383,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::PageShortcut(id)) => {
                 // Run it through the toolbar's one shortcut handler; shortcuts that type into the
                 // toolbar (address bar, palette, find) need it to have keyboard focus.
-                if matches!(id, "focus-url" | "palette" | "find" | "new-tab" | "bookmark") {
+                if matches!(id, "focus-url" | "palette" | "find" | "new-tab" | "bookmark" | "history" | "bookmarks" | "tab-search") {
                     let _ = chrome_wv.focus();
                 }
                 let _ = chrome_wv.evaluate_script(&format!("window.__shunnoShortcut && window.__shunnoShortcut('{id}')"));
@@ -5633,8 +5676,17 @@ fn main() -> wry::Result<()> {
             }
 
             Event::UserEvent(AppEvent::NavigateTab(tab_id, target)) => {
+                // Peek and Little Shunno use the same HTTPS-Only handler as tabs.
                 if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
                     let _ = tab.webview.load_url(&target);
+                } else if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
+                    let _ = l.content.load_url(&target);
+                } else {
+                    PEEK.with(|p| {
+                        if let Some(p) = p.borrow().as_ref().filter(|p| p.id == tab_id) {
+                            let _ = p.webview.load_url(&target);
+                        }
+                    });
                 }
             }
 
@@ -5645,11 +5697,19 @@ fn main() -> wry::Result<()> {
             }
 
             Event::UserEvent(AppEvent::HttpsInterstitial(tab_id, insecure)) => {
-                if let (Some(tab), Some(allow)) = (
-                    tabs.iter().find(|t| t.id == tab_id),
-                    https_guard::global().issue_allow_link(&insecure),
-                ) {
-                    show_html_in_tab(&tab.webview, &https_guard::interstitial_html(&insecure, &allow));
+                if let Some(allow) = https_guard::global().issue_allow_link(&insecure) {
+                    let html = https_guard::interstitial_html(&insecure, &allow);
+                    if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
+                        show_html_in_tab(&tab.webview, &html);
+                    } else if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
+                        show_html_in_tab(&l.content, &html);
+                    } else {
+                        PEEK.with(|p| {
+                            if let Some(p) = p.borrow().as_ref().filter(|p| p.id == tab_id) {
+                                show_html_in_tab(&p.webview, &html);
+                            }
+                        });
+                    }
                 }
             }
 
@@ -6117,12 +6177,20 @@ fn main() -> wry::Result<()> {
                     return;
                 } else if let Some(meta_json) = msg.strip_prefix("META:") {
                     if let Ok(val) = serde_json::from_str::<serde_json::Value>(meta_json) {
-                        let title = val.get("title").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        let url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        let ck = val.get("cookie").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
-                        if let Some(ua_str) = val.get("ua").and_then(|v| v.as_str()) {
+                        // The page writes this message, so only its own title and cookies are taken
+                        // from it. The address comes from WebView2 (the page could claim any URL:
+                        // address bar spoofing, and the local network check reads tab.url).
+                        let title: String = val.get("title").and_then(|v| v.as_str()).unwrap_or("").chars().take(500).collect();
+                        let ck = val.get("cookie").and_then(|v| v.as_str()).filter(|s| !s.is_empty() && s.len() <= 8192).map(|s| s.to_string());
+                        if let Some(ua_str) = val.get("ua").and_then(|v| v.as_str()).filter(|u| u.starts_with("Mozilla/5.0 ") && u.len() <= 512) {
                             engine.set_user_agent(ua_str);
                         }
+                        let url = tabs
+                            .iter()
+                            .find(|t| t.id == tab_id)
+                            .and_then(|t| t.webview.url().ok())
+                            .filter(|u| u.starts_with("http") || u.starts_with("file:"))
+                            .unwrap_or_default();
                         if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
                             if ck.is_some() {
                                 tab.cookie = ck;

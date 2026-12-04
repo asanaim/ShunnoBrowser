@@ -90,7 +90,7 @@ jobs:
           make_latest: true
           body: |
             ### Direct 1-Click Download for Windows 10 & 11
-            Lightweight, private browser in Rust on Microsoft Edge WebView2: Spaces, tab groups, profiles, Peek, Reader, a built-in ad and tracker blocker, a password manager and a multi-connection download manager.
+            Lightweight, private browser in Rust on Microsoft Edge WebView2: tab groups, split view, Peek, Reader, a built-in ad and tracker blocker, a password manager and a multi-connection download manager.
             - **[Download ShunnoBrowser.exe](https://github.com/${{ github.repository }}/releases/latest/download/ShunnoBrowser.exe)**
           files: |
             release-exe/ShunnoBrowser.exe

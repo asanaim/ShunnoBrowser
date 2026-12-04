@@ -1,6 +1,6 @@
-# Shunno Browser (`v2.45.0`)
+# Shunno Browser (`v2.46.0`)
 
-**Shunno Browser** is a fast, lightweight, privacy-first Windows desktop web browser built in **Rust** (`tao` + `wry` / Microsoft Edge WebView2 + `tokio` + `reqwest`) with an integrated **16-segment multi-threaded download accelerator**, **live media stream sniffer**, **floating media download pill**, and **optional FFmpeg DASH HD muxer**.
+**Shunno Browser** is a fast, lightweight, privacy-first Windows desktop web browser built in **Rust** (`tao` + `wry` / Microsoft Edge WebView2 + `tokio` + `reqwest`) with an integrated **multi-connection download accelerator (1 to 32 connections)**, **live media stream sniffer**, **floating media download pill**, and **optional FFmpeg DASH HD muxer**.
 
 ---
 
@@ -21,14 +21,14 @@
 * **Content Blocker (Site Controls, Content Blocker):** Choose filter lists from a fixed catalog (EasyList and EasyPrivacy on by default; uBlock filters, Peter Lowe's list, uBlock Privacy and Badware, EasyList Cookie, Fanboy Social and Annoyance, IndianList, uBlock Unbreak), update them automatically every 1, 4, 7 or 14 days or with Update Now, and keep your own rules in **My Filters** (Adblock Plus / uBlock syntax, with Import and Export as `.txt`).
 * **Element Picker:** Right click a page and choose **Hide Element on Page…**, or use **Hide an Element on This Page** in the Content Blocker. Point, click, widen with Broader or Narrower, then **Hide Once** or **Hide Always** (saved as `site##selector` in My Filters).
 * **YouTube Pre-Roll Ad Stripper:** Hooks `window.ytInitialPlayerResponse` and `JSON.parse` at document start to strip `adPlacements`, `playerAds`, `adSlots`, and `adBreakHeartbeatParams` before playback begins, paired with a fast 150ms fallback skip trigger.
-* **Per-Site Permission Matrix (`site_permissions.json`):** Customize JavaScript, Cookies, Images, Ad Shield, Desktop User-Agent, Reader Mode, and Page Zoom independently per domain.
+* **Per-Site Settings (`site_policies.json`):** Customize JavaScript, Images, Ad Shield, Mobile Site (User-Agent) and Page Zoom independently per domain.
 * **Private / Incognito Tabs (`Ctrl + Shift + N`):** Browse without saving history or session tabs, plus one-click **Clear Site Data** (`localStorage`, `sessionStorage`, and site cookies).
 
 ### 3. Clean Interface, Full Dark Mode & Multi-Search
 * **Decluttered Top Toolbar:** Minimal tab strip (`+` new tab, `✕` close tab — closing the final tab exits the browser cleanly) and compact navigation bar (`‹`, `›`, `↻`, Search Engine Selector, Omnibox, `⚡ Downloads`, `☰ Menu`).
 * **Full Dark Mode (`Ctrl + Shift + D`):** Transforms both the Shunno Browser interface and active webpages into a comfortable dark theme while preserving natural colors on images and videos.
 * **Multiple Search Engines + Custom Engine Manager:** Switch instantly between **DuckDuckGo**, **Google**, **Startpage**, **Bing**, and **YouTube**, or add any custom `%s` search provider inside `☰ Menu`.
-* **True Live-DOM Offline HTML Snapshot:** Saves the live rendered DOM (`outerHTML` with `<base href>` preserved) as a standalone `.html` file instead of fetching a cold redirect stub.
+* **True Live-DOM Offline HTML Snapshot:** Saves the live rendered DOM (`outerHTML`) as a standalone `.html` file instead of fetching a cold redirect stub.
 * **Distraction-Free Reader Mode (`Alt + R`):** Strips page clutter into clean typography for long-form reading.
 
 ---

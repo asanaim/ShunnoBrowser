@@ -19,7 +19,7 @@ Runtime components fetched on demand (not bundled):
 - Microsoft Edge WebView2 Runtime (Microsoft Software License Terms), provided by Windows.
 - FFmpeg essentials build from gyan.dev (GPL). Downloaded and run as a separate program.
 - yt-dlp from github.com/yt-dlp/yt-dlp (Unlicense). Downloaded and run as a separate program.
-- EasyList and EasyPrivacy filter lists (GPLv3 / CC BY-SA 3.0), downloaded weekly from easylist.to. Used as data, not bundled.
+- Filter lists you switch on in the Content Blocker panel (EasyList, EasyPrivacy, the Fanboy and IndianList lists: GPLv3 / CC BY-SA 3.0; uBlock filters: GPLv3; Peter Lowe's list), downloaded from their publishers every 4 days by default. Used as data, not bundled. Shunno's scriptlets are its own code.
 
 ## Mozilla Readability 0.6.0
 

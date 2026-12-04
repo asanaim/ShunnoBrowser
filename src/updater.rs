@@ -138,7 +138,16 @@ impl Updater {
         if resp.content_length().is_some_and(|n| n > 64 * 1024) {
             return Err(fail("manifest too large".to_string()));
         }
-        let text = resp.text().await.map_err(|e| fail(e.to_string()))?;
+        // Streamed with a cap: a response without Content-Length is not trusted to be small.
+        let mut resp = resp;
+        let mut body: Vec<u8> = Vec::new();
+        while let Some(chunk) = resp.chunk().await.map_err(|e| fail(e.to_string()))? {
+            if body.len() + chunk.len() > 64 * 1024 {
+                return Err(fail("manifest too large".to_string()));
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let text = String::from_utf8(body).map_err(|_| fail("manifest is not UTF-8".to_string()))?;
         let m: Manifest = serde_json::from_str(&text).map_err(|e| fail(format!("bad manifest: {}", e)))?;
         if !is_newer(&m.version, APP_VERSION) {
             return Ok(UpdateState::UpToDate);

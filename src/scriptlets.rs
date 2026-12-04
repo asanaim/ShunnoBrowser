@@ -25,6 +25,20 @@ const HELPERS: &str = r#"function shunnoPat(s) {
   const hit = re ? (x) => re.test(String(x)) : (x) => String(x).indexOf(s) !== -1;
   return { any: false, test: (x) => hit(x) !== not };
 }
+function shunnoAbortError() {
+  // One random marker per page (a fixed text would identify Shunno to the page); errors carrying
+  // it are kept out of the page's error handlers and the console, as an aborted script should be.
+  if (!window.__shunnoAbortMagic) {
+    const m = 'ReferenceError ' + Math.random().toString(36).slice(2, 10);
+    try { Object.defineProperty(window, '__shunnoAbortMagic', { value: m }); } catch (e) {}
+    try {
+      window.addEventListener('error', (ev) => {
+        if (String(ev && ev.message).indexOf(m) !== -1) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+      }, true);
+    } catch (e) {}
+  }
+  return new ReferenceError(window.__shunnoAbortMagic);
+}
 function shunnoWrap(owner, prop, apply) {
   try {
     const orig = owner[prop];
@@ -144,7 +158,7 @@ const SCRIPTLETS: &[(&str, &[&str], &str)] = &[
         &["aopr.js"],
         r#"function shunnoAbortOnRead(chain = '') {
   if (chain === '') return;
-  shunnoChain(window, chain, () => ({ get() { throw new ReferenceError('shunno'); }, set() {} }));
+  shunnoChain(window, chain, () => ({ get() { throw shunnoAbortError(); }, set() {} }));
 }"#,
     ),
     (
@@ -154,7 +168,7 @@ const SCRIPTLETS: &[(&str, &[&str], &str)] = &[
   if (prop === '') return;
   shunnoChain(window, prop, (owner, p) => {
     let v = owner[p];
-    return { get() { return v; }, set() { throw new ReferenceError('shunno'); } };
+    return { get() { return v; }, set() { throw shunnoAbortError(); } };
   });
 }"#,
     ),
@@ -168,7 +182,7 @@ const SCRIPTLETS: &[(&str, &[&str], &str)] = &[
     const s = document.currentScript;
     if (!s || s.tagName !== 'SCRIPT') return;
     const text = s.src ? s.src : s.textContent;
-    if (pat.test(text)) throw new ReferenceError('shunno');
+    if (pat.test(text)) throw shunnoAbortError();
   };
   shunnoChain(window, chain, (owner, p) => {
     let v = owner[p];
@@ -197,11 +211,19 @@ const SCRIPTLETS: &[(&str, &[&str], &str)] = &[
     const method = (args[1] && args[1].method) || (req && typeof req === 'object' && req.method) || 'GET';
     const p = Reflect.apply(t, self, args);
     if (!shunnoUrlMatch(props, url, method)) return p;
-    return p.then((res) => res.clone().json().then((obj) => {
-      const out = new Response(JSON.stringify(shunnoPrune(obj, prune, needles)), { status: res.status, statusText: res.statusText, headers: res.headers });
+    return p.then((res) => {
+      // Only JSON or text bodies are read: media and binary responses pass through untouched.
+      const ct = String(res.headers.get('content-type') || '').toLowerCase();
+      if (ct.indexOf('json') === -1 && ct.indexOf('text') === -1) return res;
+      return res.clone().json().then((obj) => {
+      const headers = new Headers(res.headers);
+      headers.delete('content-length');
+      headers.delete('content-encoding');
+      const out = new Response(JSON.stringify(shunnoPrune(obj, prune, needles)), { status: res.status, statusText: res.statusText, headers: headers });
       try { Object.defineProperties(out, { url: { value: res.url }, type: { value: res.type }, redirected: { value: res.redirected } }); } catch (e) {}
       return out;
-    }).catch(() => res));
+      }).catch(() => res);
+    });
   });
 }"#,
     ),
@@ -341,9 +363,17 @@ const SCRIPTLETS: &[(&str, &[&str], &str)] = &[
   if (nodeName === '' || needle === '') return;
   const want = String(nodeName).toUpperCase();
   const pat = shunnoPat(needle);
-  const clean = (node) => {
+  const cleanOne = (node) => {
     if (node.nodeName !== want && !(want === '#TEXT' && node.nodeType === 3)) return;
     if (pat.test(node.textContent)) node.textContent = '';
+  };
+  const clean = (node) => {
+    // Text added inside a matching element (the parser can fill a <script> after inserting it).
+    if (node.nodeType === 3 && node.parentNode && node.parentNode.nodeName === want) { cleanOne(node.parentNode); return; }
+    cleanOne(node);
+    if (node.nodeType === 1 && want !== '#TEXT' && node.querySelectorAll) {
+      try { node.querySelectorAll(want).forEach(cleanOne); } catch (e) {}
+    }
   };
   const mo = new MutationObserver((list) => {
     for (const m of list) for (const n of m.addedNodes) clean(n);

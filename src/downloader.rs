@@ -945,7 +945,9 @@ impl NativeDownloadEngine {
             for e in entries.flatten() {
                 if let Some(name) = e.file_name().to_str() {
                     if name.starts_with(&part_prefix) {
-                        let _ = fs::remove_file(e.path());
+                        // yt-dlp works in a folder (`<id>_ytdlp`), the other engines in files.
+                        let p = e.path();
+                        let _ = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
                     }
                 }
             }
@@ -1103,13 +1105,17 @@ impl NativeDownloadEngine {
             if dest_candidate.exists() {
                 let _ = fs::remove_file(&dest_candidate);
             }
-            let stale: Vec<u64> = self
+            // The earlier copy may have been renamed (Content-Disposition): replace that file too.
+            let stale: Vec<(u64, Option<String>)> = self
                 .tasks
                 .lock()
-                .map(|l| l.iter().filter(|t| t.url == normalized_url).map(|t| t.id).collect())
+                .map(|l| l.iter().filter(|t| t.url == normalized_url).map(|t| (t.id, t.saved_path.clone())).collect())
                 .unwrap_or_default();
-            for id in stale {
+            for (id, saved) in stale {
                 self.delete(id);
+                if let Some(p) = saved.map(PathBuf::from).filter(|p| p.is_file()) {
+                    let _ = fs::remove_file(p);
+                }
             }
         }
         // "RENAME" (Keep Both) needs no work here: the finished file takes "name (1).ext" if the name is taken.
@@ -2408,6 +2414,35 @@ async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
         stem
     };
 
+    let base = url::Url::parse(&task.url).map_err(|e| e.to_string())?;
+    let get_text = |u: url::Url| {
+        let rb = with_headers(ctx.client.get(u.as_str()), &ctx.ua, &task.referer, &task.cookie);
+        async move {
+            let r = rb.send().await.map_err(|e| e.to_string())?;
+            if !r.status().is_success() {
+                return Err(format!("HTTP {} for playlist", r.status()));
+            }
+            r.text().await.map_err(|e| e.to_string())
+        }
+    };
+
+    // A public playlist may not point FFmpeg (or the fallback) at the user's own network. FFmpeg
+    // reads the playlists itself, so they are checked here first: every variant and every segment.
+    if crate::sanitizer::is_public_http_url(&task.url) {
+        let master = parse_hls_playlist(&get_text(base.clone()).await?, &base);
+        let mut lists = vec![master];
+        let variants: Vec<url::Url> = lists[0].variants.iter().map(|(_, u)| u.clone()).take(12).collect();
+        if lists[0].variants.iter().any(|(_, u)| !crate::sanitizer::is_public_http_url(u.as_str())) {
+            return Err("Playlist points at a local address; refused".to_string());
+        }
+        for v in variants {
+            lists.push(parse_hls_playlist(&get_text(v.clone()).await?, &v));
+        }
+        if lists.iter().any(|pl| pl.init_segment.iter().chain(pl.segments.iter()).any(|u| !crate::sanitizer::is_public_http_url(u.as_str()))) {
+            return Err("Playlist points at a local address; refused".to_string());
+        }
+    }
+
     // FFmpeg handles encryption, byte ranges, discontinuities and remuxes to a real MP4.
     update_task(&ctx.tasks, task.id, |t| t.segment_map = "[HLS: preparing FFmpeg]".to_string());
     if let Ok(ffmpeg) = ensure_ffmpeg(&ctx.client, &ctx.ffmpeg_status).await {
@@ -2451,17 +2486,6 @@ async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     }
 
     // Fallback without FFmpeg: plain (unencrypted) segment concatenation.
-    let base = url::Url::parse(&task.url).map_err(|e| e.to_string())?;
-    let get_text = |u: url::Url| {
-        let rb = with_headers(ctx.client.get(u.as_str()), &ctx.ua, &task.referer, &task.cookie);
-        async move {
-            let r = rb.send().await.map_err(|e| e.to_string())?;
-            if !r.status().is_success() {
-                return Err(format!("HTTP {} for playlist", r.status()));
-            }
-            r.text().await.map_err(|e| e.to_string())
-        }
-    };
     let mut pl = parse_hls_playlist(&get_text(base.clone()).await?, &base);
     if !pl.variants.is_empty() {
         let best = pl.variants.iter().max_by_key(|(bw, _)| *bw).map(|(_, u)| u.clone()).ok_or("No variant")?;
@@ -2637,7 +2661,7 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     let host = url::Url::parse(&task.url).ok().and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase())).unwrap_or_default();
     let is_youtube = host.ends_with("youtube.com") || host == "youtu.be";
     if let (Some(c), false) = (&task.cookie, is_youtube || host.is_empty()) {
-        if let Some(jar) = netscape_cookie_jar(&host, c) {
+        if let Some(jar) = netscape_cookie_jar(&host, c, task.url.starts_with("https://")) {
             if fs::write(&cookie_file, jar).is_ok() {
                 cmd.arg("--cookies").arg(&cookie_file);
             }
@@ -2760,7 +2784,9 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
 }
 
 /// Builds a Netscape cookies.txt for one host from a `Cookie:` header value.
-pub fn netscape_cookie_jar(host: &str, cookie_header: &str) -> Option<String> {
+/// `secure`: the cookies came from an https page, so the jar marks them Secure and yt-dlp sends
+/// them only over https (a `Cookie:` header does not say which cookies were Secure).
+pub fn netscape_cookie_jar(host: &str, cookie_header: &str, secure: bool) -> Option<String> {
     let host = host.trim().trim_start_matches('.');
     if host.is_empty() {
         return None;
@@ -2774,7 +2800,8 @@ pub fn netscape_cookie_jar(host: &str, cookie_header: &str) -> Option<String> {
         if name.is_empty() || name.contains(['\t', '\n', '\r']) || value.contains(['\t', '\n', '\r']) {
             continue;
         }
-        out.push_str(&format!(".{}\tTRUE\t/\tFALSE\t0\t{}\t{}\n", base, name, value));
+        let sec = if secure { "TRUE" } else { "FALSE" };
+        out.push_str(&format!(".{}\tTRUE\t/\t{}\t0\t{}\t{}\n", base, sec, name, value));
         n += 1;
     }
     (n > 0).then_some(out)

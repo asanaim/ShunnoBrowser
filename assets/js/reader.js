@@ -28,6 +28,24 @@ const safeUrl = (v, img) => {
   if (img && /^data:image\/(png|jpe?g|gif|webp|avif);/i.test(s)) return true;
   return false;
 };
+// URLs of a srcset. Split as the HTML parser does (a URL runs to the next space), not on every
+// comma: data: URLs contain commas.
+function srcsetUrls(v) {
+  const out = [];
+  const re = /[\s,]*(\S+)([^,]*)/g;
+  let m;
+  while ((m = re.exec(v)) && m[0] !== '') {
+    const u = m[1].replace(/,+$/, '');
+    if (u) out.push(u);
+  }
+  return out;
+}
+// Pages that enforce Trusted Types refuse plain strings in DOMParser; a named policy is used when
+// the page allows one (the article HTML is sanitized by clean() right after parsing).
+let readerPolicy = null;
+try {
+  if (window.trustedTypes && trustedTypes.createPolicy) readerPolicy = trustedTypes.createPolicy('shunno-reader', { createHTML: (x) => x });
+} catch (e) {}
 function clean(node, outDoc) {
   if (node.nodeType === 3) return outDoc.createTextNode(node.nodeValue);
   if (node.nodeType !== 1) return null;
@@ -44,7 +62,7 @@ function clean(node, outDoc) {
     const n = a.name.toLowerCase();
     if (!ATTRS.has(n)) continue;
     if ((n === 'href' || n === 'src') && !safeUrl(a.value, tag === 'IMG' || tag === 'SOURCE')) continue;
-    if (n === 'srcset' && !a.value.split(',').every((p) => safeUrl(p.trim().split(/\s+/)[0], true))) continue;
+    if (n === 'srcset' && !srcsetUrls(a.value).every((u) => safeUrl(u, true))) continue;
     el.setAttribute(n, a.value);
   }
   if (tag === 'A') { el.setAttribute('rel', 'noopener noreferrer'); }
@@ -53,7 +71,8 @@ function clean(node, outDoc) {
   return el;
 }
 function sanitize(html) {
-  const parsed = new DOMParser().parseFromString('<body>' + html + '</body>', 'text/html');
+  const src = '<body>' + html + '</body>';
+  const parsed = new DOMParser().parseFromString(readerPolicy ? readerPolicy.createHTML(src) : src, 'text/html');
   const out = document.createDocumentFragment();
   parsed.body.childNodes.forEach((c) => { const x = clean(c, document); if (x) out.appendChild(x); });
   return out;
