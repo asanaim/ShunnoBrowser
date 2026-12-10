@@ -21,7 +21,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     --input-bg: rgba(118, 118, 128, 0.11);
     /* Motion: one curve family, no bounce (Apple-style deceleration). */
     --ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
-    --ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+    /* A damped spring (about 2 % overshoot), as UIKit's default spring animations: used for small
+       moving parts (switch knob, segment thumb, presses). Large surfaces keep --ease-fluid. */
+    --ease-spring: linear(0, 0.08, 0.251, 0.443, 0.618, 0.759, 0.864, 0.935, 0.98, 1.005, 1.016, 1.02, 1.019, 1.016, 1.012, 1.008, 1.005, 1.003, 1.001, 1.001, 1);
+    interpolate-size: allow-keywords;
     --ease-in: cubic-bezier(0.4, 0, 1, 1);
     --dur-fast: 0.16s;
     --dur: 0.28s;
@@ -628,6 +631,29 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #peek-url b { color: var(--text); font-weight: 600; }
   @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
   .switch.on > i { transform: translateX(12px); }
+  /* Pressing a switch stretches its knob toward the free side, as on iOS. */
+  .switch > i { transition: transform 0.32s var(--ease-spring), width 0.2s var(--ease-fluid); }
+  .switch:active > i { width: 18px; }
+  .switch.on:active > i { transform: translateX(8px); }
+  .sheet-scroll .toggle-tile:active { transform: scale(0.985); }
+  .sheet-scroll .toggle-tile { transition: transform 0.16s var(--ease-spring); }
+  /* Segmented controls: one thumb slides to the chosen segment (UISegmentedControl). */
+  .segmented, .seg { position: relative; }
+  .seg > .seg-thumb { border-radius: 6px; }
+  .segmented > .seg-thumb, .seg > .seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 0; width: 0; border-radius: 7px; pointer-events: none;
+    background: var(--surface-solid); box-shadow: 0 1px 3px rgba(0,0,0,0.12), 0 0 0 0.5px rgba(0,0,0,0.04);
+    transition: transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring); }
+  body.dark .segmented > .seg-thumb, body.dark .seg > .seg-thumb { background: #636366; }
+  .has-thumb > button { position: relative; z-index: 1; }
+  .has-thumb > button.on, body.dark .has-thumb.has-thumb > button.on { background: transparent; box-shadow: none; }
+  .seg-instant > .seg-thumb { transition: none; }
+  .segmented button:active, .seg button:active { transform: scale(0.96); }
+  /* Disclosure (Keyboard shortcuts): the content opens with its height, the arrow turns. */
+  .menu-keys::details-content { block-size: 0; overflow: hidden; opacity: 0;
+    transition: block-size 0.3s var(--ease-fluid), opacity 0.24s var(--ease-fluid), content-visibility 0.3s allow-discrete; }
+  .menu-keys[open]::details-content { block-size: auto; opacity: 1; }
+  .menu-keys summary::after { content: "›"; display: inline-block; margin-left: 6px; color: var(--muted); transition: transform 0.28s var(--ease-spring); }
+  .menu-keys[open] summary::after { transform: rotate(90deg); }
   .sheet-scroll .card {
     background: rgba(118, 118, 128, 0.07); border: none; border-radius: 12px; padding: 11px 12px; margin-bottom: 8px;
   }
@@ -899,6 +925,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .menu-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .menu-row .pill-btn { min-height: 30px; padding: 5px 4px; text-align: center; line-height: 1.2; display: flex; align-items: center; justify-content: center; gap: 4px; }
   #ask-card.alert { width: 280px; text-align: center; padding: 20px 16px 16px; border-radius: 16px; }
+  /* Alerts zoom down into place, as iOS alerts do; popovers keep their drop from the button. */
+  #ask-scrim:not(.anchored) #ask-card.alert { transform: scale(1.1); }
+  #ask-scrim.in:not(.anchored) #ask-card.alert { transform: none; }
   #ask-card.alert h3 { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
   #ask-card.alert p { font-size: 12.5px; margin-bottom: 0; }
   #ask-card.alert .ask-btns { margin-top: 16px; gap: 8px; }
@@ -2056,6 +2085,39 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
 
   // Instant feedback: highlight the choice now; the native side applies it and pushes state.
+  // Sliding thumb for every segmented control: follows whichever button has class "on".
+  function syncSegThumb(seg, instant) {
+    // The thumb outlives re-renders of the buttons (innerHTML), so it slides from where it was.
+    let th = seg.__thumb;
+    if (!th) {
+      th = document.createElement('span');
+      th.className = 'seg-thumb';
+      seg.__thumb = th;
+      instant = true;
+    }
+    if (th.parentNode !== seg) seg.prepend(th);
+    // classList.add rewrites the attribute even when the class is there (a mutation, which this
+    // observer would answer forever): only when missing.
+    if (!seg.classList.contains('has-thumb')) seg.classList.add('has-thumb');
+    const on = seg.querySelector(':scope > button.on');
+    if (!on || !on.offsetWidth) { th.style.opacity = '0'; return; }
+    if (instant) seg.classList.add('seg-instant');
+    th.style.opacity = '1';
+    th.style.width = on.offsetWidth + 'px';
+    th.style.transform = 'translateX(' + on.offsetLeft + 'px)';
+    if (instant) requestAnimationFrame(() => seg.classList.remove('seg-instant'));
+  }
+  function watchSegments() {
+    document.querySelectorAll('.segmented, .seg').forEach(seg => {
+      if (seg.__shunnoSeg) return;
+      seg.__shunnoSeg = true;
+      syncSegThumb(seg, true);
+      new MutationObserver(() => syncSegThumb(seg, false)).observe(seg, { subtree: true, attributes: true, attributeFilter: ['class'], childList: true });
+      if (window.ResizeObserver) new ResizeObserver(() => syncSegThumb(seg, true)).observe(seg);
+    });
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', watchSegments); else watchSegments();
+
   function setThemeMode(m) {
     document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
     send('SET_THEME:' + m);

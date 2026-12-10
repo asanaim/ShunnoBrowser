@@ -21,7 +21,10 @@
   const BG_MEDIA_ON = __SHUNNO_BG_MEDIA__;
   const FULL_DARK_ON = __SHUNNO_FULL_DARK__;
   const IMAGES_DISABLED = SITE_FLAGS[3] === true;
-  const FP_ON = SITE_FLAGS[4] === true;
+  // Not on YouTube: its player attestation (BotGuard) measures the same values, and changes made
+  // from JavaScript can be noticed there (Brave's are made inside the engine, out of the page's
+  // reach). A refused attestation is one cause of "Something went wrong".
+  const FP_ON = SITE_FLAGS[4] === true && !/(^|\.)(youtube\.com|youtube-nocookie\.com)$/i.test(location.hostname);
   const FP_SESSION = "__SHUNNO_FP_SESSION__";
   window.__shunnoPeekOn = __SHUNNO_PEEK__;
 
@@ -190,6 +193,7 @@
 
   // Natives captured at document start, before any page script can replace them.
   const NATIVE_STRINGIFY = JSON.stringify;
+  const NATIVE_PARSE = JSON.parse;
   const NATIVE_ISARRAY = Array.isArray;
   const NATIVE_KEYS = Object.keys;
   const NATIVE_STRING = String;
@@ -380,47 +384,14 @@
     } catch (e) {}
   }
 
-  // The player schedules ads from these fields. Removed before the player reads the response, it
-  // has no ad to load, wait for or skip, so the video starts at once (what Brave and uBlock do
-  // with their json-prune rules). Player responses also arrive nested: { playerResponse: ... },
-  // arrays of those (watch page data), and inside "response" / "data" wrappers.
-  const YT_AD_KEYS = ['adPlacements', 'playerAds', 'adSlots', 'adBreakHeartbeatParams'];
-  const YT_NESTS = ['playerResponse', 'response', 'data', 'contents', 'onResponseReceivedEndpoints'];
-  function stripAdFields(obj, depth) {
-    depth = depth || 0;
-    if (!obj || typeof obj !== 'object' || depth > 4) return obj;
+  // Harvest the stream list for the download pill from the page's current player response
+  // (read only: the page's own data is never edited).
+  function ytHarvestNow() {
     try {
-      if (Array.isArray(obj)) {
-        for (let i = 0; i < obj.length && i < 64; i++) stripAdFields(obj[i], depth + 1);
-        return obj;
-      }
-      if ('streamingData' in obj) harvestYtStreams(obj);
-      for (const k of YT_AD_KEYS) if (k in obj) delete obj[k];
-      if (obj.auxiliaryUi && obj.auxiliaryUi.messageRenderers) delete obj.auxiliaryUi.messageRenderers;
-      if (obj.playerConfig && obj.playerConfig.ssapConfig) delete obj.playerConfig.ssapConfig;
-      if (obj.playerConfig && obj.playerConfig.adRequestConfig) delete obj.playerConfig.adRequestConfig;
-      // Shorts feed: ad entries are marked in their reel endpoint; drop the whole entry.
-      if (Array.isArray(obj.entries)) {
-        obj.entries = obj.entries.filter(en => !(en && en.command && en.command.reelWatchEndpoint &&
-          en.command.reelWatchEndpoint.adClientParams && en.command.reelWatchEndpoint.adClientParams.isAd));
-      }
-      for (const k of YT_NESTS) {
-        const v = obj[k];
-        if (v && typeof v === 'object') stripAdFields(v, depth + 1);
-      }
+      const mp = document.getElementById('movie_player');
+      const r = (mp && typeof mp.getPlayerResponse === 'function' && mp.getPlayerResponse()) || window.ytInitialPlayerResponse;
+      if (r) harvestYtStreams(r);
     } catch (e) {}
-    return obj;
-  }
-  function mayHoldAds(obj) {
-    return !!obj && typeof obj === 'object' && (Array.isArray(obj) || YT_AD_KEYS.some(k => k in obj) || 'streamingData' in obj || 'playerResponse' in obj || Array.isArray(obj.entries));
-  }
-  // Raw JSON text: rename the ad keys before anything parses it (uBlock's "no_ads" replacement).
-  // Cheaper than parse + stringify on multi-megabyte responses, and the result stays valid JSON.
-  const AD_KEY_RE = /"(adPlacements|playerAds|adSlots|adBreakHeartbeatParams)"(\s*:)/g;
-  function neuterAdText(txt) {
-    if (typeof txt !== 'string' || txt.length < 20) return txt;
-    if (txt.indexOf('"adPlacements"') < 0 && txt.indexOf('"playerAds"') < 0 && txt.indexOf('"adSlots"') < 0 && txt.indexOf('"adBreakHeartbeatParams"') < 0) return txt;
-    return txt.replace(AD_KEY_RE, '"no_ads_$1"$2');
   }
 
   // Safe mode: if the player fails with a playback error while the ad fields are being pruned, the
@@ -439,33 +410,85 @@
   })();
   const YT_ERROR_RE = /something went wrong|an error occurred|playback (id|error)|try again|refresh the page|error loading/i;
 
-  if (isYouTube && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON)) {
-    let _ytPlayerResp = undefined;
-    try {
-      Object.defineProperty(window, 'ytInitialPlayerResponse', {
-        configurable: true,
-        get() { return _ytPlayerResp; },
-        set(val) { _ytPlayerResp = stripAdFields(val); }
-      });
-    } catch (e) {}
+  // YouTube, done the way uBlock Origin's current rules do it in Chromium browsers (quick-fixes.txt,
+  // December 2026; the rule set Brave runs), in Shunno's own code:
+  // - The page's own data is not edited: no JSON.parse pruning and no change to the inline player
+  //   response (uBlock does those only in Firefox). Editing them is what YouTube now answers with
+  //   "Something went wrong".
+  // - In the player's network answers (player, get_watch, playlist, watch, resolve_url) the keys
+  //   "adPlacements" and "adSlots" are renamed to "no_ads" before the player reads them.
+  // - When YouTube still refuses (its generic error, help article 3037019, or a player stuck with
+  //   nothing loaded), the video is requested again with a client variant marked in the InnerTube
+  //   user agent, and the outgoing player request is adjusted to match.
+  // - Smaller fixes from the same rules: the 17 s anti blocker timer, the abnormality callback, the
+  //   inline script that saves a clean fetch, iframes as a fetch bypass, Shorts ad entries,
+  //   stitched (server side) ads skipped to their end, the "ad blockers" toast.
+  // These are YouTube internals: they change, and the rules will need updates like uBlock's.
+  const YT_RENAME_URL = /\/youtubei\/v1\/(player|get_watch|navigation\/resolve_url)\b|\/playlist\?|\/watch\?/;
+  function ytRename(txt) {
+    if (typeof txt !== 'string' || (txt.indexOf('"adPlacements"') < 0 && txt.indexOf('"adSlots"') < 0)) return txt;
+    return txt.split('"adPlacements"').join('"no_ads"').split('"adSlots"').join('"no_ads"');
+  }
+  let ytGeneric = false;   // the current video failed with YouTube's generic error
+  let ytExhausted = false; // every client variant has been tried for it
 
-    // Wrapped with Proxy, as uBlock's scriptlets do: the functions still report "[native code]"
-    // to a page that inspects them (a replaced function shows its source, which pages can detect).
-    const origParse = JSON.parse;
-    JSON.parse = new Proxy(origParse, { apply: (t, self, args) => {
-      const res = Reflect.apply(t, self, args);
-      if (mayHoldAds(res)) stripAdFields(res);
-      return res;
+  if (isYouTube && !ytSafe && ADBLOCK_ON) {
+    window.fetch = new Proxy(window.fetch, { apply: (t, self, args) => {
+      const req = args[0];
+      const url = typeof req === 'string' ? req : (req && req.url) || String(req);
+      const p = Reflect.apply(t, self, args);
+      if (!YT_RENAME_URL.test(url)) return p;
+      return p.then(res => res.clone().text().then(txt => {
+        if (url.indexOf('/player') !== -1 && txt.indexOf('"streamingData"') !== -1) {
+          try { harvestYtStreams(NATIVE_PARSE(txt)); } catch (e) {}
+        }
+        const out = ytRename(txt);
+        if (out === txt) return res;
+        const h = new Headers(res.headers);
+        h.delete('content-length');
+        h.delete('content-encoding');
+        const r2 = new Response(out, { status: res.status, statusText: res.statusText, headers: h });
+        try { Object.defineProperties(r2, { url: { value: res.url }, type: { value: res.type }, redirected: { value: res.redirected } }); } catch (e) {}
+        return r2;
+      }).catch(() => res));
     } });
 
-    Response.prototype.json = new Proxy(Response.prototype.json, { apply: (t, self, args) =>
-      Reflect.apply(t, self, args).then(data => stripAdFields(data)) });
+    // XMLHttpRequest: the same renaming for the same addresses, on responseText and response.
+    const ytXhr = new WeakSet();
+    XMLHttpRequest.prototype.open = new Proxy(XMLHttpRequest.prototype.open, { apply: (t, self, args) => {
+      try { if (YT_RENAME_URL.test(String(args[1]))) ytXhr.add(self); else ytXhr.delete(self); } catch (e) {}
+      return Reflect.apply(t, self, args);
+    } });
+    for (const prop of ['responseText', 'response']) {
+      const d = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, prop);
+      if (!d || !d.get) continue;
+      Object.defineProperty(XMLHttpRequest.prototype, prop, Object.assign({}, d, {
+        get: new Proxy(d.get, { apply: (t, self, args) => {
+          const v = Reflect.apply(t, self, args);
+          if (!ytXhr.has(self)) return v;
+          if (typeof v === 'string') return ytRename(v);
+          if (v && typeof v === 'object' && !(v instanceof ArrayBuffer) && !(v instanceof Blob)) {
+            for (const k of ['adPlacements', 'adSlots']) { try { if (k in v) delete v[k]; } catch (e) {} }
+            try { if (v.playerResponse) { delete v.playerResponse.adPlacements; delete v.playerResponse.adSlots; } } catch (e) {}
+          }
+          return v;
+        } }),
+      }));
+    }
 
-    Response.prototype.text = new Proxy(Response.prototype.text, { apply: (t, self, args) =>
-      Reflect.apply(t, self, args).then(neuterAdText) });
+    // Shorts: ad entries in the reel feed.
+    JSON.parse = new Proxy(JSON.parse, { apply: (t, self, args) => {
+      const r = Reflect.apply(t, self, args);
+      try {
+        if (r && Array.isArray(r.entries)) {
+          r.entries = r.entries.filter(en => !(en && en.command && en.command.reelWatchEndpoint &&
+            en.command.reelWatchEndpoint.adClientParams && en.command.reelWatchEndpoint.adClientParams.isAd));
+        }
+      } catch (e) {}
+      return r;
+    } });
 
-    // YouTube delays playback by 17 s with a timer when it suspects an ad blocker; run such timers
-    // at once (uBlock's "nano-stb, [native code], 17000, 0.001" rule for youtube.com).
+    // YouTube delays playback by 17 s with a timer when it suspects a blocker: run it at once.
     window.setTimeout = new Proxy(window.setTimeout, { apply: (t, self, args) => {
       try {
         if (Number(args[1]) === 17000 && typeof args[0] === 'function' &&
@@ -474,100 +497,46 @@
       return Reflect.apply(t, self, args);
     } });
 
-    const origXhrText = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'responseText');
-    if (origXhrText && origXhrText.get) {
-      Object.defineProperty(XMLHttpRequest.prototype, 'responseText', {
-        configurable: true,
-        get() {
-          const txt = origXhrText.get.call(this);
-          if (typeof txt === 'string' && txt.includes('"streamingData"')) {
-            try { harvestYtStreams(origParse(txt)); } catch (e) {}
-          }
-          return neuterAdText(txt);
-        }
-      });
-    }
-    // xhr.response: text responses get the same renaming; JSON responses are pruned in place.
-    const origXhrResp = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response');
-    if (origXhrResp && origXhrResp.get) {
-      Object.defineProperty(XMLHttpRequest.prototype, 'response', {
-        configurable: true,
-        get() {
-          const r = origXhrResp.get.call(this);
-          if (typeof r === 'string') return neuterAdText(r);
-          if (mayHoldAds(r)) stripAdFields(r);
-          return r;
-        }
-      });
-    }
-
-    window.addEventListener('yt-navigate-finish', () => {
-      window.__shunnoYtStreams = [];
-      if (window.ytInitialPlayerResponse) stripAdFields(window.ytInitialPlayerResponse);
-      const mp = document.getElementById('movie_player');
-      if (mp && typeof mp.getPlayerResponse === 'function') {
-        stripAdFields(mp.getPlayerResponse());
+    // Outgoing InnerTube requests: the client variant chosen by the recovery below is carried in
+    // context.client.userAgent ("; channel", "; oaeb", "; eafg"); the request is adjusted to match.
+    const YT_TOKENS_RE = /channel|oaeb|eafg|yaf4/;
+    const ytReload = (o) => {
+      const cpc = o.playbackContext && o.playbackContext.contentPlaybackContext;
+      if (cpc && typeof cpc.referer === 'string') cpc.referer = cpc.referer.replace(/(?:#reloadxhr)?$/, '#reloadxhr');
+    };
+    function ytEditOutbound(o) {
+      if (!o || typeof o !== 'object' || !o.context || !o.context.client) return;
+      const c = o.context.client;
+      const ua = typeof c.userAgent === 'string' ? c.userAgent : '';
+      if (o.createCommentParams) { if (ua) c.userAgent = ua.replace(/; (channel|oaeb|eafg|yaf4)\b/, ''); return; }
+      if (!ua || !YT_TOKENS_RE.test(ua)) return;
+      if (o.attestationRequest) {
+        if (ua.indexOf('channel') !== -1 && c.clientName === 'WEB') c.clientScreen = 'CHANNEL';
+        if (ua.indexOf('oaeb') !== -1) o.params = 'oAEBogYBLg';
+        if (ua.indexOf('eafg') !== -1) o.params = 'eAFgAQ';
+        ytReload(o);
       }
-      skipYtAdImmediately();
-    });
-  }
-
-
-  // Recovery when YouTube answers the removed ads with "Something went wrong" (playability
-  // UNPLAYABLE) or a player that never starts. Same approach as uBlock Origin's current YouTube
-  // fixes (quick-fixes.txt, December 2026), written for Shunno: the player request is sent again
-  // with a different client variant (channel screen, then two request "params" values), and the
-  // video is reloaded at the same position. When every variant has failed, the six hour fallback
-  // below switches ad removal off. These values are YouTube internals and change without notice.
-  const YT_VARIANTS = location.pathname.startsWith('/embed/') ? ['channel', 'eafg'] : ['channel', 'oaeb', 'eafg'];
-  const ytRec = { idx: -1, stuckSince: 0, lastVideo: '', generic: false, settleUntil: 0 };
-  function ytVariant() { return ytRec.idx >= 0 && ytRec.idx < YT_VARIANTS.length ? YT_VARIANTS[ytRec.idx] : ''; }
-  function ytRecoveryLeft() { return ytRec.idx < YT_VARIANTS.length - 1; }
-  // Applied to outgoing InnerTube player requests (they carry attestationRequest).
-  function ytEditRequest(o) {
-    const v = ytVariant();
-    if (!v || !o || typeof o !== 'object') return;
-    const embed = !!o.serializedThirdPartyEmbedConfig || !!(o.context && o.context.thirdParty && o.context.thirdParty.embeddedPlayerContext);
-    if (!o.attestationRequest && !embed) return;
-    const client = o.context && o.context.client;
-    if (!client) return;
-    if (v === 'channel' && (client.clientName === 'WEB' || client.clientName === 'WEB_EMBEDDED_PLAYER')) client.clientScreen = 'CHANNEL';
-    if (v === 'oaeb' && !embed) o.params = 'oAEBogYBLg';
-    if (v === 'eafg') o.params = 'eAFgAQ';
-    const cpc = o.playbackContext && o.playbackContext.contentPlaybackContext;
-    if (cpc && typeof cpc.referer === 'string' && cpc.referer.indexOf('#reloadxhr') === -1) cpc.referer += '#reloadxhr';
-  }
-  function ytRetry(player, resp) {
-    // One retry at a time: loadVideoById answers asynchronously, and until it does the player
-    // still reports the old failure.
-    if (Date.now() < ytRec.settleUntil) return false;
-    if (!ytRecoveryLeft()) { ytRec.idx = YT_VARIANTS.length; return false; }
-    ytRec.idx++;
-    ytRec.settleUntil = Date.now() + 6000;
-    try {
-      const id = resp && resp.videoDetails && resp.videoDetails.videoId;
-      const q = new URLSearchParams(location.search);
-      const start = (resp && resp.playerConfig && resp.playerConfig.playbackStartConfig && resp.playerConfig.playbackStartConfig.startSeconds) || parseInt(q.get('t'), 10) || 0;
-      if (id && typeof player.loadVideoById === 'function') { player.loadVideoById(id, start); return true; }
-    } catch (e) {}
-    return false;
-  }
-  window.__shunnoYtRecovering = () => ytRecoveryLeft();
-
-  if (isYouTube && !ytSafe && ADBLOCK_ON) {
+      if (o.serializedThirdPartyEmbedConfig) {
+        if (ua.indexOf('channel') !== -1 && c.clientName === 'WEB_EMBEDDED_PLAYER') c.clientScreen = 'CHANNEL';
+        if (ua.indexOf('eafg') !== -1) o.params = 'eAFgAQ';
+      }
+      if (o.context.thirdParty && o.context.thirdParty.embeddedPlayerContext && /channel|eafg|yaf4/.test(ua)) ytReload(o);
+    }
     JSON.stringify = new Proxy(JSON.stringify, { apply: (t, self, args) => {
-      try { if (ytVariant()) ytEditRequest(args[0]); } catch (e) {}
+      try { ytEditOutbound(args[0]); } catch (e) {}
       return Reflect.apply(t, self, args);
     } });
-    // YouTube's anti blocker callback is passed to promise chains; replaced by a no-op.
+
+    // The anti blocker callback passed to promise chains becomes a no op.
     Promise.prototype.then = new Proxy(Promise.prototype.then, { apply: (t, self, args) => {
       try {
         if (typeof args[0] === 'function' && Function.prototype.toString.call(args[0]).indexOf('onAbnormalityDetected') !== -1) args[0] = function () {};
       } catch (e) {}
       return Reflect.apply(t, self, args);
     } });
-    // An inline script that saves a clean copy of fetch (to read the real ad data) is emptied before
-    // it runs; and iframes added to the page get this page's fetch and Request, not pristine ones.
+
+    // The inline script that saves a clean copy of fetch is emptied before it runs, and iframes
+    // added to the page get this page's fetch and Request instead of pristine ones.
     try {
       const mo = new MutationObserver(list => {
         for (const m of list) for (const n of m.addedNodes) {
@@ -589,50 +558,136 @@
       } catch (e) {}
       return r;
     } });
-    // The "ad blockers are not allowed" toast.
     try {
       const st = document.createElement('style');
       st.textContent = '#toast:has(> #text-container > yt-formatted-string#text.yt-notification-action-renderer){display:none!important}';
       appendWhenReady(st);
     } catch (e) {}
 
-    setInterval(() => {
+    // Recovery.
+    const tokens = location.pathname.startsWith('/embed/') ? ['channel', 'eafg'] : ['channel', 'oaeb', 'eafg'];
+    let left = tokens;
+    let stuckSeen = false;
+    let baseUA = null;
+    let settleUntil = 0;
+    let lastVid = '';
+    const cfgClient = () => { try { return window.ytcfg.data_.INNERTUBE_CONTEXT.client; } catch (e) { return null; } };
+    const setToken = (tok) => {
+      const c = cfgClient();
+      if (!c) return;
+      if (baseUA === null) baseUA = c.userAgent;
+      if (typeof baseUA !== 'string') return;
+      const m = /Mozilla\/5\.0 \([^)]+/.exec(baseUA);
+      c.userAgent = tok && m ? baseUA.replace(m[0], m[0] + '; ' + tok) : baseUA;
+    };
+    const look = () => {
+      const p = document.getElementById('movie_player');
+      const s = { player: p };
+      if (!p) return s;
+      try { s.resp = p.getPlayerResponse && p.getPlayerResponse(); } catch (e) {}
+      try { s.stats = p.getStatsForNerds && p.getStatsForNerds(); } catch (e) {}
+      try { s.prog = p.getProgressState && p.getProgressState(); } catch (e) {}
+      try { const o = p.getPlayerStateObject && p.getPlayerStateObject(); s.buffering = !!(o && o.isBuffering); } catch (e) {}
+      return s;
+    };
+    const isStuck = (s) => s.buffering && s.stats && s.stats.buffer_health_seconds === '0.00 s' && s.stats.resolution === '0x0' && left.length > 0;
+    const noteStuck = () => {
+      if (stuckSeen) return;
+      const s = look();
+      if (!s.player || !isStuck(s)) return;
       try {
-        if (!/^\/(watch|embed\/)/.test(location.pathname)) { ytRec.idx = -1; ytRec.stuckSince = 0; return; }
-        const player = document.getElementById('movie_player');
-        if (!player || typeof player.getPlayerResponse !== 'function') return;
-        const resp = player.getPlayerResponse();
-        const vid = resp && resp.videoDetails && resp.videoDetails.videoId;
-        // Another video (SPA navigation) starts with every variant available again.
-        if (vid && ytRec.lastVideo && vid !== ytRec.lastVideo) { ytRec.generic = false; ytRec.idx = -1; ytRec.settleUntil = 0; }
-        if (vid) ytRec.lastVideo = vid;
-        const stats = typeof player.getStatsForNerds === 'function' ? player.getStatsForNerds() : null;
-        const prog = typeof player.getProgressState === 'function' ? player.getProgressState() : null;
-        // An ad stitched into the stream (server side): jump to its end.
-        if (stats && String(stats.debug_info || '').indexOf('SSAP, AD') === 0 && prog && prog.duration > 0) {
-          if (typeof player.seekTo === 'function') player.seekTo(prog.duration);
-          return;
-        }
-        const ps = resp && resp.playabilityStatus;
-        if (ps && ps.status === 'UNPLAYABLE') {
-          const es = ps.errorScreen || {};
-          const runs = JSON.stringify((es.playerErrorMessageRenderer && es.playerErrorMessageRenderer.subreason && es.playerErrorMessageRenderer.subreason.runs) || null) || '';
-          const captcha = !!(es.playerErrorMessageRenderer && es.playerErrorMessageRenderer.playerCaptchaViewModel);
-          // Only YouTube's generic error (help article 3037019); region locks and removed videos are real.
-          if (!captcha && runs.indexOf('3037019') !== -1) { ytRec.generic = true; ytRetry(player, resp); }
-          return;
-        }
-        // Stuck: the player waits with nothing loaded (0x0, no buffer) for over 4 seconds.
-        const st = typeof player.getPlayerStateObject === 'function' ? player.getPlayerStateObject() : null;
-        const stuck = st && st.isBuffering && stats && stats.buffer_health_seconds === '0.00 s' && stats.resolution === '0x0';
-        if (stuck) {
-          if (!ytRec.stuckSince) ytRec.stuckSince = Date.now();
-          else if (Date.now() - ytRec.stuckSince > 4000) { ytRec.stuckSince = 0; ytRetry(player, resp); }
-        } else {
-          ytRec.stuckSince = 0;
-        }
+        if (String(s.resp.playbackTracking.videostatsPlaybackUrl.baseUrl).indexOf('reloadxhr') !== -1) left = left.slice(1);
       } catch (e) {}
-    }, 1000);
+      stuckSeen = true;
+    };
+    // YouTube's own signals of a stuck player: a snackbar lookup and a 104/105 byte buffer.
+    Map.prototype.has = new Proxy(Map.prototype.has, { apply: (t, self, args) => {
+      if (args[0] === 'onSnackbarMessage' && !stuckSeen) noteStuck();
+      return Reflect.apply(t, self, args);
+    } });
+    Array.prototype.push = new Proxy(Array.prototype.push, { apply: (t, self, args) => {
+      const o = args[0];
+      if (o && typeof o === 'object' && (o.length === 104 || o.length === 105) && o.buffer && o.buffer.byteLength === o.length &&
+          Object.prototype.toString.call(o) === '[object Uint8Array]') noteStuck();
+      return Reflect.apply(t, self, args);
+    } });
+    const reload = (p, vid, start) => { settleUntil = Date.now() + 3000; stuckSeen = false; try { p.loadVideoById(vid, start); } catch (e) {} };
+    const check = () => {
+      const s = look();
+      const p = s.player;
+      if (!p || !/\/watch\?|\/embed\//.test(location.href)) { left = tokens; return; }
+      const resp = s.resp || {};
+      const vid = resp.videoDetails && resp.videoDetails.videoId;
+      if (vid && vid !== lastVid) { lastVid = vid; ytGeneric = false; ytExhausted = false; }
+      const prog = s.prog;
+      if (!((prog && prog.duration > 0 && (prog.loaded < prog.duration || prog.duration - prog.current > 1)) || (resp.videoDetails && resp.videoDetails.isLive))) return;
+      if (!s.stats) return;
+      if (String(s.stats.debug_info || '').indexOf('SSAP, AD') === 0) {
+        if (prog && prog.duration > 0 && p.seekTo) p.seekTo(prog.duration);
+        return;
+      }
+      if (Date.now() < settleUntil) return;
+      const q = new URLSearchParams(location.search);
+      const start = (resp.playerConfig && resp.playerConfig.playbackStartConfig && resp.playerConfig.playbackStartConfig.startSeconds) || parseInt(q.get('t'), 10) || 0;
+      const ps = resp.playabilityStatus || {};
+      const es = ps.errorScreen || {};
+      let runs = '';
+      try {
+        runs = NATIVE_STRINGIFY((es.playerErrorMessageRenderer && es.playerErrorMessageRenderer.subreason && es.playerErrorMessageRenderer.subreason.runs) ||
+          (es.playerInterstitialRenderer && es.playerInterstitialRenderer.content && es.playerInterstitialRenderer.content.interstitialViewModel &&
+           es.playerInterstitialRenderer.content.interstitialViewModel.description && es.playerInterstitialRenderer.content.interstitialViewModel.description.commandRuns)) || '';
+      } catch (e) {}
+      const captcha = !!(es.playerErrorMessageRenderer && es.playerErrorMessageRenderer.playerCaptchaViewModel);
+      if (ps.status === 'UNPLAYABLE' && !captcha && runs.indexOf('WEB_PAGE_TYPE_UNKNOWN') !== -1 && runs.indexOf('https://support.google.com/youtube/answer/3037019') !== -1) {
+        ytGeneric = true;
+        if (left.length === 0) { ytExhausted = true; setToken(''); return; }
+        left = left.slice(1);
+        setToken(left[0] || '');
+        if (vid) reload(p, vid, start);
+        return;
+      }
+      if (left.length === 0) { stuckSeen = false; setToken(''); return; }
+      if (isStuck(s) && stuckSeen) {
+        setToken(left[0]);
+        if (vid) reload(p, vid, start);
+        return;
+      }
+      // After a reload inside a playlist the playlist panel can lose its data: restore it.
+      if (!stuckSeen && prog.current - start > 0.1 && prog.current - start < 5 && location.href.indexOf('&list=') !== -1 &&
+          p.getPlaylistId && p.getPlaylistId() === null) {
+        const m = document.querySelector('yt-playlist-manager');
+        const d = m && m.getPlaylistData && m.getPlaylistData();
+        if (d) {
+          if (m.setPlaylistData) m.setPlaylistData(d);
+          if (m.setPlayerPlaybackControlData) m.setPlayerPlaybackControlData({ playlistPanelRenderer: d });
+        }
+      }
+    };
+    const premium = () => {
+      try {
+        if (window.ytInitialData.topbar.desktopTopbarRenderer.logo.topbarLogoRenderer.iconImage.iconType === 'YOUTUBE_PREMIUM_LOGO') return true;
+      } catch (e) {}
+      const mh = document.getElementById('masthead');
+      return !!(mh && mh.getAttribute('logo-type') === 'YOUTUBE_PREMIUM_LOGO') || location.href.startsWith('https://www.youtube.com/tv#/');
+    };
+    document.addEventListener('DOMContentLoaded', () => {
+      if (premium()) return;
+      // Coalesced: at most one check per 250 ms however busy the page's DOM is.
+      let queued = false;
+      const later = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; check(); }, 250); };
+      check();
+      new MutationObserver(later).observe(document, { childList: true, subtree: true });
+      // Also on a slow clock: a player stuck on an error changes nothing in the page.
+      setInterval(() => { if (/\/watch\?|\/embed\//.test(location.href)) later(); }, 2000);
+    }, { once: true });
+  }
+
+  if (isYouTube) {
+    window.addEventListener('yt-navigate-finish', () => {
+      window.__shunnoYtStreams = [];
+      ytHarvestNow();
+      skipYtAdImmediately();
+    });
   }
 
   if (isYouTube && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON)) {
@@ -644,7 +699,7 @@
         // Only YouTube's playback error texts; an unavailable, private or region locked video also
         // reports UNPLAYABLE but must never switch ad removal off.
         if (box && YT_ERROR_RE.test(reason)) {
-          if (ADBLOCK_ON && ytRec.generic && ytRecoveryLeft()) { errSince = 0; return; } // a retry is still to come
+          if (ADBLOCK_ON && ytGeneric && !ytExhausted) { errSince = 0; return; } // a retry is still to come
           if (!errSince) errSince = Date.now();
           else if (Date.now() - errSince > 1500) {
             errSince = 0;
@@ -762,7 +817,17 @@
 
   // Ad request by host (and path for the YouTube entries), never by text elsewhere in the URL:
   // a search for "criteo.com" or a link carrying it in a query string is not an ad.
+  // Ad media from googlevideo carries an "expire" stamp far from now (uBlock's rule for this uses a
+  // fixed date range that needs editing as time passes; here the range follows the clock).
+  function ytAdSegment(str) {
+    const m = /\.googlevideo\.com\/videoplayback\?expire=(\d+)&/.exec(str);
+    if (!m) return false;
+    const exp = Number(m[1]), now = Date.now() / 1000;
+    return exp < now - 200 * 86400 || exp > now + 60 * 86400;
+  }
+
   function isAdRequest(str) {
+    if (isYouTube && !ytSafe && ytAdSegment(String(str))) return true;
     let u;
     try { u = new URL(str, location.href); } catch (e) { return false; }
     const host = u.hostname.toLowerCase();
@@ -1141,11 +1206,7 @@
     // file URL, so the first item hands the page URL to yt-dlp, exactly like IDM's "Download this video".
     function buildMediaItems(m) {
       if (isYouTube && window.__shunnoYtStreams.length === 0) {
-        try {
-          if (window.ytInitialPlayerResponse) stripAdFields(window.ytInitialPlayerResponse);
-          const mp = document.getElementById('movie_player');
-          if (mp && typeof mp.getPlayerResponse === 'function') stripAdFields(mp.getPlayerResponse());
-        } catch (e) {}
+        ytHarvestNow();
       }
       const isAud = m.tagName === 'AUDIO';
       const items = [];
@@ -1574,9 +1635,7 @@
 
   if (document.documentElement) installFloatingOverlay();
   window.addEventListener('DOMContentLoaded', () => {
-    if (isYouTube && window.ytInitialPlayerResponse) {
-      stripAdFields(window.ytInitialPlayerResponse);
-    }
+    if (isYouTube) ytHarvestNow();
     sendPageMeta();
     const titleEl = document.querySelector('title');
     if (titleEl) {
