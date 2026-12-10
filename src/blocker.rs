@@ -312,14 +312,22 @@ fn build_key(settings: &FilterSettings, user: &str) -> String {
             .unwrap_or(0);
         h.update(format!("|{}|{};", len, mt).as_bytes());
     }
+    h.update(SHUNNO_FIXES.as_bytes());
     h.update(b"#user#");
     h.update(user.as_bytes());
     h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
 }
 
 /// Compiles filter list texts into an engine. Pure; used by refresh and by tests.
+/// Exceptions Shunno adds to every set of lists, from uBlock Origin's quick fixes for YouTube:
+/// hiding the #player-ads element, or blocking this statistics request, is what YouTube's
+/// blocker detection looks for.
+pub const SHUNNO_FIXES: &str = "youtube.com#@##player-ads\n\
+||youtube.com/api/stats/atr?ns=*&ver=2&cmt=1.*&fs=0&*&euri&lact=$xhr,method=post,badfilter\n";
+
 pub fn build_engine(list_texts: &[String]) -> (Engine, usize) {
     let mut set = FilterSet::new(false);
+    set.add_filter_list(SHUNNO_FIXES.to_string(), ParseOptions::default());
     let mut rules = 0usize;
     for text in list_texts {
         rules += text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('!')).count();

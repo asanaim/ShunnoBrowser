@@ -1,3 +1,26 @@
+## v2.49.0
+
+### YouTube: Brave's approach
+Brave runs uBlock Origin's YouTube rules for Chromium. Read against those rules (quick-fixes.txt, 10 December 2026), Shunno differed where it mattered:
+- Shunno edited the page's own data on every load: it pruned every `JSON.parse` result and replaced the inline player response. uBlock does that only in Firefox; in Chromium it leaves the page's data alone. Shunno now does the same: no `JSON.parse` pruning (except Shorts ad entries, as uBlock), no inline edits, no deleting of server side ad configuration.
+- In the player's network answers (player, get_watch, playlist, watch, resolve_url; fetch and XMLHttpRequest) the keys "adPlacements" and "adSlots" become "no_ads", as uBlock's rules do. Only those addresses are read; other responses pass untouched.
+- Recovery now matches uBlock's rule: the error test reads both error formats (the message renderer and the newer interstitial) and requires both of YouTube's markers; the client variant is carried in the InnerTube user agent ("; oaeb", "; eafg", then none), the outgoing player request is adjusted to it, comment requests get it removed, and a stuck player is detected from YouTube's own signals. v2.46 checked one format only, so the error in the report was never retried.
+- Ad media with a stale "expire" stamp from googlevideo is blocked (uBlock's rule uses a fixed date range; here it follows the clock), the `#player-ads` element is no longer hidden and the YouTube statistics request uBlock unblocks is not blocked: both are what YouTube's detection looks for.
+- No JavaScript fingerprint changes on YouTube: its player attestation measures the same values and can notice changes made from JavaScript (Brave changes them inside the engine, where the page cannot see it).
+- Kept: the 17 s timer, abnormality callback, fetch bypass fixes, stitched ad skip, the toast rule, and the six hour fallback (now after the last variant).
+- Tested with a simulated player and simulated network answers in Chromium. Not tested against live YouTube: it refuses this test machine with "Sign in to confirm you're not a bot".
+
+### Motion
+- Small moving parts use a damped spring (about 2 % overshoot, as UIKit's default springs): switch knobs, segment thumbs, presses.
+- Segmented controls (Appearance, Library, Downloads filter) have one thumb that slides to the chosen segment.
+- Switches stretch their knob while pressed; setting rows give press feedback.
+- Alerts zoom down into place as iOS alerts do; popovers keep their drop from the button.
+- "Keyboard shortcuts" opens with its height and a turning arrow.
+- Reduced motion in Windows settings still turns all of it off.
+
+### Lighter
+- On YouTube, less work per page: no hook on every JSON parse, no recursive walk of player data, response bodies read only for the five player addresses, and the recovery check runs at most every 250 ms however busy the page is.
+
 ## v2.48.0
 
 ### Added

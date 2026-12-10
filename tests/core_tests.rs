@@ -1068,9 +1068,10 @@ fn element_picker_is_wired_safely() {
 #[test]
 fn youtube_ads_are_pruned_before_the_player_reads_them() {
     let guard = include_str!("../assets/js/content_guard.js");
-    assert!(guard.contains("const YT_NESTS = ['playerResponse'"), "nested player responses are pruned");
-    assert!(guard.contains("function neuterAdText("), "raw responses are renamed before parsing");
-    assert!(guard.contains("getOwnPropertyDescriptor(XMLHttpRequest.prototype, 'response')"), "xhr.response is covered");
+    // Since v2.49 as uBlock does in Chromium: keys renamed in network answers, page data untouched.
+    assert!(guard.contains("function ytRename(txt)") && guard.contains("split('\"adPlacements\"').join('\"no_ads\"')"));
+    assert!(guard.contains("for (const prop of ['responseText', 'response'])"), "xhr.response is covered");
+    assert!(!guard.contains("Object.defineProperty(window, 'ytInitialPlayerResponse'"), "inline player response left alone");
     assert!(guard.contains("v.muted = saved.muted;"), "sound comes back after a skipped ad");
 }
 
@@ -1305,7 +1306,7 @@ fn reload_sits_beside_forward_and_toolbar_glyphs_match() {
 fn youtube_recovers_from_a_playback_error_by_itself() {
     let js = include_str!("../assets/js/content_guard.js");
     assert!(js.contains("const YT_SAFE_KEY = 'shunno_yt_safe'"));
-    assert!(js.matches("if (isYouTube && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON))").count() == 2);
+    assert!(js.matches("if (isYouTube && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON))").count() == 1);
     assert!(js.contains("YT_ERROR_RE") && js.contains("location.reload()"));
 }
 
@@ -1557,7 +1558,7 @@ fn shortcuts_replace_menu_buttons() {
 #[test]
 fn youtube_hooks_look_native_and_errors_are_read_from_the_player() {
     let g = include_str!("../assets/js/content_guard.js");
-    assert!(g.contains("JSON.parse = new Proxy(origParse"));
+    assert!(g.contains("JSON.parse = new Proxy(JSON.parse"));
     assert!(!g.contains("JSON.parse = function"));
     assert!(g.contains("Number(args[1]) === 17000"));
     // Since v2.47 only error texts trigger the fallback: an unavailable video is UNPLAYABLE too.
@@ -1681,20 +1682,20 @@ fn scriptlet_and_youtube_follow_ups() {
     let b = include_str!("../src/blocker.rs");
     assert!(b.split("fn last_update_age(").nth(1).unwrap().contains(".effective()"));
     let g = include_str!("../assets/js/content_guard.js");
-    for needle in ["o.params = 'oAEBogYBLg'", "o.params = 'eAFgAQ'", "client.clientScreen = 'CHANNEL'", "'#reloadxhr'", "onAbnormalityDetected", "window,\"fetch\"", "SSAP, AD", "reelWatchEndpoint.adClientParams.isAd"] {
+    for needle in ["o.params = 'oAEBogYBLg'", "o.params = 'eAFgAQ'", "c.clientScreen = 'CHANNEL'", "'#reloadxhr'", "onAbnormalityDetected", "window,\"fetch\"", "SSAP, AD", "reelWatchEndpoint.adClientParams.isAd"] {
         assert!(g.contains(needle), "{needle}");
     }
-    assert!(g.contains("if (ADBLOCK_ON && ytRec.generic && ytRecoveryLeft())"), "fallback waits for the retries");
+    assert!(g.contains("if (ADBLOCK_ON && ytGeneric && !ytExhausted)"), "fallback waits for the retries");
 }
 
 #[test]
 fn final_audit_fixes() {
     let g = include_str!("../assets/js/content_guard.js");
     // YouTube: one retry at a time, a new video resets, unavailable videos never trigger the fallback.
-    assert!(g.contains("if (Date.now() < ytRec.settleUntil) return false;") && g.contains("ytRec.settleUntil = Date.now() + 6000;"));
-    assert!(g.contains("ytRec.generic = false; ytRec.idx = -1; ytRec.settleUntil = 0;"));
+    assert!(g.contains("if (Date.now() < settleUntil) return;") && g.contains("settleUntil = Date.now() + 3000;"));
+    assert!(g.contains("if (vid && vid !== lastVid) { lastVid = vid; ytGeneric = false; ytExhausted = false; }"));
     assert!(g.contains("if (box && YT_ERROR_RE.test(reason)) {"));
-    let toast = g.split("// The \"ad blockers are not allowed\" toast.").nth(1).unwrap().split("setInterval").next().unwrap();
+    let toast = g.split("st.textContent = '#toast:has(").nth(1).unwrap().split("} catch").next().unwrap();
     assert!(toast.contains("appendWhenReady(st);"));
     // Hooks look native; nothing names Shunno.
     assert!(g.contains("window.fetch = new Proxy(window.fetch") && g.contains("XMLHttpRequest.prototype.open = new Proxy("));
@@ -1744,4 +1745,34 @@ fn reset_settings_restores_defaults_and_keeps_content() {
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(ui.contains("id=\"btn-reset-settings\"") && ui.contains("if (ok) send('RESET_SETTINGS');"));
     assert!(include_str!("../src/downloader.rs").contains("match read_capped(r, MAX_HLS_SEGMENT_BYTES).await"));
+}
+
+#[test]
+fn youtube_follows_ublock_chromium_rules() {
+    let g = include_str!("../assets/js/content_guard.js");
+    // Recovery conditions as in uBlock's rule: both error formats, both markers.
+    assert!(g.contains("runs.indexOf('WEB_PAGE_TYPE_UNKNOWN') !== -1 && runs.indexOf('https://support.google.com/youtube/answer/3037019') !== -1"));
+    assert!(g.contains("es.playerInterstitialRenderer.content.interstitialViewModel.description.commandRuns"));
+    // The variant travels in the InnerTube user agent; comments get it removed.
+    assert!(g.contains("c.userAgent = tok && m ? baseUA.replace(m[0], m[0] + '; ' + tok) : baseUA;"));
+    assert!(g.contains("if (o.createCommentParams) { if (ua) c.userAgent = ua.replace(/; (channel|oaeb|eafg|yaf4)\\b/, ''); return; }"));
+    assert!(g.contains("Map.prototype.has = new Proxy(") && g.contains("(o.length === 104 || o.length === 105)"));
+    // No JS fingerprint changes on YouTube; ad media with a stale expiry is blocked.
+    assert!(g.contains("!/(^|\\.)(youtube\\.com|youtube-nocookie\\.com)$/i.test(location.hostname)"));
+    assert!(g.contains("function ytAdSegment(str)"));
+    // Built in exceptions from uBlock's quick fixes.
+    assert!(blocker::SHUNNO_FIXES.contains("youtube.com#@##player-ads"));
+    let (e, _) = blocker::build_engine(&["youtube.com###player-ads".to_string()]);
+    assert!(!blocker::cosmetic_css_for(&e, "https://www.youtube.com/watch?v=x", &[], &[]).contains("#player-ads"));
+}
+
+#[test]
+fn cupertino_motion() {
+    let ui = include_str!("../src/ui_chrome.rs");
+    assert!(ui.contains("--ease-spring: linear(0, 0.08,") && ui.contains("interpolate-size: allow-keywords;"));
+    assert!(ui.contains(".switch:active > i { width: 18px; }"));
+    assert!(ui.contains("function syncSegThumb(seg, instant)") && ui.contains("if (!seg.classList.contains('has-thumb')) seg.classList.add('has-thumb');"));
+    assert!(ui.contains("#ask-scrim:not(.anchored) #ask-card.alert { transform: scale(1.1); }"));
+    assert!(ui.contains(".menu-keys::details-content"));
+    assert!(ui.contains("@media (prefers-reduced-motion: reduce)"));
 }
