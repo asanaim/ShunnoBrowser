@@ -1,3 +1,10 @@
+## v2.49.1
+
+### Fixed
+- YouTube showed only grey placeholders (v2.49.0). The new hook on `Array.prototype.push` read properties of whatever YouTube pushed; YouTube pushes host objects whose getters throw "Illegal invocation", so YouTube's start up (`bindHistoryStateFunctions`) stopped. Found by loading the real YouTube home page in Chromium with and without Shunno's script: the error appeared only with it. The hook now checks the type with `ArrayBuffer.isView` (reads nothing) inside a `try`, and every YouTube hook, the fetch and XMLHttpRequest blockers included, can no longer throw into the page: on any failure the page gets the original call or response.
+- The history hooks are Proxy wrappers too (pages that check for native functions see native ones).
+- New test `yt_hooks_safe_test`: fails on v2.49.0 with the same error, passes now. Live YouTube home now loads without page errors here, as with Shunno's script off; watch pages could not be checked live (Google serves this machine a captcha).
+
 ## v2.49.0
 
 ### YouTube: Brave's approach
