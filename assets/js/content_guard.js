@@ -325,7 +325,7 @@
     const schedule = () => { setTimeout(check, 600); setTimeout(check, 2500); };
     if (document.readyState === 'complete') schedule(); else window.addEventListener('load', schedule, { once: true });
     // Single-page sites change articles without a reload.
-    const wrap = (k) => { const o = history[k]; history[k] = function () { const r = o.apply(this, arguments); setTimeout(check, 1200); return r; }; };
+    const wrap = (k) => { history[k] = new Proxy(history[k], { apply: (t, self, args) => { const r = Reflect.apply(t, self, args); setTimeout(check, 1200); return r; } }); };
     try { wrap('pushState'); wrap('replaceState'); } catch (e) {}
     window.addEventListener('popstate', () => setTimeout(check, 1200));
     // The on-demand Reader reports through this fixed entry point (state and appearance only).
@@ -434,11 +434,12 @@
 
   if (isYouTube && !ytSafe && ADBLOCK_ON) {
     window.fetch = new Proxy(window.fetch, { apply: (t, self, args) => {
-      const req = args[0];
-      const url = typeof req === 'string' ? req : (req && req.url) || String(req);
+      let url = '';
+      try { const req = args[0]; url = typeof req === 'string' ? req : (req && req.url) || String(req); } catch (e) {}
       const p = Reflect.apply(t, self, args);
       if (!YT_RENAME_URL.test(url)) return p;
-      return p.then(res => res.clone().text().then(txt => {
+      // Any failure here hands the page the original response: a hook must never break a request.
+      return p.then(res => { try { return res.clone().text().then(txt => {
         if (url.indexOf('/player') !== -1 && txt.indexOf('"streamingData"') !== -1) {
           try { harvestYtStreams(NATIVE_PARSE(txt)); } catch (e) {}
         }
@@ -450,7 +451,7 @@
         const r2 = new Response(out, { status: res.status, statusText: res.statusText, headers: h });
         try { Object.defineProperties(r2, { url: { value: res.url }, type: { value: res.type }, redirected: { value: res.redirected } }); } catch (e) {}
         return r2;
-      }).catch(() => res));
+      }).catch(() => res); } catch (e) { return res; } });
     } });
 
     // XMLHttpRequest: the same renaming for the same addresses, on responseText and response.
@@ -602,13 +603,18 @@
     };
     // YouTube's own signals of a stuck player: a snackbar lookup and a 104/105 byte buffer.
     Map.prototype.has = new Proxy(Map.prototype.has, { apply: (t, self, args) => {
-      if (args[0] === 'onSnackbarMessage' && !stuckSeen) noteStuck();
+      try { if (args[0] === 'onSnackbarMessage' && !stuckSeen) noteStuck(); } catch (e) {}
       return Reflect.apply(t, self, args);
     } });
+    // The type is checked first with ArrayBuffer.isView, which reads nothing from the object:
+    // reading .length of an arbitrary object can run a host getter (YouTube pushes History.prototype,
+    // whose getters throw "Illegal invocation"; v2.49.0 broke YouTube's start up that way).
+    const isView = ArrayBuffer.isView;
     Array.prototype.push = new Proxy(Array.prototype.push, { apply: (t, self, args) => {
-      const o = args[0];
-      if (o && typeof o === 'object' && (o.length === 104 || o.length === 105) && o.buffer && o.buffer.byteLength === o.length &&
-          Object.prototype.toString.call(o) === '[object Uint8Array]') noteStuck();
+      try {
+        const o = args[0];
+        if (isView(o) && (o.byteLength === 104 || o.byteLength === 105) && o.buffer.byteLength === o.byteLength && o instanceof Uint8Array) noteStuck();
+      } catch (e) {}
       return Reflect.apply(t, self, args);
     } });
     const reload = (p, vid, start) => { settleUntil = Date.now() + 3000; stuckSeen = false; try { p.loadVideoById(vid, start); } catch (e) {} };
@@ -873,15 +879,17 @@
   // Proxy wrappers: the page still sees native functions (toString), as with the other hooks.
   // A blocked request fails like a network error (TypeError), with no wording that names Shunno.
   window.fetch = new Proxy(window.fetch, { apply: (t, self, args) => {
-    const input = args[0];
-    const u = (typeof input === 'string') ? input : (input && input.url);
-    if (inspectUrl(u)) return Promise.reject(new TypeError('Failed to fetch'));
+    let blocked = false;
+    try { const input = args[0]; blocked = inspectUrl((typeof input === 'string') ? input : (input && input.url)); } catch (e) {}
+    if (blocked) return Promise.reject(new TypeError('Failed to fetch'));
     return Reflect.apply(t, self, args);
   } });
 
   const xhrBlocked = new WeakSet();
   XMLHttpRequest.prototype.open = new Proxy(XMLHttpRequest.prototype.open, { apply: (t, self, args) => {
-    if (inspectUrl(args[1])) { xhrBlocked.add(self); return undefined; }
+    let blocked = false;
+    try { blocked = inspectUrl(args[1]); } catch (e) {}
+    if (blocked) { xhrBlocked.add(self); return undefined; }
     xhrBlocked.delete(self);
     return Reflect.apply(t, self, args);
   } });
@@ -1650,18 +1658,17 @@
   window.addEventListener('popstate', sendPageMeta);
   window.addEventListener('hashchange', sendPageMeta);
   try {
-    const _origPush = history.pushState;
-    history.pushState = function() {
-      const r = _origPush.apply(this, arguments);
+    // Proxy wrappers (pages that check for native history functions see native ones).
+    history.pushState = new Proxy(history.pushState, { apply: (t, self, args) => {
+      const r = Reflect.apply(t, self, args);
       setTimeout(sendPageMeta, 30);
       return r;
-    };
-    const _origReplace = history.replaceState;
-    history.replaceState = function() {
-      const r = _origReplace.apply(this, arguments);
+    } });
+    history.replaceState = new Proxy(history.replaceState, { apply: (t, self, args) => {
+      const r = Reflect.apply(t, self, args);
       setTimeout(sendPageMeta, 30);
       return r;
-    };
+    } });
   } catch (e) {}
 
   document.addEventListener('keydown', (e) => {

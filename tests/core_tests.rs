@@ -1756,7 +1756,7 @@ fn youtube_follows_ublock_chromium_rules() {
     // The variant travels in the InnerTube user agent; comments get it removed.
     assert!(g.contains("c.userAgent = tok && m ? baseUA.replace(m[0], m[0] + '; ' + tok) : baseUA;"));
     assert!(g.contains("if (o.createCommentParams) { if (ua) c.userAgent = ua.replace(/; (channel|oaeb|eafg|yaf4)\\b/, ''); return; }"));
-    assert!(g.contains("Map.prototype.has = new Proxy(") && g.contains("(o.length === 104 || o.length === 105)"));
+    assert!(g.contains("Map.prototype.has = new Proxy(") && g.contains("(o.byteLength === 104 || o.byteLength === 105)"));
     // No JS fingerprint changes on YouTube; ad media with a stale expiry is blocked.
     assert!(g.contains("!/(^|\\.)(youtube\\.com|youtube-nocookie\\.com)$/i.test(location.hostname)"));
     assert!(g.contains("function ytAdSegment(str)"));
@@ -1775,4 +1775,17 @@ fn cupertino_motion() {
     assert!(ui.contains("#ask-scrim:not(.anchored) #ask-card.alert { transform: scale(1.1); }"));
     assert!(ui.contains(".menu-keys::details-content"));
     assert!(ui.contains("@media (prefers-reduced-motion: reduce)"));
+}
+
+#[test]
+fn youtube_hooks_never_throw_into_the_page() {
+    // v2.49.0: the Array.prototype.push hook read properties of whatever YouTube pushed, a host
+    // getter threw "Illegal invocation" and YouTube's start up stopped (empty home page).
+    let g = include_str!("../assets/js/content_guard.js");
+    let push = g.split("Array.prototype.push = new Proxy(").nth(1).unwrap().split("} });").next().unwrap();
+    assert!(push.contains("try {") && push.contains("if (isView(o) &&"), "type checked without reading the object");
+    assert!(!push.contains("Object.prototype.toString.call(o)"));
+    assert!(g.contains("history.pushState = new Proxy(history.pushState") && !g.contains("history.pushState = function"));
+    assert!(g.contains("return p.then(res => { try { return res.clone().text()"), "a failed rename hands back the original response");
+    assert!(g.contains("try { blocked = inspectUrl(args[1]); } catch (e) {}"));
 }
