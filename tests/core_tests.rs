@@ -1348,7 +1348,7 @@ fn the_profile_feature_is_removed() {
 #[test]
 fn download_popovers_are_compact() {
     let ui = include_str!("../src/ui_chrome.rs");
-    assert!(ui.contains(".floating-sheet[data-panel=\"downloads\"], .floating-sheet[data-panel=\"controls\"],"));
+    assert!(ui.contains("width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px);"), "every panel 340 px");
     let js = include_str!("../assets/js/content_guard.js");
     assert!(js.contains("max-width: 280px;") && js.contains("Math.min(280, Math.max(120, vw - 16))"));
 }
@@ -1482,7 +1482,7 @@ fn the_exe_icon_resource_is_png_frames_of_the_brand_colour() {
 #[test]
 fn the_controls_menu_is_a_narrow_grid() {
     let ui = include_str!("../src/ui_chrome.rs");
-    assert!(ui.contains(".floating-sheet[data-panel=\"bookmarks\"] { width: 340px; }"));
+    assert!(ui.contains("width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px);"), "every panel 340 px");
     assert!(ui.contains(".menu-row { display: grid; grid-template-columns: repeat(3, 1fr);"));
 }
 
@@ -1788,4 +1788,15 @@ fn youtube_hooks_never_throw_into_the_page() {
     assert!(g.contains("history.pushState = new Proxy(history.pushState") && !g.contains("history.pushState = function"));
     assert!(g.contains("return p.then(res => { try { return res.clone().text()"), "a failed rename hands back the original response");
     assert!(g.contains("try { blocked = inspectUrl(args[1]); } catch (e) {}"));
+}
+
+#[test]
+fn panels_bars_and_library() {
+    let ui = include_str!("../src/ui_chrome.rs");
+    assert!(!ui.contains("width: 400px; max-width: calc(100vw - 24px)"), "no panel wider than the others");
+    assert!(ui.contains("--bar-w: clamp(320px, 60vw, 860px);"));
+    assert!(ui.contains("minmax(240px, var(--bar-w))") && ui.contains("width: 100%; max-width: var(--bar-w);"), "address and New Tab search share one width");
+    let lib = ui.split("function renderLibrary()").nth(1).unwrap().split("// ---------------------------------------------------------------- Bookmarks").next().unwrap();
+    assert!(lib.contains("bmFolders().filter(f => f !== FAV") && !lib.contains("Favorites Bar"), "Library shows bookmarks only");
+    assert!(ui.contains("['favorites_bar', '★ Favorites Bar', state.global.show_favorites_bar]"), "the switch moved to the menu");
 }

@@ -25,6 +25,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
        moving parts (switch knob, segment thumb, presses). Large surfaces keep --ease-fluid. */
     --ease-spring: linear(0, 0.08, 0.251, 0.443, 0.618, 0.759, 0.864, 0.935, 0.98, 1.005, 1.016, 1.02, 1.019, 1.016, 1.012, 1.008, 1.005, 1.003, 1.001, 1.001, 1);
     interpolate-size: allow-keywords;
+    /* One width for the address field and the New Tab search field. */
+    --bar-w: clamp(320px, 60vw, 860px);
     --ease-in: cubic-bezier(0.4, 0, 1, 1);
     --dur-fast: 0.16s;
     --dur: 0.28s;
@@ -333,7 +335,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   /* 2. Unified Responsive Centered Address + Search Toolbar */
   .nav-bar {
     display: grid;
-    grid-template-columns: minmax(max-content, 1fr) minmax(240px, clamp(320px, 48vw, 640px)) minmax(max-content, 1fr);
+    grid-template-columns: minmax(max-content, 1fr) minmax(240px, var(--bar-w)) minmax(max-content, 1fr);
     align-items: center;
     gap: 12px;
     padding: 5px 14px;
@@ -450,7 +452,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .home-canvas.active { display: flex; }
   .home-hero {
     display: flex; flex-direction: column; align-items: center; gap: 18px;
-    width: 100%; max-width: 640px;
+    width: 100%; max-width: var(--bar-w);
   }
   .home-search-box {
     width: 100%; display: flex; align-items: center; gap: 10px;
@@ -523,7 +525,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
   .floating-sheet {
     position: fixed; top: 84px; left: 12px;
-    width: 400px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px);
+    width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px);
     display: flex; flex-direction: column;
     background: rgba(255, 255, 255, 0.92);
     backdrop-filter: blur(22px) saturate(170%);
@@ -535,9 +537,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   /* Context menus (tab, group) are narrow and open from the item's left edge, like macOS menus. */
   .floating-sheet[data-panel="tabmenu"], .floating-sheet[data-panel="groupmenu"] { width: 250px; padding: 6px; }
-  /* Menu, Library, Downloads and the bookmark popover (#ask-card) share one width (340 px). */
-  .floating-sheet[data-panel="downloads"], .floating-sheet[data-panel="controls"],
-  .floating-sheet[data-panel="bookmarks"] { width: 340px; }
+  /* Every panel (Menu and its sub panels, Library, Downloads) and the bookmark popover (#ask-card)
+     share one width: 340 px, set above. Only the context menus are narrower. */
   #group-swatches { gap: 6px; flex-wrap: nowrap; }
   #group-swatches .swatch { width: 18px; height: 18px; flex-shrink: 0; }
   .floating-sheet.closing { animation: popoverOut var(--dur-fast) var(--ease-in) both; pointer-events: none; }
@@ -1619,7 +1620,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
   // ---------------------------------------------------------------- Library (sidebar popover)
   let libView = 'bookmarks';
-  const libOpenFolders = new Set(['Favorites']);
+  const libOpenFolders = new Set();
   function setLibView(v) {
     libView = v;
     document.querySelectorAll('#lib-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -1644,19 +1645,23 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     let html = '';
     if (libView === 'bookmarks') {
       const all = st.bookmarks || [];
-      const folders = bmFolders().filter(f => f === FAV || all.some(b => (b.folder || FAV) === f));
+      const actions = (b) => `<span class="lib-acts"><button onclick="event.stopPropagation(); editBookmarkByUrl('${encodeAttr(b.url)}')" title="Edit">${SVG_EDIT}</button>
+             <button onclick="event.stopPropagation(); send('BOOKMARK_REMOVE_URL:${encodeAttr(b.url)}')" title="Remove">${SVG_TRASH}</button></span>`;
+      // Bookmarks only: those in Favorites are listed plainly at the top (no Favorites folder),
+      // the user's own folders follow.
+      html += all.filter(b => (b.folder || FAV) === FAV && match(b.title, b.url)).slice(0, 400)
+        .map(b => libRow(b.url, b.title, hostOf(b.url), actions(b))).join('');
+      const folders = bmFolders().filter(f => f !== FAV && all.some(b => (b.folder || FAV) === f));
       for (const f of folders) {
         const items = all.filter(b => (b.folder || FAV) === f && match(b.title, b.url));
         if (q && !items.length) continue;
         const open = q || libOpenFolders.has(f);
         html += `<div class="lib-folder ${open ? 'open' : ''}" onclick="toggleLibFolder('${encodeAttr(f)}')">
           <svg class="chev" viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2l3 3-3 3"/></svg>
-          <span class="fi">${f === FAV ? '★' : '<svg viewBox="0 0 16 14" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 3a1 1 0 0 1 1-1h3.6l1.5 1.6h5.9a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>'}</span>
+          <span class="fi">${'<svg viewBox="0 0 16 14" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 3a1 1 0 0 1 1-1h3.6l1.5 1.6h5.9a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>'}</span>
           <span class="fn">${escapeHtml(f)}</span><span class="fc">${items.length}</span></div>`;
         if (open) {
-          html += items.slice(0, 400).map(b => libRow(b.url, b.title, hostOf(b.url),
-            `<span class="lib-acts"><button onclick="event.stopPropagation(); editBookmarkByUrl('${encodeAttr(b.url)}')" title="Edit">${SVG_EDIT}</button>
-             <button onclick="event.stopPropagation(); send('BOOKMARK_REMOVE_URL:${encodeAttr(b.url)}')" title="Remove">${SVG_TRASH}</button></span>`)).join('')
+          html += items.slice(0, 400).map(b => libRow(b.url, b.title, hostOf(b.url), actions(b))).join('')
             || '<div class="lib-empty">No bookmarks here.</div>';
         }
       }
@@ -1684,10 +1689,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     if (body.dataset.h !== html) { body.dataset.h = html; body.innerHTML = html; }
     const foot = libView === 'bookmarks'
-      ? `<button onclick="openImport()">Import…</button><button onclick="send('EXPORT_TXT_BOOKMARKS')" title="Saves shunno_bookmarks.txt to your downloads folder">Export</button>
-         <span style="flex:1"></span><span class="lbl">Favorites Bar</span>
-         <button class="switch ${st.global.show_favorites_bar ? 'on' : ''}" role="switch" aria-checked="${!!st.global.show_favorites_bar}" aria-label="Show Favorites Bar"
-           onclick="this.classList.toggle('on'); send('TOGGLE_GLOBAL:favorites_bar')"><i></i></button>`
+      ? `<button onclick="openImport()">Import…</button><button onclick="send('EXPORT_TXT_BOOKMARKS')" title="Saves shunno_bookmarks.txt to your downloads folder">Export</button>`
       : `<span style="flex:1"></span><button class="danger" onclick="askConfirm('Clear History?', 'This removes every page from your history.', 'Clear History').then(ok => { if (ok) send('CLEAR_HISTORY'); })">Clear History…</button>`;
     const fe = document.getElementById('lib-foot');
     if (fe.dataset.h !== foot) { fe.dataset.h = foot; fe.innerHTML = foot; }
@@ -3348,7 +3350,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     // Home page canvas visibility when on shunno://newtab
     // Until the native side confirms, keep showing the New Tab page we opened optimistically.
     const isHome = state.active_url === 'shunno://newtab' || Date.now() < pendingHomeUntil;
-    // The Favorites bar (off unless turned on in the Library) shows on every page, New Tab included,
+    // The Favorites bar (off unless turned on in the menu settings) shows on every page, New Tab included,
     // as Safari does; it never shows as an empty strip.
     const favs = (state.bookmarks || []).filter(b => (b.folder || FAV) === FAV);
     const bmStrip = document.getElementById('bookmarks-strip');
@@ -3470,7 +3472,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ['auto_update', '⬆️ Auto Update', state.global.auto_update],
       ['save_passwords', '🔑 Save Passwords', state.global.save_passwords],
       ['strict_tracking', '🛡️ Strict Tracking', state.global.strict_tracking],
-      ['peek_links', '👁️ Shift-Click Peek', state.global.peek_links]
+      ['peek_links', '👁️ Shift-Click Peek', state.global.peek_links],
+      ['favorites_bar', '★ Favorites Bar', state.global.show_favorites_bar]
     ];
     const mode = state.global.theme_mode || 'system';
     document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));

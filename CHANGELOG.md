@@ -1,3 +1,10 @@
+## v2.49.2
+
+### Changed
+- Every panel is 340 px wide: the Content Blocker, Passwords, Extensions, Site Permissions and Tab Search panels were 400 px, wider than the Menu, Library and Downloads.
+- The address field is wider (up to 860 px, 60 % of the window) and the New Tab search field always has exactly its width.
+- Library shows bookmarks only: no Favorites folder (bookmarks in Favorites are listed plainly at the top, your own folders follow) and no Favorites Bar switch, which moved to the menu's settings. Favorites still feed the New Tab page and the Favorites bar.
+
 ## v2.49.1
 
 ### Fixed
