@@ -1,3 +1,11 @@
+## v2.49.3
+
+### Changed
+- Bookmarks as in Chrome: the Library lists every folder as a folder, "Bookmarks bar" first (the folder formerly called Favorites; stored data unchanged), then your own folders. "Show bar" is back in the Library footer, and Ctrl+Shift+B shows or hides the bookmarks bar. The New Tab section is called Shortcuts; it still shows the bookmarks bar.
+
+### Added
+- Crash record: a panic or a native fault is written to `crash.log` in the app data folder (`%LOCALAPPDATA%\ShunnoBrowser`), with the code location or fault address. Release builds stop at once on a panic and showed nothing before; this is to trace the crash reported when uploading a file, which could not be reproduced here (no Windows). Nothing is sent anywhere.
+
 ## v2.49.2
 
 ### Changed
