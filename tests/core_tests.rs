@@ -1797,6 +1797,13 @@ fn panels_bars_and_library() {
     assert!(ui.contains("--bar-w: clamp(320px, 60vw, 860px);"));
     assert!(ui.contains("minmax(240px, var(--bar-w))") && ui.contains("width: 100%; max-width: var(--bar-w);"), "address and New Tab search share one width");
     let lib = ui.split("function renderLibrary()").nth(1).unwrap().split("// ---------------------------------------------------------------- Bookmarks").next().unwrap();
-    assert!(lib.contains("bmFolders().filter(f => f !== FAV") && !lib.contains("Favorites Bar"), "Library shows bookmarks only");
-    assert!(ui.contains("['favorites_bar', '★ Favorites Bar', state.global.show_favorites_bar]"), "the switch moved to the menu");
+    // v2.49.3, Chrome's model: "Bookmarks bar" is a folder like the others, listed first.
+    assert!(lib.contains("bmFolders().filter(f => f === FAV ||") && lib.contains("escapeHtml(folderName(f))"));
+    assert!(ui.contains("const folderName = (f) => f === FAV ? 'Bookmarks bar' : f;"));
+    assert!(ui.contains("['favorites_bar', '★ Bookmarks Bar', state.global.show_favorites_bar]"));
+    assert!(ui.contains("case 'bookmarks-bar': send('TOGGLE_GLOBAL:favorites_bar');"));
+    assert!(include_str!("../src/main.rs").contains("(0x42, true) => \"bookmarks-bar\""));
+    let c = include_str!("../src/crashlog.rs");
+    assert!(c.contains("std::panic::set_hook") && c.contains("SetUnhandledExceptionFilter"));
+    assert!(include_str!("../src/main.rs").contains("crashlog::install(BrowserStorage::app_data_dir());"));
 }

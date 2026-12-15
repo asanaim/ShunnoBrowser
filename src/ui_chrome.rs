@@ -1218,7 +1218,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           </div>
           <details id="menu-keys" class="menu-keys">
             <summary>⌨ Keyboard shortcuts</summary>
-            <div class="meta">Full screen F11<br>Zoom Ctrl + / − / 0<br>Find Ctrl+F<br>Reader F9<br>Save page Ctrl+S<br>Sleep background tabs Ctrl+Shift+S<br>Little window Ctrl+Alt+N<br>History Ctrl+H<br>Bookmarks Ctrl+Shift+O<br>Search tabs Ctrl+Shift+A<br>Screenshot Win+Shift+S</div>
+            <div class="meta">Full screen F11<br>Zoom Ctrl + / − / 0<br>Find Ctrl+F<br>Reader F9<br>Save page Ctrl+S<br>Sleep background tabs Ctrl+Shift+S<br>Little window Ctrl+Alt+N<br>History Ctrl+H<br>Bookmarks Ctrl+Shift+O<br>Search tabs Ctrl+Shift+A<br>Bookmarks bar Ctrl+Shift+B<br>Screenshot Win+Shift+S</div>
           </details>
         </div>
 
@@ -1620,7 +1620,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
   // ---------------------------------------------------------------- Library (sidebar popover)
   let libView = 'bookmarks';
-  const libOpenFolders = new Set();
+  const libOpenFolders = new Set(['Favorites']);
   function setLibView(v) {
     libView = v;
     document.querySelectorAll('#lib-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
@@ -1647,22 +1647,20 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       const all = st.bookmarks || [];
       const actions = (b) => `<span class="lib-acts"><button onclick="event.stopPropagation(); editBookmarkByUrl('${encodeAttr(b.url)}')" title="Edit">${SVG_EDIT}</button>
              <button onclick="event.stopPropagation(); send('BOOKMARK_REMOVE_URL:${encodeAttr(b.url)}')" title="Remove">${SVG_TRASH}</button></span>`;
-      // Bookmarks only: those in Favorites are listed plainly at the top (no Favorites folder),
-      // the user's own folders follow.
-      html += all.filter(b => (b.folder || FAV) === FAV && match(b.title, b.url)).slice(0, 400)
-        .map(b => libRow(b.url, b.title, hostOf(b.url), actions(b))).join('');
-      const folders = bmFolders().filter(f => f !== FAV && all.some(b => (b.folder || FAV) === f));
+      // As Chrome's bookmarks panel: every folder is a folder row, "Bookmarks bar" first (it is
+      // always there, as in Chrome), then the user's own folders.
+      const folders = bmFolders().filter(f => f === FAV || all.some(b => (b.folder || FAV) === f));
       for (const f of folders) {
         const items = all.filter(b => (b.folder || FAV) === f && match(b.title, b.url));
         if (q && !items.length) continue;
         const open = q || libOpenFolders.has(f);
         html += `<div class="lib-folder ${open ? 'open' : ''}" onclick="toggleLibFolder('${encodeAttr(f)}')">
           <svg class="chev" viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2l3 3-3 3"/></svg>
-          <span class="fi">${'<svg viewBox="0 0 16 14" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 3a1 1 0 0 1 1-1h3.6l1.5 1.6h5.9a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>'}</span>
-          <span class="fn">${escapeHtml(f)}</span><span class="fc">${items.length}</span></div>`;
+          <span class="fi">${f === FAV ? SVG_BAR : '<svg viewBox="0 0 16 14" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 3a1 1 0 0 1 1-1h3.6l1.5 1.6h5.9a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>'}</span>
+          <span class="fn">${escapeHtml(folderName(f))}</span><span class="fc">${items.length}</span></div>`;
         if (open) {
           html += items.slice(0, 400).map(b => libRow(b.url, b.title, hostOf(b.url), actions(b))).join('')
-            || '<div class="lib-empty">No bookmarks here.</div>';
+            || '<div class="lib-empty">No bookmarks in this folder.</div>';
         }
       }
       if (!all.length) html = `<div class="lib-empty big">No bookmarks yet.<br>Press ★ in the address field or Ctrl+D to add the page you are on.</div>`;
@@ -1689,7 +1687,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     if (body.dataset.h !== html) { body.dataset.h = html; body.innerHTML = html; }
     const foot = libView === 'bookmarks'
-      ? `<button onclick="openImport()">Import…</button><button onclick="send('EXPORT_TXT_BOOKMARKS')" title="Saves shunno_bookmarks.txt to your downloads folder">Export</button>`
+      ? `<button onclick="openImport()">Import…</button><button onclick="send('EXPORT_TXT_BOOKMARKS')" title="Saves shunno_bookmarks.txt to your downloads folder">Export</button>
+         <span style="flex:1"></span><span class="lbl">Show bar</span>
+         <button class="switch ${st.global.show_favorites_bar ? 'on' : ''}" role="switch" aria-checked="${!!st.global.show_favorites_bar}" aria-label="Show bookmarks bar (Ctrl+Shift+B)" title="Ctrl+Shift+B"
+           onclick="this.classList.toggle('on'); send('TOGGLE_GLOBAL:favorites_bar')"><i></i></button>`
       : `<span style="flex:1"></span><button class="danger" onclick="askConfirm('Clear History?', 'This removes every page from your history.', 'Clear History').then(ok => { if (ok) send('CLEAR_HISTORY'); })">Clear History…</button>`;
     const fe = document.getElementById('lib-foot');
     if (fe.dataset.h !== foot) { fe.dataset.h = foot; fe.innerHTML = foot; }
@@ -1698,7 +1699,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   // ---------------------------------------------------------------- Bookmarks (Safari model)
   // Favorites is the folder the Favorites bar and the New Tab page show; other folders are kept in
   // the sidebar. One sheet adds and edits a bookmark: folder, title, and (when editing) address.
+  // Stored as "Favorites" (older data keeps working); shown with Chrome's name.
   const FAV = 'Favorites';
+  const folderName = (f) => f === FAV ? 'Bookmarks bar' : f;
+  const SVG_BAR = '<svg viewBox="0 0 16 14" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="2" width="13" height="10" rx="1.6"/><path d="M1.5 5h13"/></svg>';
   function bmFolders() {
     const set = new Set([FAV]);
     ((lastState && lastState.bookmarks) || []).forEach(b => set.add(b.folder || FAV));
@@ -1729,9 +1733,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const folders = bmFolders();
     if (o.folder && !folders.includes(o.folder)) folders.push(o.folder);
     const card = sheetOpen(`
-      <h3>${o.edit ? 'Edit Bookmark' : (o.askUrl ? 'Add to Favorites' : 'Add Bookmark')}</h3>
+      <h3>${o.edit ? 'Edit Bookmark' : (o.askUrl ? 'Add Shortcut' : 'Add Bookmark')}</h3>
       ${o.askUrl ? '' : `<label for="bm-folder">${o.edit ? 'Folder' : 'Add this page to'}</label>
-      <select id="bm-folder">${folders.map(f => `<option value="${escapeHtml(f)}"${f === o.folder ? ' selected' : ''}>${f === FAV ? '\u2605 ' : ''}${escapeHtml(f)}</option>`).join('')}
+      <select id="bm-folder">${folders.map(f => `<option value="${escapeHtml(f)}"${f === o.folder ? ' selected' : ''}>${escapeHtml(folderName(f))}</option>`).join('')}
         <option value="__new">New Folder…</option></select>
       <input id="bm-newfolder" placeholder="Folder name" style="display:none;margin-top:6px" spellcheck="false">`}
       <label for="bm-title">Title</label>
@@ -3133,6 +3137,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       case 'bookmark': bookmarkCurrentPage(); break;
       case 'save-page': send('SAVE_OFFLINE_HTML'); break;
       case 'sleep-tabs': send('SLEEP_INACTIVE_TABS'); break;
+      case 'bookmarks-bar': send('TOGGLE_GLOBAL:favorites_bar'); break;
       case 'history': case 'bookmarks': {
         const v = id === 'history' ? 'history' : 'bookmarks';
         if (activeDrawer !== 'bookmarks') toggleDrawer('bookmarks', document.getElementById('btn-library'));
@@ -3364,14 +3369,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (isHome) {
       homeCanvas.classList.add('active');
       const grid = document.getElementById('home-shortcuts-grid');
-      const gridHtml = `<div class="fav-title">Favorites</div><div class="fav-grid">` + favs.slice(0, 24).map(b => `
+      const gridHtml = `<div class="fav-title">Shortcuts</div><div class="fav-grid">` + favs.slice(0, 24).map(b => `
         <div class="fav-tile" data-k="${escapeHtml(b.url)}" role="button" tabindex="0" onclick="send('NAV:${encodeAttr(b.url)}')" onauxclick="if(event.button===1) send('NAV_NEW_TAB:${encodeAttr(b.url)}')"
              oncontextmenu="event.preventDefault(); editBookmarkByUrl('${encodeAttr(b.url)}')" title="${escapeHtml(b.url)}">
-          <button class="fav-x" onclick="event.stopPropagation(); send('BOOKMARK_REMOVE_URL:${encodeAttr(b.url)}')" title="Remove from Favorites">✕</button>
+          <button class="fav-x" onclick="event.stopPropagation(); send('BOOKMARK_REMOVE_URL:${encodeAttr(b.url)}')" title="Remove (also from the bookmarks bar)">✕</button>
           ${siteIcon(b.url, b.title, 'fav-ic')}
           <div class="fav-label">${escapeHtml(b.title)}</div>
         </div>`).join('') + `
-        <div class="fav-tile add" role="button" tabindex="0" onclick="promptAddFavorite()" title="Add a website to Favorites">
+        <div class="fav-tile add" role="button" tabindex="0" onclick="promptAddFavorite()" title="Add a shortcut (saved to the bookmarks bar)">
           <span class="fav-ic plus"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>
           <div class="fav-label">Add</div>
         </div></div>`;
@@ -3473,7 +3478,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ['save_passwords', '🔑 Save Passwords', state.global.save_passwords],
       ['strict_tracking', '🛡️ Strict Tracking', state.global.strict_tracking],
       ['peek_links', '👁️ Shift-Click Peek', state.global.peek_links],
-      ['favorites_bar', '★ Favorites Bar', state.global.show_favorites_bar]
+      ['favorites_bar', '★ Bookmarks Bar', state.global.show_favorites_bar]
     ];
     const mode = state.global.theme_mode || 'system';
     document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
@@ -3652,6 +3657,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 's') {
       e.preventDefault();
       if (!e.repeat) runShortcut('sleep-tabs');
+    } else if (e.ctrlKey && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {
+      e.preventDefault();
+      if (!e.repeat) runShortcut('bookmarks-bar');
     } else if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'o' || e.key.toLowerCase() === 'a')) {
       e.preventDefault();
       if (!e.repeat) runShortcut(e.key.toLowerCase() === 'o' ? 'bookmarks' : 'tab-search');

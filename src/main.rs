@@ -10,6 +10,7 @@ mod permissions;
 mod little;
 mod updater;
 mod sanitizer;
+mod crashlog;
 mod scriptlets;
 mod state;
 mod ui_chrome;
@@ -1754,6 +1755,7 @@ fn page_shortcut_id(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'sta
         (0x53, false) => "save-page",     // Ctrl+S (Save Page, as in Chrome)
         (0x53, true) => "sleep-tabs",     // Ctrl+Shift+S (Sleep background tabs)
         (0x48, false) => "history",       // Ctrl+H (History, as in Chrome)
+        (0x42, true) => "bookmarks-bar",  // Ctrl+Shift+B (Bookmarks bar, as in Chrome)
         (0x4F, true) => "bookmarks",      // Ctrl+Shift+O (Bookmarks, as in Chrome)
         (0x41, true) => "tab-search",     // Ctrl+Shift+A (Search tabs, as in Chrome)
         _ => return None,
@@ -3937,6 +3939,7 @@ fn main() -> wry::Result<()> {
 
     // Store WebView2 user profile cleanly inside %LOCALAPPDATA%\ShunnoBrowser\WebView2
     // so ShunnoBrowser.exe stays 100% standalone with zero folder beside the executable.
+    crashlog::install(BrowserStorage::app_data_dir());
     let wv2_data_dir = BrowserStorage::app_data_dir().join("WebView2");
     let _ = fs::create_dir_all(&wv2_data_dir);
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv2_data_dir);
