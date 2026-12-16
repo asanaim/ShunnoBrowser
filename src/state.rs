@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 /// Stored history entries (newest first).
 pub const HISTORY_CAP: usize = 250;
 
-pub const APP_VERSION: &str = "v2.49.3";
+pub const APP_VERSION: &str = "v2.49.4";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -353,7 +353,9 @@ pub struct GlobalSettings {
     pub little_for_links: bool,
     #[serde(default)]
     pub approved_script_hashes: Vec<String>,
-    #[serde(default)]
+    /// New Tab shortcuts: their own list, apart from bookmarks (as in Firefox and Brave). Missing
+    /// in the file: the defaults; an empty list stays empty (the user removed them).
+    #[serde(default = "default_shortcuts")]
     pub quick_shortcuts: Vec<QuickShortcut>,
     pub default_threads: usize,
     pub speed_limit_bps: u64,
@@ -363,6 +365,20 @@ pub struct GlobalSettings {
 
 fn default_true() -> bool {
     true
+}
+
+/// Most shortcuts the New Tab page keeps.
+pub const MAX_SHORTCUTS: usize = 24;
+
+fn default_shortcuts() -> Vec<QuickShortcut> {
+    vec![
+                QuickShortcut { title: "DuckDuckGo".to_string(), url: "https://duckduckgo.com".to_string() },
+                QuickShortcut { title: "YouTube".to_string(), url: "https://www.youtube.com".to_string() },
+                QuickShortcut { title: "GitHub".to_string(), url: "https://github.com".to_string() },
+                QuickShortcut { title: "Wikipedia".to_string(), url: "https://www.wikipedia.org".to_string() },
+                QuickShortcut { title: "Internet Archive".to_string(), url: "https://archive.org".to_string() },
+                QuickShortcut { title: "Krishi Bank".to_string(), url: "https://krishibank.org.bd".to_string() },
+    ]
 }
 
 impl GlobalSettings {
@@ -405,14 +421,7 @@ impl Default for GlobalSettings {
             reader_prefs: default_reader_prefs(),
             little_for_links: true,
             approved_script_hashes: Vec::new(),
-            quick_shortcuts: vec![
-                QuickShortcut { title: "DuckDuckGo".to_string(), url: "https://duckduckgo.com".to_string() },
-                QuickShortcut { title: "YouTube".to_string(), url: "https://www.youtube.com".to_string() },
-                QuickShortcut { title: "GitHub".to_string(), url: "https://github.com".to_string() },
-                QuickShortcut { title: "Wikipedia".to_string(), url: "https://www.wikipedia.org".to_string() },
-                QuickShortcut { title: "Internet Archive".to_string(), url: "https://archive.org".to_string() },
-                QuickShortcut { title: "Krishi Bank".to_string(), url: "https://krishibank.org.bd".to_string() },
-            ],
+            quick_shortcuts: default_shortcuts(),
             default_threads: 16,
             speed_limit_bps: 0,
             active_search_engine: 0,
@@ -698,9 +707,6 @@ impl BrowserStorage {
         }
         if cfg.active_search_engine >= cfg.search_engines.len() {
             cfg.active_search_engine = 0;
-        }
-        if cfg.quick_shortcuts.is_empty() {
-            cfg.quick_shortcuts = GlobalSettings::default().quick_shortcuts;
         }
         Self::set_custom_downloads_dir(cfg.custom_downloads_dir.clone());
         cfg

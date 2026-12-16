@@ -1807,3 +1807,19 @@ fn panels_bars_and_library() {
     assert!(c.contains("std::panic::set_hook") && c.contains("SetUnhandledExceptionFilter"));
     assert!(include_str!("../src/main.rs").contains("crashlog::install(BrowserStorage::app_data_dir());"));
 }
+
+#[test]
+fn new_tab_shortcuts_are_not_bookmarks_and_youtube_warning_is_handled() {
+    let ui = include_str!("../src/ui_chrome.rs");
+    assert!(ui.contains("const shortcuts = (state.global && state.global.quick_shortcuts) || [];"));
+    assert!(ui.contains("send('SHORTCUT_SAVE:' + JSON.stringify({ idx,") && ui.contains("send('DEL_SHORTCUT:${i}')"));
+    let main = include_str!("../src/main.rs");
+    let h = main.split("cmd.strip_prefix(\"SHORTCUT_SAVE:\")").nth(1).unwrap().split("cmd.strip_prefix(\"DEL_SHORTCUT:\")").next().unwrap();
+    assert!(!h.contains("save_bookmark(") && h.contains("state::MAX_SHORTCUTS"));
+    let st = include_str!("../src/state.rs");
+    assert!(st.contains("#[serde(default = \"default_shortcuts\")]") && !st.contains("if cfg.quick_shortcuts.is_empty()"), "an emptied list stays empty");
+    let g = include_str!("../assets/js/content_guard.js");
+    assert!(g.contains("tp-yt-paper-dialog:has(ytd-enforcement-message-view-model)") && g.contains("const m = document.querySelector('ytd-enforcement-message-view-model');"));
+    assert!(g.contains("if (isYouTube && YT_FIRST_PARTY.test(h)) return false;"));
+    assert!(main.contains("w!(\"Forbidden\")") && !main.contains("Blocked by Shunno\")"));
+}

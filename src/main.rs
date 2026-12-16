@@ -2146,7 +2146,7 @@ fn attach_native_webview2_hooks(
                 let empty_resp: ICoreWebView2WebResourceResponse = env_for_ad.CreateWebResourceResponse(
                     None::<&IStream>,
                     403,
-                    w!("Blocked by Shunno"),
+                    w!("Forbidden"),
                     PCWSTR::null(),
                 )?;
                 let _ = args.SetResponse(&empty_resp);
@@ -6321,12 +6321,26 @@ fn main() -> wry::Result<()> {
                             BrowserStorage::save_site_policies(&site_policies);
                         }
                     }
-                } else if let Some(payload) = cmd.strip_prefix("ADD_SHORTCUT:") {
-                    if let Some((t, u)) = payload.split_once('|') {
-                        let clean_u = sanitize_url(u, &global_settings);
-                        // New Tab "Add Favorite": a bookmark in Favorites (typed addresses are completed).
-                        if clean_u.starts_with("http") && state::save_bookmark(&mut bookmarks, "", &clean_u, t, state::FAVORITES, now_epoch_secs()) {
-                            BrowserStorage::save_bookmarks(&bookmarks);
+                } else if let Some(payload) = cmd.strip_prefix("SHORTCUT_SAVE:") {
+                    // New Tab shortcuts are their own list, not bookmarks (Firefox, Brave).
+                    // {"idx": -1 for a new one, "title", "url"}; typed addresses are completed.
+                    if let Ok(v) = serde_json::from_str::<serde_json::Value>(payload) {
+                        let idx = v.get("idx").and_then(|x| x.as_i64()).unwrap_or(-1);
+                        let url = sanitize_url(v.get("url").and_then(|x| x.as_str()).unwrap_or(""), &global_settings);
+                        let mut title: String = v.get("title").and_then(|x| x.as_str()).unwrap_or("").trim().chars().take(80).collect();
+                        if title.is_empty() {
+                            title = extract_host(&url).trim_start_matches("www.").to_string();
+                        }
+                        let list = &mut global_settings.quick_shortcuts;
+                        let dup = list.iter().position(|s| s.url == url);
+                        if url.starts_with("http") && url.len() <= 2048 {
+                            let entry = state::QuickShortcut { title, url };
+                            if idx >= 0 && (idx as usize) < list.len() && dup.map_or(true, |d| d == idx as usize) {
+                                list[idx as usize] = entry;
+                            } else if idx < 0 && dup.is_none() && list.len() < state::MAX_SHORTCUTS {
+                                list.push(entry);
+                            }
+                            BrowserStorage::save_global_settings(&global_settings);
                         }
                     }
                 } else if let Some(idx_str) = cmd.strip_prefix("DEL_SHORTCUT:") {

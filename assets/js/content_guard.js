@@ -561,8 +561,29 @@
     } });
     try {
       const st = document.createElement('style');
-      st.textContent = '#toast:has(> #text-container > yt-formatted-string#text.yt-notification-action-renderer){display:none!important}';
+      st.textContent = '#toast:has(> #text-container > yt-formatted-string#text.yt-notification-action-renderer){display:none!important}' +
+        'tp-yt-paper-dialog:has(ytd-enforcement-message-view-model),ytd-enforcement-message-view-model{display:none!important}' +
+        'body:has(ytd-enforcement-message-view-model) tp-yt-iron-overlay-backdrop{display:none!important}';
       appendWhenReady(st);
+    } catch (e) {}
+    // "Ad blockers violate YouTube's Terms of Service": if the warning still comes, it is removed
+    // and the video it paused plays on (it keeps playing underneath at this stage).
+    try {
+      let playing = false;
+      document.addEventListener('playing', (e) => { if (e.target && e.target.tagName === 'VIDEO') playing = true; }, true);
+      const dismiss = () => {
+        const m = document.querySelector('ytd-enforcement-message-view-model');
+        if (!m) return;
+        const d = m.closest('tp-yt-paper-dialog');
+        try { (d || m).remove(); } catch (e) {}
+        document.querySelectorAll('tp-yt-iron-overlay-backdrop').forEach(b => { try { b.remove(); } catch (e) {} });
+        if (document.body) document.body.style.removeProperty('overflow');
+        const v = document.querySelector('#movie_player video');
+        if (v && v.paused && playing && !v.ended) { try { const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
+      };
+      let queued = false;
+      new MutationObserver(() => { if (queued) return; queued = true; setTimeout(() => { queued = false; dismiss(); }, 100); })
+        .observe(document, { childList: true, subtree: true });
     } catch (e) {}
 
     // Recovery.
@@ -832,6 +853,10 @@
     return exp < now - 200 * 86400 || exp > now + 60 * 86400;
   }
 
+  // On YouTube the player's own first party pings (pagead, stats/ads, ptracking) are left to the
+  // filter lists, which block exactly what uBlock blocks: refusing all of them here (and with an
+  // error the lists would not give) was one more difference YouTube could notice.
+  const YT_FIRST_PARTY = /^youtube\.com\//;
   function isAdRequest(str) {
     if (isYouTube && !ytSafe && ytAdSegment(String(str))) return true;
     let u;
@@ -839,6 +864,7 @@
     const host = u.hostname.toLowerCase();
     const hostPath = host + u.pathname.toLowerCase();
     return AD_HOSTS.some(h => {
+      if (isYouTube && YT_FIRST_PARTY.test(h)) return false;
       const slash = h.indexOf('/');
       if (slash < 0) return host === h || host.endsWith('.' + h);
       const hh = h.slice(0, slash);
@@ -1410,7 +1436,11 @@
   if (ADBLOCK_ON || SPONSORBLOCK_ON || REJECT_COOKIES_ON) {
     const styleSheet = document.createElement('style');
     if (ADBLOCK_ON || SPONSORBLOCK_ON) {
-      styleSheet.textContent = 'ytd-reel-shelf-renderer, ytd-rich-section-renderer, ytd-ad-slot-renderer, ytd-banner-promo-renderer, #masthead-ad, .ad-showing .ytp-ad-player-overlay, .ytp-ad-module, ins.adsbygoogle, [id^="google_ads_"], [class*="taboola"], [class*="outbrain"] { display: none !important; }';
+      // On YouTube only what uBlock Origin hides there (EasyList sets generichide for youtube.com:
+      // generic ad selectors are bait YouTube checks); elsewhere the generic set.
+      styleSheet.textContent = isYouTube
+        ? 'ytd-rich-item-renderer:has(ytd-ad-slot-renderer), ytd-ad-slot-renderer, ytd-banner-promo-renderer, #masthead-ad, .ad-showing .ytp-ad-player-overlay { display: none !important; }'
+        : 'ytd-reel-shelf-renderer, ytd-rich-section-renderer, ytd-ad-slot-renderer, ytd-banner-promo-renderer, #masthead-ad, .ad-showing .ytp-ad-player-overlay, .ytp-ad-module, ins.adsbygoogle, [id^="google_ads_"], [class*="taboola"], [class*="outbrain"] { display: none !important; }';
     }
     appendWhenReady(styleSheet);
 
