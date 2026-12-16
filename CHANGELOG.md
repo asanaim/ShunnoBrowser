@@ -1,3 +1,11 @@
+## v2.49.4
+
+### Changed
+- New Tab shortcuts are their own list, as in Firefox and Brave: they no longer come from bookmarks. Add a tile with "Add", edit one with a right click, remove one with ✕ (up to 24). New installs start with six (DuckDuckGo, YouTube, GitHub, Wikipedia, Internet Archive, Krishi Bank); an existing settings file keeps the list it has, and an emptied list stays empty. Bookmarks and the bookmarks bar are unchanged.
+
+### Fixed
+- YouTube "Ad blockers violate YouTube's Terms of Service" dialog: hidden and removed when it appears, its backdrop and scroll lock cleared, and the video resumed if it was playing (the sound kept playing under the dialog). Also, on YouTube the page CSS now hides only what uBlock Origin hides there, YouTube's own statistics pings are left to the filter lists instead of being blocked by the page script, and blocked requests answer a plain 403 "Forbidden" instead of naming Shunno. Tested on a simulated page only; live YouTube watch pages could not be checked here (Google serves this machine a captcha).
+
 ## v2.49.3
 
 ### Changed

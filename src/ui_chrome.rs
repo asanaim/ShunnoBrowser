@@ -1783,7 +1783,31 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   // Kept for older callers (menu, palette).
   function promptSaveBookmarkWithFolder() { bookmarkCurrentPage(); }
-  function promptAddFavorite() { bookmarkSheet({ orig: '', url: '', title: '', folder: FAV, askUrl: true }); }
+  function promptAddFavorite() { shortcutSheet(-1); }
+  // New Tab shortcut: add (idx -1) or edit. Saved to the shortcut list, never to bookmarks.
+  function shortcutSheet(idx) {
+    if (askResolve) askClose(null);
+    const list = (lastState && lastState.global && lastState.global.quick_shortcuts) || [];
+    const sc = idx >= 0 ? list[idx] : null;
+    if (idx >= 0 && !sc) return;
+    const card = sheetOpen(`
+      <h3>${sc ? 'Edit Shortcut' : 'Add Shortcut'}</h3>
+      <label for="sc-title">Name</label><input id="sc-title" value="${escapeHtml(sc ? sc.title : '')}" spellcheck="false">
+      <label for="sc-url">Address</label><input id="sc-url" value="${escapeHtml(sc ? sc.url : '')}" placeholder="example.com" spellcheck="false">
+      <div class="ask-btns">${sc ? '<button class="rm">Remove</button><span style="flex:1"></span>' : ''}<button class="cancel">Cancel</button><button class="ok">${sc ? 'Done' : 'Add'}</button></div>`);
+    const done = () => {
+      const url = card.querySelector('#sc-url').value.trim();
+      if (!url) { card.querySelector('#sc-url').focus(); return; }
+      send('SHORTCUT_SAVE:' + JSON.stringify({ idx, title: card.querySelector('#sc-title').value.trim(), url }));
+      askClose(true);
+    };
+    card.querySelector('.ok').onclick = done;
+    card.querySelector('.cancel').onclick = () => askClose(null);
+    const rm = card.querySelector('.rm');
+    if (rm) rm.onclick = () => { send('DEL_SHORTCUT:' + idx); askClose(true); };
+    card.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.tagName === 'INPUT') { e.preventDefault(); done(); } });
+    setTimeout(() => { const f = card.querySelector(sc ? '#sc-title' : '#sc-url'); f.focus(); f.select(); }, 30);
+  }
   function editBookmarkByUrl(url) {
     const b = ((lastState && lastState.bookmarks) || []).find(x => x.url === url);
     if (b) bookmarkSheet({ orig: b.url, url: b.url, title: b.title, folder: b.folder || FAV, edit: true });
@@ -2217,16 +2241,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     urlEl.value = '';
   }
 
-  function promptAddShortcut() {
-    askSheet({
-      title: 'Add Shortcut',
-      fields: [{ label: 'Name', placeholder: 'Gmail' }, { label: 'Website', placeholder: 'https://mail.google.com' }],
-      ok: 'Add',
-    }).then(v => {
-      if (!v || !v[0].trim() || !v[1].trim()) return;
-      send('ADD_SHORTCUT:' + v[0].trim() + '|' + v[1].trim());
-    });
-  }
+  function promptAddShortcut() { shortcutSheet(-1); }
 
   function fmtBytes(b) {
     if (!b || b <= 0) return '0 B';
@@ -3369,17 +3384,19 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (isHome) {
       homeCanvas.classList.add('active');
       const grid = document.getElementById('home-shortcuts-grid');
-      const gridHtml = `<div class="fav-title">Shortcuts</div><div class="fav-grid">` + favs.slice(0, 24).map(b => `
+      // Shortcuts are their own list, not bookmarks (as in Firefox and Brave).
+      const shortcuts = (state.global && state.global.quick_shortcuts) || [];
+      const gridHtml = `<div class="fav-title">Shortcuts</div><div class="fav-grid">` + shortcuts.slice(0, 24).map((b, i) => `
         <div class="fav-tile" data-k="${escapeHtml(b.url)}" role="button" tabindex="0" onclick="send('NAV:${encodeAttr(b.url)}')" onauxclick="if(event.button===1) send('NAV_NEW_TAB:${encodeAttr(b.url)}')"
-             oncontextmenu="event.preventDefault(); editBookmarkByUrl('${encodeAttr(b.url)}')" title="${escapeHtml(b.url)}">
-          <button class="fav-x" onclick="event.stopPropagation(); send('BOOKMARK_REMOVE_URL:${encodeAttr(b.url)}')" title="Remove (also from the bookmarks bar)">✕</button>
+             oncontextmenu="event.preventDefault(); shortcutSheet(${i})" title="${escapeHtml(b.url)}">
+          <button class="fav-x" onclick="event.stopPropagation(); send('DEL_SHORTCUT:${i}')" title="Remove shortcut">✕</button>
           ${siteIcon(b.url, b.title, 'fav-ic')}
           <div class="fav-label">${escapeHtml(b.title)}</div>
-        </div>`).join('') + `
-        <div class="fav-tile add" role="button" tabindex="0" onclick="promptAddFavorite()" title="Add a shortcut (saved to the bookmarks bar)">
+        </div>`).join('') + (shortcuts.length >= 24 ? '' : `
+        <div class="fav-tile add" role="button" tabindex="0" onclick="shortcutSheet(-1)" title="Add a shortcut">
           <span class="fav-ic plus"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>
           <div class="fav-label">Add</div>
-        </div></div>`;
+        </div>`) + `</div>`;
       if (grid.dataset.h !== gridHtml) { grid.dataset.h = gridHtml; grid.innerHTML = gridHtml; }
     } else {
       homeCanvas.classList.remove('active');
