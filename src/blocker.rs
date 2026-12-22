@@ -24,33 +24,99 @@ pub struct ListInfo {
     pub id: &'static str,
     pub name: &'static str,
     pub group: &'static str,
-    pub url: &'static str,
+    /// Downloaded in this order and joined into one list file.
+    pub urls: &'static [&'static str],
     pub default_on: bool,
+    /// May use uBlock Origin's "trusted" scriptlets (resources with permission 1), as Brave allows
+    /// for its default lists (list_catalog.json `permission_mask: 1`) and uBlock Origin for its own.
+    pub trusted: bool,
+    /// Brave's first-party protection (list_catalog.json `first_party_protections`): the list's
+    /// network rules are not applied to requests to the page's own site (Brave's default
+    /// "Standard" blocking). Cosmetic rules and scriptlets still apply.
+    pub fpp: bool,
 }
 
-/// The lists a user can choose from. Only well known, maintained lists; no free URL entry, so a
-/// list cannot be pointed at an arbitrary server. Lists written for uBlock may use syntax the
-/// engine does not support; those lines are skipped.
-pub const CATALOG: &[ListInfo] = &[
-    ListInfo { id: "easylist", name: "EasyList", group: "Ads", url: "https://easylist.to/easylist/easylist.txt", default_on: true },
-    ListInfo { id: "ubo-filters", name: "uBlock filters", group: "Ads", url: "https://ublockorigin.github.io/uAssets/filters/filters.txt", default_on: false },
-    ListInfo { id: "peter-lowe", name: "Peter Lowe\u{2019}s Ad and tracking server list", group: "Ads", url: "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext", default_on: false },
-    ListInfo { id: "easyprivacy", name: "EasyPrivacy", group: "Privacy", url: "https://easylist.to/easylist/easyprivacy.txt", default_on: true },
-    ListInfo { id: "ubo-privacy", name: "uBlock filters: Privacy", group: "Privacy", url: "https://ublockorigin.github.io/uAssets/filters/privacy.txt", default_on: false },
-    ListInfo { id: "ubo-badware", name: "uBlock filters: Badware risks", group: "Security", url: "https://ublockorigin.github.io/uAssets/filters/badware.txt", default_on: false },
-    ListInfo { id: "cookies", name: "EasyList Cookie List", group: "Annoyances", url: "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt", default_on: false },
-    ListInfo { id: "social", name: "Fanboy\u{2019}s Social Blocking List", group: "Annoyances", url: "https://easylist.to/easylist/fanboy-social.txt", default_on: false },
-    ListInfo { id: "annoyance", name: "Fanboy\u{2019}s Annoyance List", group: "Annoyances", url: "https://easylist.to/easylist/fanboy-annoyance.txt", default_on: false },
-    ListInfo { id: "indianlist", name: "IndianList (Bengali, Hindi and more)", group: "Regional", url: "https://easylist-downloads.adblockplus.org/indianlist.txt", default_on: false },
-    ListInfo { id: "ubo-unbreak", name: "uBlock filters: Unbreak", group: "Fixes", url: "https://ublockorigin.github.io/uAssets/filters/unbreak.txt", default_on: false },
+/// Brave's "Brave Default Adblock Filters" (brave/adblock-resources filter_lists/list_catalog.json,
+/// checked 2026-12-22, commit 70528df4), sources in Brave's order.
+pub const BRAVE_DEFAULT_ADBLOCK: &[&str] = &[
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2020.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2021.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2022.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2023.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2024.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2025.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-2026.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-general.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt",
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/ubo-link-shorteners.txt",
+    "https://easylist.to/easylist/easylist.txt",
+    "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt",
+    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt",
+    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt",
+    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-social.txt",
+    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-unbreak.txt",
+    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt",
+    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-sugarcoat.txt",
 ];
+
+/// The lists a user can choose from. Only well known, maintained lists; no free URL entry, so a
+/// list cannot be pointed at an arbitrary server. The first five are the lists Brave turns on by
+/// default (Brave's iOS-only list is left out); the others are contained in them or optional.
+pub const CATALOG: &[ListInfo] = &[
+    ListInfo { id: "brave-default", name: "Brave Default Adblock Filters", group: "Brave", urls: BRAVE_DEFAULT_ADBLOCK, default_on: true, trusted: true, fpp: true },
+    ListInfo { id: "brave-privacy", name: "Brave Default Privacy Filters", group: "Brave", urls: &[
+        "https://easylist.to/easylist/easyprivacy.txt",
+        "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt",
+    ], default_on: true, trusted: true, fpp: true },
+    ListInfo { id: "brave-firstparty", name: "Brave First Party Adblock Filters", group: "Brave", urls: &[
+        "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt",
+        "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt",
+    ], default_on: true, trusted: true, fpp: false },
+    ListInfo { id: "brave-cookies", name: "Cookie notice blocker (Brave)", group: "Brave", urls: &[
+        "https://secure.fanboy.co.nz/fanboy-cookiemonster_ubo.txt",
+        "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances-cookies.txt",
+        "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-specific.txt",
+        "https://raw.githubusercontent.com/brave/adblock-lists/refs/heads/master/brave-lists/brave-elc-resources.txt",
+        "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-notice-blocker-exceptions.txt",
+    ], default_on: true, trusted: true, fpp: false },
+    ListInfo { id: "brave-mobile-promo", name: "Mobile app promo blocker (Brave)", group: "Brave", urls: &[
+        "https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt",
+    ], default_on: true, trusted: true, fpp: false },
+    ListInfo { id: "easylist", name: "EasyList", group: "Ads", urls: &["https://easylist.to/easylist/easylist.txt"], default_on: false, trusted: false, fpp: true },
+    ListInfo { id: "ubo-filters", name: "uBlock filters", group: "Ads", urls: &["https://ublockorigin.github.io/uAssets/filters/filters.txt"], default_on: false, trusted: true, fpp: true },
+    ListInfo { id: "peter-lowe", name: "Peter Lowe\u{2019}s Ad and tracking server list", group: "Ads", urls: &["https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext"], default_on: false, trusted: false, fpp: false },
+    ListInfo { id: "easyprivacy", name: "EasyPrivacy", group: "Privacy", urls: &["https://easylist.to/easylist/easyprivacy.txt"], default_on: false, trusted: false, fpp: true },
+    ListInfo { id: "ubo-privacy", name: "uBlock filters: Privacy", group: "Privacy", urls: &["https://ublockorigin.github.io/uAssets/filters/privacy.txt"], default_on: false, trusted: true, fpp: true },
+    ListInfo { id: "ubo-badware", name: "uBlock filters: Badware risks", group: "Security", urls: &["https://ublockorigin.github.io/uAssets/filters/badware.txt"], default_on: false, trusted: true, fpp: true },
+    ListInfo { id: "cookies", name: "EasyList Cookie List", group: "Annoyances", urls: &["https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"], default_on: false, trusted: false, fpp: false },
+    ListInfo { id: "social", name: "Fanboy\u{2019}s Social Blocking List", group: "Annoyances", urls: &["https://easylist.to/easylist/fanboy-social.txt"], default_on: false, trusted: false, fpp: false },
+    ListInfo { id: "annoyance", name: "Fanboy\u{2019}s Annoyance List", group: "Annoyances", urls: &["https://easylist.to/easylist/fanboy-annoyance.txt"], default_on: false, trusted: false, fpp: false },
+    ListInfo { id: "indianlist", name: "IndianList (Bengali, Hindi and more)", group: "Regional", urls: &["https://easylist-downloads.adblockplus.org/indianlist.txt"], default_on: false, trusted: false, fpp: false },
+    ListInfo { id: "ubo-unbreak", name: "uBlock filters: Unbreak", group: "Fixes", urls: &["https://ublockorigin.github.io/uAssets/filters/unbreak.txt"], default_on: false, trusted: true, fpp: true },
+];
+
+/// Catalog revision kept in settings.json: below this, the Brave default lists are added once
+/// to an existing choice (the lists chosen before stay as they were).
+pub const CATALOG_REV: u32 = 2;
+pub const BRAVE_DEFAULT_IDS: &[&str] = &["brave-default", "brave-privacy", "brave-firstparty", "brave-cookies", "brave-mobile-promo"];
 
 pub const INTERVALS: [u32; 4] = [1, 4, 7, 14];
 const MAX_COSMETIC_SELECTORS: usize = 4000;
 const MAX_LIST_BYTES: usize = 30 * 1024 * 1024;
 pub const MAX_USER_BYTES: usize = 1024 * 1024;
 // Serialized engines are only readable by the same crate version.
-const CACHE_FILE: &str = "engine-adblock-0.13.dat";
+const CACHE_FILE: &str = "engine-adblock-0.13-v2.dat";
+/// Scriptlet and redirect resources built the way Brave builds its "Ad Block Resources" component
+/// (scripts/build_adblock_resources.mjs: uBlock Origin's scriptlets and redirect resources plus
+/// Brave's resources.json), published by CI next to the EXE and signed with the update key.
+pub const RESOURCES_URL: &str = "https://github.com/asanaim/ShunnoBrowser/releases/latest/download/adblock-resources.json";
+pub const RESOURCES_SIG_URL: &str = "https://github.com/asanaim/ShunnoBrowser/releases/latest/download/adblock-resources.json.sig";
+const RESOURCES_FILE: &str = "resources.json";
+const MAX_RESOURCES_BYTES: usize = 8 * 1024 * 1024;
 const KEY_FILE: &str = "engine.key";
 const SETTINGS_FILE: &str = "settings.json";
 const USER_FILE: &str = "user.txt";
@@ -98,18 +164,31 @@ pub struct FilterSettings {
     /// Unix seconds of the last successful download; 0 = never (the cache file's age is used).
     #[serde(default)]
     pub last_update: u64,
+    /// `CATALOG_REV` this choice was last brought up to date with (0 = before v2.49.6).
+    #[serde(default)]
+    pub catalog_rev: u32,
 }
 
 impl Default for FilterSettings {
     fn default() -> Self {
-        FilterSettings { enabled: default_enabled(), auto_update: true, interval_days: default_interval(), last_update: 0 }
+        FilterSettings { enabled: default_enabled(), auto_update: true, interval_days: default_interval(), last_update: 0, catalog_rev: CATALOG_REV }
     }
 }
 
 /// Lists whose rules another list already contains (EasyList: Fanboy's Annoyance List includes
 /// EasyList Cookie List and Fanboy's Social Blocking List). With the container on, the contained
 /// lists are not downloaded or compiled: the same rules would be parsed twice.
-pub const INCLUDED_IN: &[(&str, &str)] = &[("cookies", "annoyance"), ("social", "annoyance")];
+/// Brave's default lists contain EasyList, EasyPrivacy and uBlock Origin's lists.
+pub const INCLUDED_IN: &[(&str, &str)] = &[
+    ("cookies", "annoyance"),
+    ("social", "annoyance"),
+    ("easylist", "brave-default"),
+    ("ubo-filters", "brave-default"),
+    ("ubo-badware", "brave-default"),
+    ("ubo-unbreak", "brave-default"),
+    ("easyprivacy", "brave-privacy"),
+    ("ubo-privacy", "brave-privacy"),
+];
 
 /// The list that already contains `id` and is switched on, if any.
 pub fn included_in(settings: &FilterSettings, id: &str) -> Option<&'static str> {
@@ -121,8 +200,19 @@ impl FilterSettings {
     pub fn effective(&self) -> Vec<&'static str> {
         CATALOG.iter().filter(|l| self.is_on(l.id) && included_in(self, l.id).is_none()).map(|l| l.id).collect()
     }
-    /// Unknown ids dropped, catalog order, interval one of `INTERVALS`.
+    /// Unknown ids dropped, catalog order, interval one of `INTERVALS`. A choice from before the
+    /// Brave lists gets them added once (unless no list at all was chosen).
     pub fn normalized(mut self) -> Self {
+        if self.catalog_rev < CATALOG_REV {
+            if !self.enabled.is_empty() {
+                for id in BRAVE_DEFAULT_IDS {
+                    if !self.is_on(id) {
+                        self.enabled.push(id.to_string());
+                    }
+                }
+            }
+            self.catalog_rev = CATALOG_REV;
+        }
         self.enabled = CATALOG.iter().filter(|l| self.enabled.iter().any(|e| e == l.id)).map(|l| l.id.to_string()).collect();
         if !INTERVALS.contains(&self.interval_days) {
             self.interval_days = default_interval();
@@ -159,7 +249,7 @@ pub struct FiltersView {
 
 #[derive(Default)]
 pub struct Blocker {
-    engine: RwLock<Option<Arc<Engine>>>,
+    engine: RwLock<Option<Arc<Engines>>>,
     status: Mutex<String>,
     notice: Mutex<String>,
     busy: std::sync::atomic::AtomicBool,
@@ -312,28 +402,131 @@ fn build_key(settings: &FilterSettings, user: &str) -> String {
             .unwrap_or(0);
         h.update(format!("|{}|{};", len, mt).as_bytes());
     }
-    h.update(SHUNNO_FIXES.as_bytes());
+    h.update(b"#v2-fpp-trust#");
     h.update(b"#user#");
     h.update(user.as_bytes());
     h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
 }
 
-/// Compiles filter list texts into an engine. Pure; used by refresh and by tests.
-/// Exceptions Shunno adds to every set of lists, from uBlock Origin's quick fixes for YouTube:
-/// hiding the #player-ads element, or blocking this statistics request, is what YouTube's
-/// blocker detection looks for.
-pub const SHUNNO_FIXES: &str = "youtube.com#@##player-ads\n\
-||youtube.com/api/stats/atr?ns=*&ver=2&cmt=1.*&fs=0&*&euri&lact=$xhr,method=post,badfilter\n";
-
+/// Compiles filter list texts into one engine, no list trusted. Pure; used by tests.
+#[allow(dead_code)]
 pub fn build_engine(list_texts: &[String]) -> (Engine, usize) {
+    let lists: Vec<(String, bool)> = list_texts.iter().map(|t| (t.clone(), false)).collect();
+    build_one(&lists)
+}
+
+fn count_rules(text: &str) -> usize {
+    text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('!')).count()
+}
+
+/// One engine from `(text, trusted)` lists. Trusted lists get permission 1 (uBlock Origin's
+/// trusted scriptlets), as Brave gives its default lists `permission_mask: 1`.
+pub fn build_one(lists: &[(String, bool)]) -> (Engine, usize) {
+    use adblock::resources::PermissionMask;
     let mut set = FilterSet::new(false);
-    set.add_filter_list(SHUNNO_FIXES.to_string(), ParseOptions::default());
     let mut rules = 0usize;
-    for text in list_texts {
-        rules += text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('!')).count();
-        set.add_filter_list(text.clone(), ParseOptions::default());
+    for (text, trusted) in lists {
+        rules += count_rules(text);
+        let opts = ParseOptions {
+            permissions: if *trusted { PermissionMask::from_bits(1) } else { PermissionMask::default() },
+            ..ParseOptions::default()
+        };
+        set.add_filter_list(text.clone(), opts);
     }
     (Engine::new_with_filter_set(set), rules)
+}
+
+/// Brave keeps lists with first-party protection apart from the others so that, in its default
+/// "Standard" mode, a request to the page's own site is checked only against the others.
+pub struct Engines {
+    /// Lists with `fpp` (Brave's default lists): not applied to first-party requests.
+    pub fpp: Engine,
+    /// Every other list and "My filters".
+    pub rest: Engine,
+}
+
+impl Engines {
+    pub fn build(fpp: &[(String, bool)], rest: &[(String, bool)]) -> (Engines, usize) {
+        let (a, n1) = build_one(fpp);
+        let (b, n2) = build_one(rest);
+        (Engines { fpp: a, rest: b }, n1 + n2)
+    }
+    /// Cache body: 8 byte little endian length of the first engine, then both engines.
+    pub fn serialize(&self) -> Vec<u8> {
+        let a = self.fpp.serialize();
+        let b = self.rest.serialize();
+        let mut out = Vec::with_capacity(8 + a.len() + b.len());
+        out.extend_from_slice(&(a.len() as u64).to_le_bytes());
+        out.extend_from_slice(&a);
+        out.extend_from_slice(&b);
+        out
+    }
+    pub fn deserialize(body: &[u8]) -> Option<Engines> {
+        let n = u64::from_le_bytes(body.get(..8)?.try_into().ok()?) as usize;
+        let a = body.get(8..8usize.checked_add(n)?)?;
+        let b = body.get(8 + n..)?;
+        let mut fpp = Engine::default();
+        let mut rest = Engine::default();
+        (fpp.deserialize(a).is_ok() && rest.deserialize(b).is_ok()).then_some(Engines { fpp, rest })
+    }
+    pub fn use_resources(&mut self, res: &[adblock::resources::Resource]) {
+        self.fpp.use_resources(res.iter().cloned());
+        self.rest.use_resources(res.iter().cloned());
+    }
+    /// Brave Standard mode: first-party requests skip the `fpp` lists.
+    pub fn check(&self, req: &Request) -> bool {
+        (req.is_third_party && self.fpp.check_network_request(req).should_block()) || self.rest.check_network_request(req).should_block()
+    }
+    pub fn scriptlets(&self, page_url: &str) -> String {
+        let mut code = scriptlet_code_for(&self.fpp, page_url);
+        let more = scriptlet_code_for(&self.rest, page_url);
+        if !more.is_empty() {
+            code.push('\n');
+            code.push_str(&more);
+        }
+        code
+    }
+    pub fn cosmetic_css(&self, page_url: &str, classes: &[String], ids: &[String]) -> String {
+        let mut css = cosmetic_css_for(&self.fpp, page_url, classes, ids);
+        css.push_str(&cosmetic_css_for(&self.rest, page_url, classes, ids));
+        css
+    }
+}
+
+/// The resources Brave's engine uses (downloaded, signature checked), else Shunno's own small
+/// set of scriptlets so that the common `##+js` rules still work before the first download.
+pub fn current_resources() -> Vec<adblock::resources::Resource> {
+    fs::read(filters_dir().join(RESOURCES_FILE))
+        .ok()
+        .and_then(|b| parse_resources(&b))
+        .unwrap_or_else(crate::scriptlets::resources)
+}
+
+/// Parses a resources.json; None unless it is a JSON array holding uBlock Origin's scriptlets.
+pub fn parse_resources(bytes: &[u8]) -> Option<Vec<adblock::resources::Resource>> {
+    let v: Vec<adblock::resources::Resource> = serde_json::from_slice(bytes).ok()?;
+    (v.len() > 50 && v.iter().any(|r| r.name == "set-constant.js")).then_some(v)
+}
+
+/// Text signed for adblock-resources.json (src/bin/sign_update.rs `resources`).
+pub fn resources_message(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    format!("shunno-adblock-resources-v1\n{}", hex::encode(Sha256::digest(bytes)))
+}
+
+/// True when `sig_hex` is the update key's signature of `bytes`.
+pub fn verify_resources(bytes: &[u8], sig_hex: &str, public_key_hex: &str) -> bool {
+    use ed25519_dalek::{Signature, VerifyingKey};
+    let (Ok(pk), Ok(sig)) = (hex::decode(public_key_hex.trim()), hex::decode(sig_hex.trim())) else {
+        return false;
+    };
+    let (Ok(pk), Ok(sig)) = (<[u8; 32]>::try_from(pk.as_slice()), <[u8; 64]>::try_from(sig.as_slice())) else {
+        return false;
+    };
+    let Ok(vk) = VerifyingKey::from_bytes(&pk) else {
+        return false;
+    };
+    vk.verify_strict(resources_message(bytes).as_bytes(), &Signature::from_bytes(&sig)).is_ok()
 }
 
 /// The scriptlet code adblock-rust assembles for `page_url` (resources must have been added).
@@ -463,9 +656,8 @@ impl Blocker {
         // Up to date, or out of date with a list still to download: the cached engine is used until
         // the download (is_stale is true then) recompiles.
         if let Ok(bytes) = fs::read(cache_path()) {
-            let mut engine = Engine::default();
-            if unwrap_cache(&bytes).is_some_and(|b| engine.deserialize(b).is_ok()) {
-                engine.use_resources(crate::scriptlets::resources());
+            if let Some(mut engine) = unwrap_cache(&bytes).and_then(Engines::deserialize) {
+                engine.use_resources(&current_resources());
                 if let Ok(mut slot) = self.engine.write() {
                     *slot = Some(Arc::new(engine));
                 }
@@ -516,16 +708,17 @@ impl Blocker {
             self.set_status(format!("Waiting to download {}; current rules stay in use", names.join(", ")));
             return Err(format!("not downloaded yet: {}", names.join(", ")));
         }
-        let mut texts = Vec::new();
-        for id in settings.effective() {
-            if let Ok(t) = fs::read_to_string(list_path(id)) {
-                texts.push(t);
+        let mut fpp: Vec<(String, bool)> = Vec::new();
+        let mut rest: Vec<(String, bool)> = Vec::new();
+        for l in CATALOG.iter().filter(|l| settings.effective().contains(&l.id)) {
+            if let Ok(t) = fs::read_to_string(list_path(l.id)) {
+                if l.fpp { fpp.push((t, l.trusted)) } else { rest.push((t, l.trusted)) }
             }
         }
         if rule_lines(&user).next().is_some() {
-            texts.push(user.clone());
+            rest.push((user.clone(), false));
         }
-        if texts.is_empty() {
+        if fpp.is_empty() && rest.is_empty() {
             // Nothing chosen: block nothing beyond the small built-in matcher.
             if let Ok(mut slot) = self.engine.write() {
                 *slot = None;
@@ -536,14 +729,13 @@ impl Blocker {
             return Ok(0);
         }
         let key = build_key(&settings, &user);
-        let (engine, rules) = build_engine(&texts);
+        let (engine, rules) = Engines::build(&fpp, &rest);
         let bytes = engine.serialize();
         let _ = crate::state::write_atomic(&cache_path(), &wrap_cache(&bytes));
         let _ = crate::state::write_atomic(&filters_dir().join(KEY_FILE), key.as_bytes());
         // Swap in the compact deserialized form: much smaller than the freshly built engine.
-        let mut compact = Engine::default();
-        let mut engine = if compact.deserialize(&bytes).is_ok() { compact } else { engine };
-        engine.use_resources(crate::scriptlets::resources());
+        let mut engine = Engines::deserialize(&bytes).unwrap_or(engine);
+        engine.use_resources(&current_resources());
         if let Ok(mut slot) = self.engine.write() {
             *slot = Some(Arc::new(engine));
         }
@@ -581,6 +773,12 @@ impl Blocker {
                     fetched += 1;
                 }
                 Err(e) => errors.push(format!("{}: {}", l.name, e)),
+            }
+        }
+        // Scriptlets and redirect resources, as Brave ships them (the lists above refer to them).
+        if !(only_missing && filters_dir().join(RESOURCES_FILE).exists()) {
+            if let Err(e) = fetch_resources(client).await {
+                errors.push(format!("Scriptlet resources: {}", e));
             }
         }
         if fetched > 0 && !only_missing {
@@ -666,7 +864,7 @@ impl Blocker {
         new.iter().filter(|l| !l.starts_with('!')).count()
     }
 
-    fn engine(&self) -> Option<Arc<Engine>> {
+    fn engine(&self) -> Option<Arc<Engines>> {
         self.engine.read().ok().and_then(|e| e.clone())
     }
 
@@ -675,7 +873,7 @@ impl Blocker {
     pub fn should_block(&self, url: &str, source_url: &str, req_type: &str) -> bool {
         match self.engine() {
             Some(engine) => match Request::new(url, source_url, req_type, "GET") {
-                Ok(req) => engine.check_network_request(&req).should_block(),
+                Ok(req) => engine.check(&req),
                 Err(_) => false,
             },
             None => is_blocked_ad_url(url),
@@ -686,14 +884,14 @@ impl Blocker {
     /// Script for the page's `##+js(...)` rules (empty when none apply or no lists are loaded).
     pub fn scriptlets_for(&self, page_url: &str) -> String {
         match self.engine() {
-            Some(e) => scriptlet_code_for(&e, page_url),
+            Some(e) => e.scriptlets(page_url),
             None => String::new(),
         }
     }
 
     pub fn cosmetic_css(&self, page_url: &str, classes: &[String], ids: &[String]) -> String {
         self.engine()
-            .map(|e| cosmetic_css_for(&e, page_url, classes, ids))
+            .map(|e| e.cosmetic_css(page_url, classes, ids))
             .unwrap_or_default()
     }
 }
@@ -707,29 +905,70 @@ fn legacy_cache_covers(settings: &FilterSettings) -> bool {
         && rule_lines(&user_rules_text()).next().is_none()
 }
 
-async fn fetch_list(client: &reqwest::Client, l: &ListInfo) -> Result<String, String> {
-    let resp = client.get(l.url).timeout(Duration::from_secs(60)).send().await.map_err(|e| e.to_string())?;
+/// GET with the size cap, also for chunked responses (stops as soon as the total passes `cap`).
+async fn fetch_capped(client: &reqwest::Client, url: &str, cap: usize) -> Result<Vec<u8>, String> {
+    let resp = client.get(url).timeout(Duration::from_secs(60)).send().await.map_err(|e| e.to_string())?;
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }
-    if resp.content_length().is_some_and(|n| n as usize > MAX_LIST_BYTES) {
-        return Err("list is too large".to_string());
+    if resp.content_length().is_some_and(|n| n as usize > cap) {
+        return Err("too large".to_string());
     }
-    // Chunked responses have no length up front: stop as soon as the running total passes the cap.
     let mut resp = resp;
     let mut bytes: Vec<u8> = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
-        if bytes.len() + chunk.len() > MAX_LIST_BYTES {
-            return Err("list is too large".to_string());
+        if bytes.len() + chunk.len() > cap {
+            return Err("too large".to_string());
         }
         bytes.extend_from_slice(&chunk);
     }
-    let text = String::from_utf8_lossy(&bytes).into_owned();
+    Ok(bytes)
+}
+
+/// Not an HTML page (captive portal, error page). Used for each source of a list.
+pub fn looks_like_source(text: &str) -> bool {
+    let head: String = text.chars().take(2048).collect::<String>().to_ascii_lowercase();
+    !(head.trim_start().starts_with('<') || head.contains("<html") || head.contains("<!doctype"))
+}
+
+/// Downloads every source of `l` and joins them (one list file). Any source failing fails the
+/// list; its previous text stays in use.
+async fn fetch_list(client: &reqwest::Client, l: &ListInfo) -> Result<String, String> {
+    let mut text = String::new();
+    let mut total = 0usize;
+    for url in l.urls {
+        let bytes = fetch_capped(client, url, MAX_LIST_BYTES - total).await.map_err(|e| format!("{}: {}", url, e))?;
+        total += bytes.len();
+        let part = String::from_utf8_lossy(&bytes);
+        if !looks_like_source(&part) {
+            return Err(format!("{}: response is not a filter list", url));
+        }
+        text.push_str(&part);
+        text.push('\n');
+    }
     // Guard against captive portals and error pages masquerading as lists.
     if !looks_like_list(&text) {
         return Err("response is not a filter list".to_string());
     }
     Ok(text)
+}
+
+/// Downloads adblock-resources.json and its signature; saves it only when the signature is the
+/// update key's (the scripts in it run in every page).
+async fn fetch_resources(client: &reqwest::Client) -> Result<(), String> {
+    let key = crate::updater::UPDATE_PUBLIC_KEY_HEX;
+    if key.is_empty() {
+        return Err("no signing key in this build".to_string());
+    }
+    let sig = fetch_capped(client, RESOURCES_SIG_URL, 1024).await?;
+    let body = fetch_capped(client, RESOURCES_URL, MAX_RESOURCES_BYTES).await?;
+    if !verify_resources(&body, &String::from_utf8_lossy(&sig), key) {
+        return Err("signature does not match".to_string());
+    }
+    if parse_resources(&body).is_none() {
+        return Err("not a resources file".to_string());
+    }
+    crate::state::write_atomic(&filters_dir().join(RESOURCES_FILE), &body).map_err(|e| e.to_string())
 }
 
 fn last_update_age(settings: &FilterSettings) -> Option<Duration> {

@@ -4,6 +4,10 @@
 //! writes latest.json and signs it when the `UPDATE_SIGNING_KEY` environment variable holds the
 //! Ed25519 private key as PKCS#8 PEM (the format `scripts/sign_update.py genkey` writes).
 //!
+//! `sign_update resources <adblock-resources.json> <out.sig>` writes the signature of the adblock
+//! resources file (src/blocker.rs `resources_message`); without the key it writes nothing and the
+//! browser keeps its own scriptlets.
+//!
 //! Built from the crate's locked dependencies (ed25519-dalek, sha2), so the step that holds the
 //! signing key downloads and runs no third-party package.
 
@@ -67,7 +71,44 @@ fn seed_from_pem(pem: &str) -> Result<[u8; 32], String> {
     Ok(seed)
 }
 
+/// Same text the browser verifies (src/blocker.rs `resources_message`).
+fn resources_message(bytes: &[u8]) -> String {
+    format!("shunno-adblock-resources-v1\n{}", hex::encode(Sha256::digest(bytes)))
+}
+
+fn signing_key() -> Result<Option<SigningKey>, String> {
+    let pem = std::env::var("UPDATE_SIGNING_KEY").unwrap_or_default();
+    if pem.trim().is_empty() {
+        return Ok(None);
+    }
+    let key = SigningKey::from_bytes(&seed_from_pem(pem.trim())?);
+    let built_in = embedded_public_key();
+    let ours = hex::encode(key.verifying_key().to_bytes());
+    if !built_in.is_empty() && ours != built_in {
+        return Err(format!("UPDATE_SIGNING_KEY does not match UPDATE_PUBLIC_KEY_HEX in src/updater.rs (key {ours})"));
+    }
+    Ok(Some(key))
+}
+
+fn run_resources(file: &str, out: &str) -> Result<(), String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {file}: {e}"))?;
+    match signing_key()? {
+        Some(key) => {
+            let sig = hex::encode(key.sign(resources_message(&bytes).as_bytes()).to_bytes());
+            std::fs::write(out, sig).map_err(|e| format!("cannot write {out}: {e}"))?;
+            println!("{out}: signed ({} bytes)", bytes.len());
+        }
+        None => println!("{out}: not written (no UPDATE_SIGNING_KEY)"),
+    }
+    Ok(())
+}
+
 fn run(args: &[String]) -> Result<(), String> {
+    if let [_, cmd, file, out] = args {
+        if cmd == "resources" {
+            return run_resources(file, out);
+        }
+    }
     let [_, cmd, exe, version, url, out] = args else {
         return Err("usage: sign_update manifest <exe> <version> <url> <out.json>".into());
     };

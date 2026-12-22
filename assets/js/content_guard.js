@@ -399,6 +399,11 @@
   // site data starts it again. (Reported: YouTube showed an error until site data was cleared and
   // the blockers were switched off and on; the cause could not be reproduced, so the page now
   // recovers by itself instead of relying on a guess about the cause.)
+  // YouTube is left to the filter lists, as in Brave: uBlock Origin's scriptlets from Brave's
+  // default lists (quick-fixes.txt and the rest) run there, with Brave's resources. Shunno's own
+  // YouTube ad code below is kept but switched off; two mechanisms acting at once is what YouTube
+  // detects. Stream detection for the download button and the ad skipper stay.
+  const YT_OWN = false;
   const YT_SAFE_KEY = 'shunno_yt_safe';
   const YT_SAFE_MS = 6 * 3600 * 1000;
   const ytSafe = (() => {
@@ -432,7 +437,7 @@
   let ytGeneric = false;   // the current video failed with YouTube's generic error
   let ytExhausted = false; // every client variant has been tried for it
 
-  if (isYouTube && !ytSafe && ADBLOCK_ON) {
+  if (isYouTube && YT_OWN && !ytSafe && ADBLOCK_ON) {
     window.fetch = new Proxy(window.fetch, { apply: (t, self, args) => {
       let url = '';
       try { const req = args[0]; url = typeof req === 'string' ? req : (req && req.url) || String(req); } catch (e) {}
@@ -717,7 +722,7 @@
     });
   }
 
-  if (isYouTube && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON)) {
+  if (isYouTube && YT_OWN && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON)) {
     let errSince = 0;
     setInterval(() => {
       try {
@@ -858,6 +863,8 @@
   // error the lists would not give) was one more difference YouTube could notice.
   const YT_FIRST_PARTY = /^youtube\.com\//;
   function isAdRequest(str) {
+    // YouTube: requests are left to the browser's filter lists (network level), as in Brave.
+    if (isYouTube && !YT_OWN) return false;
     if (isYouTube && !ytSafe && ytAdSegment(String(str))) return true;
     let u;
     try { u = new URL(str, location.href); } catch (e) { return false; }
@@ -1438,7 +1445,7 @@
     if (ADBLOCK_ON || SPONSORBLOCK_ON) {
       // On YouTube only what uBlock Origin hides there (EasyList sets generichide for youtube.com:
       // generic ad selectors are bait YouTube checks); elsewhere the generic set.
-      styleSheet.textContent = isYouTube
+      styleSheet.textContent = isYouTube && !YT_OWN ? '' : isYouTube
         ? 'ytd-rich-item-renderer:has(ytd-ad-slot-renderer), ytd-ad-slot-renderer, ytd-banner-promo-renderer, #masthead-ad, .ad-showing .ytp-ad-player-overlay { display: none !important; }'
         : 'ytd-reel-shelf-renderer, ytd-rich-section-renderer, ytd-ad-slot-renderer, ytd-banner-promo-renderer, #masthead-ad, .ad-showing .ytp-ad-player-overlay, .ytp-ad-module, ins.adsbygoogle, [id^="google_ads_"], [class*="taboola"], [class*="outbrain"] { display: none !important; }';
     }
