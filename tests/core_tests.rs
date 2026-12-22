@@ -1162,7 +1162,7 @@ fn blocker_updates_are_serialized_and_capped_while_streaming() {
 fn toolbar_view_is_clipped_not_resized() {
     let main = include_str!("../src/main.rs");
     // The view keeps its full size; opening New Tab, Menu or Downloads changes only what shows.
-    assert!(main.contains("size: LogicalSize::new(inner_w, inner_h).into(),\n        });\n        clip_chrome_view(window, chrome_h);"));
+    assert!(main.contains("size: LogicalSize::new(inner_w, inner_h).into(),\n        });\n        clip_chrome_view(window, chrome_h, rail_w);"));
     assert!(main.contains("fn stack_views("), "one stacking function: pages behind, toolbar view on top");
     assert!(!main.contains("fn bring_active_tab_above_chrome"), "the toolbar view is never put under a page");
     assert!(main.contains("clip_h: i32"));
@@ -1267,7 +1267,7 @@ fn top_left_icon_opens_tab_search_and_new_tab_marks_are_grey() {
 #[test]
 fn closing_the_last_tab_stretches_the_others_at_once() {
     let ui = include_str!("../src/ui_chrome.rs");
-    assert!(ui.contains("if (pos !== live.length - 1) lockTabWidths();"));
+    assert!(ui.contains("if (pos !== live.length - 1 && !vtOn) lockTabWidths();"));
     assert!(ui.contains("next.classList.add('active')"));
 }
 
@@ -1823,3 +1823,36 @@ fn new_tab_shortcuts_are_not_bookmarks_and_youtube_warning_is_handled() {
     assert!(g.contains("if (isYouTube && YT_FIRST_PARTY.test(h)) return false;"));
     assert!(main.contains("w!(\"Forbidden\")") && !main.contains("Blocked by Shunno\")"));
 }
+
+#[test]
+fn vertical_tabs_rail_is_placed_by_the_window_and_persisted() {
+    let main = include_str!("../src/main.rs");
+    let ui = include_str!("../src/ui_chrome.rs");
+    let st = include_str!("../src/state.rs");
+    // Settings: off by default, kept across starts, reset by Reset Settings (Default).
+    assert!(st.contains("pub vertical_tabs: bool,") && st.contains("pub vertical_tabs_open: bool,"));
+    assert!(st.contains("vertical_tabs: false,") && st.contains("vertical_tabs_open: false,"));
+    let g = GlobalSettings::default();
+    assert!(!g.vertical_tabs && !g.vertical_tabs_open);
+    let mut v = serde_json::to_value(GlobalSettings::default()).unwrap();
+    v.as_object_mut().unwrap().remove("vertical_tabs");
+    v.as_object_mut().unwrap().remove("vertical_tabs_open");
+    let old: GlobalSettings = serde_json::from_value(v).unwrap();
+    assert!(!old.vertical_tabs, "settings files from before keep tabs on top");
+    assert!(main.contains("\"vertical_tabs\" => global_settings.vertical_tabs = !global_settings.vertical_tabs,"));
+    assert!(main.contains("\"vertical_tabs_open\" => global_settings.vertical_tabs_open = !global_settings.vertical_tabs_open,"));
+    // Only the widths the UI draws are accepted; pages start after the rail, none in full screen.
+    assert!(main.contains("48 | 232 => w,"));
+    assert!(ui.contains("? 232 : 48) : 0;"));
+    assert!(main.contains("let rail_w = if is_fs { 0.0 } else {"));
+    assert!(main.contains("let web_x = grip + rail_w;"));
+    assert!(main.contains("placements.push((active_idx, web_x, web_w));"));
+    // The toolbar view's region includes the rail (and the widened rail while hovered).
+    assert!(main.contains("let rail = b.rail_w.max(b.rail_over);"));
+    assert!(main.contains("CombineRgn(all, all, strip, RGN_OR);"));
+    // UI: the same tab elements move into the rail and back; menu entries to switch.
+    assert!(ui.contains("vtMove(document.getElementById('tabs-container'), rail, document.getElementById('vt-foot'));"));
+    assert!(ui.contains("'Show Tabs at the Top' : 'Show Tabs to the Side'"));
+    assert!(ui.contains("['vertical_tabs', '▥ Vertical Tabs', state.global.vertical_tabs]"));
+}
+
