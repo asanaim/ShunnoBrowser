@@ -7,7 +7,7 @@
   - Brave's first-party protection (its default Standard mode): the default lists do not block a site's own requests. On YouTube this lets YouTube's own statistics and ad pings through, as in Brave; third-party ad servers stay blocked.
   - Filter list scriptlets now run on YouTube (they were skipped there). Shunno's own YouTube ad code is switched off, and so are its extra exceptions; uBlock Origin's YouTube rules from Brave's lists do the work, as in Brave. The download button's stream detection and the ad skipper stay.
   - Scriptlets come from a resources file built the way Brave builds its "Ad Block Resources" component (uBlock Origin 1.78.0 scriptlets and redirect resources plus Brave's resources.json at a pinned commit). CI builds it on main, signs it with the update key and publishes it next to the EXE; the browser downloads it with the lists and uses it only if the signature matches. Until then Shunno's own smaller scriptlet set is used.
-- Vertical tabs: the rail and the pages now move together, one step per frame, when the rail opens or closes; titles fade instead of switching; New Tab and New Private Tab sit right after the last tab and scroll with the list.
+- Vertical tabs: the rail and the pages now move together, one step per frame, when the rail opens or closes (0.15 s); hovering the icon rail widens it after 0.15 s (was 0.4 s); titles fade instead of switching; New Tab and New Private Tab sit right after the last tab and scroll with the list.
 
 ## v2.49.5
 

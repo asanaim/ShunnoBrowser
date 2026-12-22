@@ -1018,7 +1018,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     border-right: 1px solid var(--border); z-index: 19; overflow: hidden; contain: layout paint;
     transition: box-shadow 0.24s var(--ease-fluid);
   }
-  body.vtabs.vt-peeking #vtab-rail { transition: width 0.24s var(--ease-fluid), box-shadow 0.24s var(--ease-fluid); }
+  body.vtabs.vt-peeking #vtab-rail { transition: width 0.15s var(--ease-fluid), box-shadow 0.15s var(--ease-fluid); }
   body.vtabs.vt-peek #vtab-rail { width: 232px; box-shadow: 8px 0 28px rgba(0, 0, 0, 0.16); }
   body.fullscreen #vtab-rail { display: none !important; }
   body.vtabs .tab-bar { display: none; }
@@ -1046,8 +1046,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     padding: 0 6px 0 10px !important; gap: 10px; justify-content: flex-start; }
   #vtab-rail .tab::before { display: none; }
   #vtab-rail .tab.pinned .tab-title { display: block; }
-  #vtab-rail :is(.tab-title, .vt-label) { transition: opacity 0.18s ease; }
-  #vtab-rail :is(.tab-close, .tab-audio) { transition: opacity 0.18s ease; }
+  #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { transition: opacity 0.1s ease; }
   #vtab-rail .tab.is-new { animation: vtabEnter 0.24s var(--ease-fluid); }
   @keyframes vtabEnter { from { height: 0; opacity: 0; } }
   #vtab-rail .tab.closing { height: 0 !important; max-width: none !important; opacity: 0; margin: 0 !important;
@@ -2984,7 +2983,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const still = !animate || from === target || !vtOn || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (still) { vtSet(target); return; }
     vtAnimating = true;
-    const t0 = performance.now(), dur = 260;
+    const t0 = performance.now(), dur = 150;
     const ease = (t) => 1 - Math.pow(1 - t, 3);
     const step = (now) => {
       const p = Math.min(1, (now - t0) / dur);
@@ -3041,8 +3040,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (now) { document.body.classList.remove('vt-peek', 'vt-peeking'); send('VTABS_OVER:0'); return; }
     document.body.classList.add('vt-peeking');
     document.body.classList.remove('vt-peek');
-    // The window keeps the wide strip until the rail has narrowed (0.24 s).
-    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 260);
+    // The window keeps the wide strip until the rail has narrowed (0.15 s).
+    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 170);
   }
   (function vtabRailInput() {
     const start = () => {
@@ -3058,7 +3057,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           send('VTABS_OVER:232');
           document.body.classList.add('vt-peeking');
           requestAnimationFrame(() => document.body.classList.add('vt-peek'));
-        }, 400);
+        }, 150);
       });
       rail.addEventListener('mouseleave', () => {
         if (activeDrawer === 'tabmenu' || activeDrawer === 'groupmenu' || activeDrawer === 'tabsearch') { clearTimeout(vtPeekTimer); return; }
