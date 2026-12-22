@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 /// Stored history entries (newest first).
 pub const HISTORY_CAP: usize = 250;
 
-pub const APP_VERSION: &str = "v2.49.4";
+pub const APP_VERSION: &str = "v2.49.5";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -333,6 +333,12 @@ pub struct GlobalSettings {
     /// Safari's Favorites bar under the address bar on web pages (View > Show Favorites Bar).
     #[serde(default)]
     pub show_favorites_bar: bool,
+    /// Tabs in a rail on the left (Chrome's "Show tabs to the side").
+    #[serde(default)]
+    pub vertical_tabs: bool,
+    /// The rail shows titles (expanded); otherwise icons only.
+    #[serde(default)]
+    pub vertical_tabs_open: bool,
     /// The one-time move to the Favorites model has been done.
     #[serde(default)]
     pub favorites_migrated: bool,
@@ -414,6 +420,8 @@ impl Default for GlobalSettings {
             auto_archive_hours: 0,
             peek_links: true,
             show_favorites_bar: false,
+            vertical_tabs: false,
+            vertical_tabs_open: false,
             favorites_migrated: false,
             theme_mode: default_theme_mode(),
             force_dark_pages: false,

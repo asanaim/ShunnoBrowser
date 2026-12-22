@@ -1,3 +1,12 @@
+## v2.49.5
+
+### Added
+- Vertical tabs, as in Chrome: switch on "Vertical Tabs" in the menu, or right click a tab and choose "Show Tabs to the Side" ("Show Tabs at the Top" switches back). Tabs move into a rail on the left under the toolbar; the tab strip row goes away and the window buttons end the toolbar row, whose empty space moves the window.
+  - The button at the top of the rail switches between icons only (48 px) and icons with titles (232 px); pages move over to make room. Resting the pointer on the icon rail for 0.4 s widens it over the page with titles, without moving the page.
+  - New Tab and New Private Tab sit under the list; the Shunno icon at the top is tab search. Drag tabs up or down to reorder; drag one out to the right to move it to a new window. Right-click menus and tab search open beside the rail.
+  - Both choices are saved. Off by default; Reset Settings turns it off. Below 640 px of window width the rail shows icons only. In full screen the rail is hidden.
+  - Other open windows take the change when they are next brought forward.
+
 ## v2.49.4
 
 ### Changed

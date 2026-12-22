@@ -49,6 +49,16 @@ const MIN_WINDOW_H: f64 = 320.0;
 /// Actual toolbar height reported by the chrome UI (`CHROME_H:`), as f64 bits. The bookmarks bar is
 /// shown only on the New Tab page, and the maximized tab strip is taller, so the height varies.
 static CHROME_BAR_H_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0x405C_0000_0000_0000); // 112.0
+/// Width of the vertical tab rail in logical px (0 = tabs on top), reported by the chrome UI
+/// (`VTABS_W:`). Pages start right of it. A setting for all windows, so one value.
+static VTABS_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+/// Allowed rail widths: off, icons only, with titles (the chrome UI uses the same numbers).
+fn vtabs_width_ok(w: u32) -> u32 {
+    match w {
+        48 | 232 => w,
+        _ => 0,
+    }
+}
 
 /// Arc-style Peek: one floating preview web view above the active tab. Lives on the UI thread.
 struct Peek {
@@ -506,6 +516,9 @@ fn ext_change(wv: &WebView, proxy: EventLoopProxy<AppEvent>, id: String, action:
 #[cfg(not(windows))]
 fn ext_change(_wv: &WebView, _proxy: EventLoopProxy<AppEvent>, _id: String, _action: &'static str) {}
 
+fn vtabs_width() -> f64 {
+    VTABS_W.load(std::sync::atomic::Ordering::Relaxed) as f64
+}
 fn chrome_bar_height() -> f64 {
     f64::from_bits(CHROME_BAR_H_BITS.load(std::sync::atomic::Ordering::Relaxed))
 }
@@ -3003,6 +3016,10 @@ struct MaxButton {
     /// always keeps its full size, so showing or hiding the New Tab page and the popovers never
     /// resizes it (a resize draws an empty frame); a window region clips it instead.
     clip_h: i32,
+    /// Vertical tab rail width, physical px (0 = tabs on top): shown under the toolbar on the left.
+    rail_w: i32,
+    /// The rail while it is widened over the page (pointer over it), physical px; 0 otherwise.
+    rail_over: i32,
 }
 /// Timer that steps the maximize button's theme fade (one per window, on the window itself).
 const MAXBTN_FADE_TIMER: usize = 0x5B17;
@@ -3087,15 +3104,17 @@ fn set_chrome_host(main: isize, host: isize) {
 }
 
 /// Shows only the top `h` logical px of the toolbar web view (see `MaxButton::clip_h`).
-fn clip_chrome_view(window: &Window, h: f64) {
+fn clip_chrome_view(window: &Window, h: f64, rail_w: f64) {
     #[cfg(windows)]
     {
         use tao::platform::windows::WindowExtWindows;
         let main = window.hwnd() as isize;
         let px = (h * window.scale_factor()).round() as i32;
+        let rail_px = (rail_w * window.scale_factor()).round() as i32;
         let changed = with_max_button(main, |b| {
-            let c = b.clip_h != px;
+            let c = b.clip_h != px || b.rail_w != rail_px;
             b.clip_h = px;
+            b.rail_w = rail_px;
             c
         });
         if changed {
@@ -3103,7 +3122,27 @@ fn clip_chrome_view(window: &Window, h: f64) {
         }
     }
     #[cfg(not(windows))]
-    let _ = (window, h);
+    let _ = (window, h, rail_w);
+}
+/// Vertical tabs: while the pointer is over the icon rail it widens over the page (titles shown)
+/// without moving the page; the toolbar view must then take the mouse in that wider strip.
+fn set_rail_overlay(window: &Window, w: f64) {
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        let main = window.hwnd() as isize;
+        let px = (w * window.scale_factor()).round() as i32;
+        let changed = with_max_button(main, |b| {
+            let c = b.rail_over != px;
+            b.rail_over = px;
+            c
+        });
+        if changed {
+            apply_max_button_hole(main);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, w);
 }
 fn forget_window_native(main: isize) {
     MAX_BUTTONS.lock().unwrap_or_else(|e| e.into_inner()).retain(|e| e.0 != main);
@@ -3202,7 +3241,7 @@ fn paint_max_button(main: windows::Win32::Foundation::HWND, hdc: windows::Win32:
 #[cfg(windows)]
 fn apply_max_button_hole(main_hwnd: isize) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, InvalidateRect, SetWindowRgn, RGN_DIFF};
+    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, InvalidateRect, SetWindowRgn, RGN_DIFF, RGN_OR};
     let host = chrome_host_of(main_hwnd);
     if host == 0 {
         return;
@@ -3210,6 +3249,14 @@ fn apply_max_button_hole(main_hwnd: isize) {
     let b = with_max_button(main_hwnd, |b| *b);
     unsafe {
         let all = CreateRectRgn(0, 0, 32000, if b.clip_h > 0 { b.clip_h } else { 32000 });
+        // Vertical tabs: the rail down the left edge is part of the toolbar view too (wider while
+        // it is widened over the page).
+        let rail = b.rail_w.max(b.rail_over);
+        if rail > 0 && b.clip_h > 0 {
+            let strip = CreateRectRgn(0, 0, rail, 32000);
+            CombineRgn(all, all, strip, RGN_OR);
+            let _ = DeleteObject(strip);
+        }
         if b.active && b.rect.2 > b.rect.0 && b.rect.3 > b.rect.1 {
             let hole = CreateRectRgn(b.rect.0, b.rect.1, b.rect.2, b.rect.3);
             CombineRgn(all, all, hole, RGN_DIFF);
@@ -3691,6 +3738,8 @@ fn layout_webviews(
     let grip = if is_max { 0.0 } else { 3.0 };
 
     let top_bar_h = if is_fs { 0.0 } else { chrome_bar_height() };
+    // Vertical tabs: the rail takes the left edge under the toolbar; pages start after it.
+    let rail_w = if is_fs { 0.0 } else { vtabs_width().min((w - grip * 2.0 - 200.0).max(0.0)) };
     let inner_w = (w - grip * 2.0).max(1.0);
     let inner_h = (h - grip).max(200.0);
     let content_h = (inner_h - top_bar_h).max(80.0);
@@ -3768,7 +3817,7 @@ fn layout_webviews(
             position: LogicalPosition::new(grip, 0.0).into(),
             size: LogicalSize::new(inner_w, inner_h).into(),
         });
-        clip_chrome_view(window, chrome_h);
+        clip_chrome_view(window, chrome_h, rail_w);
     };
     let last_h = CHROME_LAST_H.with(|c| c.replace(chrome_h));
     let chrome_grows = chrome_h >= last_h;
@@ -3777,25 +3826,26 @@ fn layout_webviews(
     }
 
     // Full-width webpage (zero splitting): Menu & Downloads float over the live webpage at 10% transparency.
-    let web_w = inner_w;
+    let web_w = (inner_w - rail_w).max(1.0);
+    let web_x = grip + rail_w;
 
     let mut placements: Vec<(usize, f64, f64)> = Vec::new(); // (tab index, x, width) of visible tabs
     if let Some(s_idx) = valid_split {
         let half_w = ((web_w - 2.0) / 2.0).max(100.0);
         if page_tab(active_idx) {
-            placements.push((active_idx, grip, half_w));
+            placements.push((active_idx, web_x, half_w));
         }
         if page_tab(s_idx) {
-            placements.push((s_idx, grip + half_w + 2.0, half_w));
+            placements.push((s_idx, web_x + half_w + 2.0, half_w));
         }
     } else {
         if page_tab(active_idx) {
-            placements.push((active_idx, grip, web_w));
+            placements.push((active_idx, web_x, web_w));
         }
         // The previous page stays drawn underneath (only one page wide, never in full screen).
         if let Some(pi) = prev_idx {
             if !is_fs && (!is_home || wait_home) {
-                placements.push((pi, grip, web_w));
+                placements.push((pi, web_x, web_w));
             }
         }
     }
@@ -3879,11 +3929,11 @@ fn layout_webviews(
                 let _ = peek.webview.set_visible(false);
                 return;
             }
-            let side = (inner_w * 0.07).clamp(24.0, 140.0);
+            let side = (web_w * 0.07).clamp(24.0, 140.0);
             let header = 46.0;
-            let x = grip + side;
+            let x = web_x + side;
             let y = top_bar_h + 14.0 + header;
-            let pw = (inner_w - side * 2.0).max(200.0);
+            let pw = (web_w - side * 2.0).max(200.0);
             let ph = (inner_h - y - 18.0).max(120.0);
             PEEK_RECT.with(|r| r.set([x, y, pw, ph]));
             let _ = peek.webview.set_bounds(Rect {
@@ -3953,6 +4003,10 @@ fn main() -> wry::Result<()> {
 
     let ipc_token = generate_ipc_token();
     let mut global_settings = BrowserStorage::load_global_settings();
+    // The first layout already leaves room for the tab rail (the chrome UI confirms it later).
+    if global_settings.vertical_tabs {
+        VTABS_W.store(if global_settings.vertical_tabs_open { 232 } else { 48 }, Ordering::Relaxed);
+    }
     // full_dark_mode is the effective theme for this run (System follows Windows).
     global_settings.full_dark_mode = state::effective_dark(&global_settings.theme_mode, system_prefers_dark());
     https_guard::global().set_enabled(global_settings.https_only);
@@ -6684,6 +6738,8 @@ fn main() -> wry::Result<()> {
                         "strip_tracking" => global_settings.strip_tracking_params = !global_settings.strip_tracking_params,
                         "block_popups" => global_settings.block_popups = !global_settings.block_popups,
                         "favorites_bar" => global_settings.show_favorites_bar = !global_settings.show_favorites_bar,
+                        "vertical_tabs" => global_settings.vertical_tabs = !global_settings.vertical_tabs,
+                        "vertical_tabs_open" => global_settings.vertical_tabs_open = !global_settings.vertical_tabs_open,
                         "peek_links" => {
                             global_settings.peek_links = !global_settings.peek_links;
                             let js = format!("window.__shunnoPeekOn = {};", global_settings.peek_links);
@@ -7538,6 +7594,17 @@ fn main() -> wry::Result<()> {
                     let _ = BrowserStorage::export_portable_txt_bookmarks(&bookmarks);
                 } else if cmd == "IMPORT_TXT_BOOKMARKS" {
                     let _ = BrowserStorage::import_portable_txt_bookmarks(&mut bookmarks);
+                } else if let Some(v) = cmd.strip_prefix("VTABS_W:") {
+                    let w = vtabs_width_ok(v.trim().parse::<u32>().unwrap_or(0));
+                    if VTABS_W.swap(w, Ordering::Relaxed) != w {
+                        // Other windows take the new width when they are next brought forward.
+                        layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
+                    }
+                    return;
+                } else if let Some(v) = cmd.strip_prefix("VTABS_OVER:") {
+                    let w = v.trim().parse::<u32>().unwrap_or(0).min(400) as f64;
+                    set_rail_overlay(&window, if VTABS_W.load(Ordering::Relaxed) > 0 && !is_fullscreen { w } else { 0.0 });
+                    return;
                 } else if let Some(h) = cmd.strip_prefix("CHROME_H:") {
                     if let Ok(h) = h.trim().parse::<f64>() {
                         let h = h.clamp(40.0, 200.0).round();

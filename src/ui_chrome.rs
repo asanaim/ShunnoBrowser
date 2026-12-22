@@ -1006,6 +1006,60 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     color: var(--muted); font-size: 9px; cursor: pointer; opacity: 0; box-shadow: 0 1px 4px rgba(0,0,0,.2); transition: opacity var(--dur-fast); z-index: 1; }
   .fav-tile:hover .fav-x { opacity: 1; }
   .fav-x:hover { color: var(--red); }
+  /* Vertical tabs (Chrome's "Show tabs to the side"): a rail down the left edge under the toolbar.
+     Icons only, or with titles (button at its top); the icon rail widens over the page while the
+     pointer rests on it. The window places pages right of the rail (VTABS_W, same widths). */
+  #vtab-rail { display: none; }
+  body.vtabs { --vr-w: 48px; }
+  body.vtabs.vt-open { --vr-w: 232px; }
+  /* Narrow window: the expanded rail falls back to icons (the window uses the same 640 px rule). */
+  @media (max-width: 639px) { body.vtabs.vt-open { --vr-w: 48px; } body.vtabs.vt-open:not(.vt-peek) #vtab-rail :is(.tab-title, .tab-close, .tab-audio, .vt-label) { display: none; } body.vtabs.vt-open:not(.vt-peek) #vtab-rail .tab { justify-content: center; padding: 0 !important; gap: 0; } body.vtabs.vt-open:not(.vt-peek) #vtab-rail .vt-row { justify-content: center; padding: 0; } body.vtabs.vt-open:not(.vt-peek) .vt-head { flex-direction: column; } }
+  body.vtabs #vtab-rail {
+    display: flex; flex-direction: column; gap: 4px; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0;
+    width: var(--vr-w); box-sizing: border-box; padding: 6px 6px 8px; background: var(--tab-bg);
+    border-right: 1px solid var(--border); z-index: 19; overflow: hidden;
+    transition: width 0.22s var(--ease-fluid), box-shadow 0.22s var(--ease-fluid);
+  }
+  body.vtabs.vt-peek #vtab-rail { width: 232px; box-shadow: 8px 0 28px rgba(0, 0, 0, 0.16); }
+  body.fullscreen #vtab-rail { display: none !important; }
+  body.vtabs .tab-bar { display: none; }
+  body.vtabs .home-canvas { margin-left: var(--vr-w); }
+  /* The tab strip row is gone: the window controls end the toolbar row, whose empty space drags the window. */
+  body.vtabs .nav-bar { grid-template-columns: minmax(max-content, 1fr) minmax(240px, var(--bar-w)) minmax(max-content, 1fr) auto; padding-right: 8px; }
+  @media (max-width: 760px) { body.vtabs .nav-bar { grid-template-columns: auto minmax(0, 1fr) auto auto; } }
+  body.vtabs .nav-bar .win-controls { justify-self: end; }
+  .vt-head { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 0 1px 4px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
+  .vt-head .brand-emblem { margin-left: auto; width: 28px; height: 28px; }
+  .vt-head .brand-emblem svg { width: 24px; height: 24px; }
+  .vt-row { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; flex-shrink: 0; padding: 0 9px; box-sizing: border-box;
+    border: none; border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden;
+    transition: background 0.16s ease, transform 0.16s var(--ease-fluid); }
+  .vt-row:hover { background: rgba(128, 128, 128, 0.14); }
+  .vt-row:active { transform: scale(0.97); }
+  .vt-row svg { flex-shrink: 0; }
+  .vt-foot { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
+  #vtab-rail #tabs-container { flex: 1 1 auto !important; flex-direction: column; align-items: stretch; gap: 2px; height: auto; min-height: 0;
+    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-mask-image: none; mask-image: none; transition: none; }
+  #vtab-rail .tab { flex: 0 0 auto !important; width: 100%; max-width: none !important; min-width: 0 !important; height: 34px; padding: 0 6px 0 9px !important; gap: 9px; justify-content: flex-start; }
+  #vtab-rail .tab::before { display: none; }
+  body.vtabs:is(.vt-open, .vt-peek) #vtab-rail .tab.pinned .tab-title { display: block; }
+  #vtab-rail .tab.is-new { animation: vtabEnter 0.22s var(--ease-fluid); }
+  @keyframes vtabEnter { from { height: 0; opacity: 0; } }
+  #vtab-rail .tab.closing { height: 0 !important; max-width: none !important; opacity: 0; margin: 0 !important;
+    transition: height 0.2s var(--ease-fluid), opacity 0.14s ease; }
+  #vtab-rail .tab.drag-over-left { box-shadow: inset 0 2px 0 var(--blue); }
+  #vtab-rail .tab.drag-over-right { box-shadow: inset 0 -2px 0 var(--blue); }
+  #vtab-rail .tg-chip { max-width: none; width: 100%; box-sizing: border-box; height: 26px; }
+  /* Icons only. */
+  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .tab { justify-content: center; padding: 0 !important; gap: 0; }
+  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail :is(.tab-title, .tab-close, .tab-audio, .vt-label) { display: none; }
+  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .vt-row { justify-content: center; padding: 0; }
+  body.vtabs:not(.vt-open):not(.vt-peek) .vt-head { flex-direction: column; }
+  body.vtabs:not(.vt-open):not(.vt-peek) .vt-head .brand-emblem { margin-left: 0; }
+  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .tg-chip { justify-content: center; padding: 0; }
+  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .tg-chip :is(.nm, .ct) { display: none; }
+  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .tg-chip:not(:has(.dot))::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--tg); }
+  .floating-sheet.from-side .sheet-caret { display: none; }
 </style>
 </head>
 <body>
@@ -1086,6 +1140,22 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     <!-- 3. Favorites bar (Safari: off by default; shows the Favorites folder on web pages). -->
     <div class="bookmarks-strip" id="bookmarks-strip" style="display:none"></div>
   </div>
+  <!-- Vertical tabs rail (shown with body.vtabs); the tab list and the tab search button move in here. -->
+  <aside id="vtab-rail" aria-label="Tabs">
+    <div class="vt-head" id="vt-head">
+      <button class="tb" id="vt-toggle" onclick="toggleVtabsOpen()" title="Expand tabs">
+        <svg viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.75" y="2.25" width="16.5" height="13.5" rx="3"/><path d="M7.25 2.5v13"/></svg>
+      </button>
+    </div>
+    <div class="vt-foot" id="vt-foot">
+      <button class="vt-row" onclick="openNewTab()" title="New Tab (Ctrl+T)">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="vt-label">New Tab</span>
+      </button>
+      <button class="vt-row" onclick="send('NEW_INCOGNITO')" title="New Private Tab">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg><span class="vt-label">New Private Tab</span>
+      </button>
+    </div>
+  </aside>
   <div class="engine-menu" id="engine-menu"></div>
   <div class="snap-flyout" id="snap-flyout" onmouseenter="keepSnapOpen()" onmouseleave="scheduleSnapClose()">
     <!-- 1. 50 / 50 -->
@@ -2036,6 +2106,20 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const vw = window.innerWidth, vh = window.innerHeight;
     const w = Math.min(sheet.offsetWidth || 430, vw - 24);
     const isMenu = activeDrawer === 'tabmenu' || activeDrawer === 'groupmenu';
+    // Opened from the vertical tab rail: beside the rail, level with what was clicked.
+    const rail = document.getElementById('vtab-rail');
+    const fromSide = vtOn && !!rail && rail.contains(anchor);
+    sheet.classList.toggle('from-side', fromSide);
+    if (fromSide) {
+      const sl = Math.round(rail.getBoundingClientRect().right + 8);
+      const sh = sheet.offsetHeight || 300;
+      const st = Math.max(12, Math.min(Math.round(r.top - 6), vh - Math.min(sh, vh - 24) - 12));
+      sheet.style.left = Math.max(12, Math.min(sl, vw - w - 12)) + 'px';
+      sheet.style.top = st + 'px';
+      sheet.style.maxHeight = Math.max(160, vh - st - 14) + 'px';
+      sheet.style.transformOrigin = '0 ' + Math.max(0, Math.round(r.top + r.height / 2 - st)) + 'px';
+      return;
+    }
     let left = isMenu ? Math.round(r.left - 4) : Math.round(r.right - w + 4);
     left = Math.max(12, Math.min(left, vw - w - 12));
     const top = Math.round(r.bottom + 10);
@@ -2100,6 +2184,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function closeDrawer() {
     if (!activeDrawer) return;
     activeDrawer = null;
+    const vr = document.getElementById('vtab-rail');
+    if (vr && document.body.classList.contains('vt-peek') && !vr.matches(':hover')) vtPeekEnd();
     document.querySelectorAll('.tb.open').forEach(b => b.classList.remove('open'));
     const drawer = document.getElementById('drawer');
     const sheet = document.getElementById('floating-sheet');
@@ -2301,7 +2387,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         ev.preventDefault();
         if (draggedTabIdx === null || draggedTabIdx === idx) return;
         const rect = el.getBoundingClientRect();
-        const isRight = (ev.clientX - rect.left) > (rect.width / 2);
+        // In the vertical rail, "right" means the lower half (drop after this tab).
+        const isRight = vtOn ? (ev.clientY - rect.top) > (rect.height / 2) : (ev.clientX - rect.left) > (rect.width / 2);
         el.classList.toggle('drag-over-right', isRight);
         el.classList.toggle('drag-over-left', !isRight);
       };
@@ -2321,8 +2408,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         draggedTabIdx = null;
         el.classList.remove('drag-over-left', 'drag-over-right');
         // Dropped well away from the tab bar, where nothing took it: tear the tab off into a new window.
-        const bar = document.getElementById('tab-bar').getBoundingClientRect();
-        const away = ev.clientY > bar.bottom + 40 || ev.clientY < -20 || ev.clientX < -20 || ev.clientX > window.innerWidth + 20;
+        const bar = document.getElementById(vtOn ? 'vtab-rail' : 'tab-bar').getBoundingClientRect();
+        const away = vtOn
+          ? ev.clientX > bar.right + 40 || ev.clientX < -20 || ev.clientY < -20 || ev.clientY > window.innerHeight + 20
+          : ev.clientY > bar.bottom + 40 || ev.clientY < -20 || ev.clientX < -20 || ev.clientX > window.innerWidth + 20;
         const st = window.__shunnoLastState;
         if (from !== null && ev.dataTransfer && ev.dataTransfer.dropEffect === 'none' && away && st && st.tabs.length > 1) {
           const dpr = window.devicePixelRatio || 1;
@@ -2402,11 +2491,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   function foldAwayTab(el) {
     if (el.classList.contains('closing')) return;
-    const w = el.getBoundingClientRect().width;
-    el.style.flex = `0 0 ${w}px`;
-    el.style.minWidth = el.style.maxWidth = `${w}px`;
-    void el.offsetWidth;
-    el.style.flex = el.style.minWidth = el.style.maxWidth = '';
+    if (!vtOn) {
+      const w = el.getBoundingClientRect().width;
+      el.style.flex = `0 0 ${w}px`;
+      el.style.minWidth = el.style.maxWidth = `${w}px`;
+      void el.offsetWidth;
+      el.style.flex = el.style.minWidth = el.style.maxWidth = '';
+    }
     el.classList.add('closing');
     el.dataset.tabId = '';
     el.removeAttribute('data-tab-id');
@@ -2419,7 +2510,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const pos = live.indexOf(el);
     // As in Chrome: closing the last tab does not hold the others' widths (the next close button is
     // not under the pointer), so they stretch at once.
-    if (pos !== live.length - 1) lockTabWidths();
+    if (pos !== live.length - 1 && !vtOn) lockTabWidths();
     // The neighbour that becomes current is shown as current now; the window confirms it a moment later.
     if (el.classList.contains('active')) {
       const next = live[pos + 1] || live[pos - 1];
@@ -2435,6 +2526,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function revealActiveTab(smooth) {
     const tc = document.getElementById('tabs-container');
     const a = tc.querySelector('.tab.active');
+    if (a && vtOn) {
+      if (tc.scrollHeight <= tc.clientHeight) return;
+      const pad = 8, t = a.offsetTop, b = t + a.offsetHeight; // the list is the tabs' offset parent
+      let to = null;
+      if (t - pad < tc.scrollTop) to = t - pad;
+      else if (b + pad > tc.scrollTop + tc.clientHeight) to = b + pad - tc.clientHeight;
+      if (to !== null) tc.scrollTo({ top: Math.max(0, to), behavior: smooth ? 'smooth' : 'auto' });
+      return;
+    }
     if (!a || tc.scrollWidth <= tc.clientWidth) return;
     const pad = 28;
     const l = a.offsetLeft, r = l + a.offsetWidth;
@@ -2446,6 +2546,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function updateTabFades() {
     const tc = document.getElementById('tabs-container');
     if (!tc) return;
+    if (vtOn) { tc.classList.remove('fade-l', 'fade-r'); return; }
     const over = tc.scrollWidth > tc.clientWidth + 1;
     tc.classList.toggle('fade-l', over && tc.scrollLeft > 1);
     tc.classList.toggle('fade-r', over && tc.scrollLeft < tc.scrollWidth - tc.clientWidth - 1);
@@ -2484,6 +2585,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function sizeTabStrip() {
     const tc = document.getElementById('tabs-container');
     if (!tc || tabWidthsLocked) return;
+    if (vtOn) { tc.style.flexBasis = ''; return; }
     let want = 0, n = 0;
     tc.querySelectorAll('.tab:not(.closing):not(.tg-hidden)').forEach(el => { want += el.classList.contains('pinned') ? 36 : 240; n++; });
     tc.querySelectorAll('.tg-chip').forEach(c => { want += c.getBoundingClientRect().width; n++; });
@@ -2492,6 +2594,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function markNarrowTabs() {
     const tc = document.getElementById('tabs-container');
     sizeTabStrip();
+    if (vtOn) {
+      // The rail decides icons only or titles for all tabs alike.
+      if (tc) tc.classList.remove('crowded', 'fade-l', 'fade-r');
+      document.querySelectorAll('#tabs-container .tab').forEach(el => { delete el.dataset.narrow; delete el.dataset.tight; });
+      return;
+    }
     if (tc && !tabWidthsLocked) {
       const live = tc.querySelectorAll('.tab:not(.closing):not(.pinned):not(.tg-hidden)').length;
       tc.classList.toggle('crowded', live > 0 && tc.clientWidth / live < 150);
@@ -2655,6 +2763,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     });
     h += '<div class="ctx-sep"></div>';
     h += ctxRow(t.muted ? 'Unmute Tab' : 'Mute Tab', `send('TOGGLE_MUTE_TAB:${idx}')`);
+    h += ctxRow(vtOn ? 'Show Tabs at the Top' : 'Show Tabs to the Side', `closeDrawer(); send('TOGGLE_GLOBAL:vertical_tabs')`);
     h += ctxRow('Close Tab', `send('CLOSE_TAB:${idx}')`, { danger: true });
     document.getElementById('tabmenu-body').innerHTML = h;
     if (activeDrawer === 'tabmenu') closeDrawer();
@@ -2844,6 +2953,94 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     send('IMPORT_BROWSER:' + i + ':' + what);
   }
 
+
+  // Vertical tabs. The tab list, the tab search button and the window controls move into place
+  // (and back); everything that renders tabs keeps working on the same elements.
+  let vtOn = false, vtSentW = -1;
+  const vtHome = [];
+  function vtMove(el, dest, before) {
+    if (!el || !dest) return;
+    vtHome.push([el, el.parentNode, el.nextSibling]);
+    dest.insertBefore(el, before || null);
+  }
+  function vtWidth() { return vtOn ? (document.body.classList.contains('vt-open') && window.innerWidth >= 640 ? 232 : 48) : 0; }
+  window.addEventListener('resize', () => { if (vtOn) vtReport(); });
+  function vtReport() {
+    const w = vtWidth();
+    if (w !== vtSentW) { vtSentW = w; send('VTABS_W:' + w); }
+  }
+  function applyVerticalTabs(st) {
+    const g = (st && st.global) || {};
+    const on = !!g.vertical_tabs;
+    if (on !== vtOn) {
+      vtOn = on;
+      vtPeekEnd(true);
+      if (on) {
+        const rail = document.getElementById('vtab-rail');
+        vtMove(document.getElementById('btn-tabsearch'), document.getElementById('vt-head'));
+        vtMove(document.getElementById('tabs-container'), rail, document.getElementById('vt-foot'));
+        vtMove(document.querySelector('.tab-bar .win-controls'), document.querySelector('.nav-bar'));
+      } else {
+        while (vtHome.length) {
+          const [el, parent, next] = vtHome.pop();
+          parent.insertBefore(el, next && next.parentNode === parent ? next : null);
+        }
+      }
+      document.body.classList.toggle('vtabs', on);
+      document.getElementById('tabs-container').style.flexBasis = '';
+      requestAnimationFrame(() => { markNarrowTabs(); updateTabFades(); revealActiveTab(false); reportMaxButton(); if (activeDrawer) positionSheet(); });
+    }
+    if (!vtTogglePending) document.body.classList.toggle('vt-open', on && !!g.vertical_tabs_open);
+    vtTogglePending = false;
+    const tg = document.getElementById('vt-toggle');
+    if (tg) tg.title = document.body.classList.contains('vt-open') ? 'Collapse tabs' : 'Expand tabs';
+    vtReport();
+  }
+  let vtTogglePending = false;
+  function toggleVtabsOpen() {
+    vtPeekEnd(true);
+    document.body.classList.toggle('vt-open');
+    vtTogglePending = true;
+    vtReport();
+    send('TOGGLE_GLOBAL:vertical_tabs_open');
+  }
+  // The icon rail widens over the page while the pointer rests on it (the page does not move).
+  let vtPeekTimer = null, vtPeekOff = null;
+  function vtPeekEnd(now) {
+    clearTimeout(vtPeekTimer); vtPeekTimer = null;
+    if (!document.body.classList.contains('vt-peek')) return;
+    document.body.classList.remove('vt-peek');
+    clearTimeout(vtPeekOff);
+    // The window keeps the wide strip until the rail has narrowed (0.22 s).
+    if (now) send('VTABS_OVER:0'); else vtPeekOff = setTimeout(() => send('VTABS_OVER:0'), 240);
+  }
+  (function vtabRailInput() {
+    const start = () => {
+      const rail = document.getElementById('vtab-rail');
+      const nav = document.querySelector('.nav-bar');
+      if (!rail || !nav) return;
+      rail.addEventListener('mouseenter', () => {
+        if (!vtOn || vtWidth() === 232 || document.body.classList.contains('vt-peek')) return;
+        clearTimeout(vtPeekOff); clearTimeout(vtPeekTimer);
+        vtPeekTimer = setTimeout(() => {
+          vtPeekTimer = null;
+          if (!vtOn || vtWidth() === 232) return;
+          send('VTABS_OVER:232');
+          requestAnimationFrame(() => document.body.classList.add('vt-peek'));
+        }, 400);
+      });
+      rail.addEventListener('mouseleave', () => {
+        if (activeDrawer === 'tabmenu' || activeDrawer === 'groupmenu' || activeDrawer === 'tabsearch') { clearTimeout(vtPeekTimer); return; }
+        vtPeekEnd(false);
+      });
+      // Empty space in the rail and in the toolbar row moves the window, as the tab strip did.
+      const drag = (e) => { if (e.button === 0 && (e.target === nav || e.target.classList.contains('nav-group'))) send('WIN_DRAG'); };
+      nav.addEventListener('mousedown', (e) => { if (vtOn) drag(e); });
+      nav.addEventListener('dblclick', (e) => { if (vtOn && (e.target === nav || e.target.classList.contains('nav-group'))) send('WIN_MAXIMIZE'); });
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+  })();
+
   // Report the toolbar's real height so the native layer places web pages flush beneath it.
   (function reportChromeHeight() {
     let last = 0;
@@ -2851,7 +3048,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       const shell = document.querySelector('.chrome-shell');
       if (!shell) return;
       const h = Math.ceil(shell.getBoundingClientRect().bottom);
-      if (h > 0 && h !== last) { last = h; send('CHROME_H:' + h); }
+      if (h > 0 && h !== last) { last = h; document.documentElement.style.setProperty('--shell-h', h + 'px'); send('CHROME_H:' + h); }
     };
     const start = () => {
       const shell = document.querySelector('.chrome-shell');
@@ -3354,6 +3551,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       findBadge.textContent = (state.find_current || 0) + ' / ' + (state.find_total || 0);
     }
 
+    applyVerticalTabs(state);
     // Static, flicker-free tab updates
     syncTabsStatic(state.tabs, state.active_tab);
 
@@ -3495,7 +3693,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ['save_passwords', '🔑 Save Passwords', state.global.save_passwords],
       ['strict_tracking', '🛡️ Strict Tracking', state.global.strict_tracking],
       ['peek_links', '👁️ Shift-Click Peek', state.global.peek_links],
-      ['favorites_bar', '★ Bookmarks Bar', state.global.show_favorites_bar]
+      ['favorites_bar', '★ Bookmarks Bar', state.global.show_favorites_bar],
+      ['vertical_tabs', '▥ Vertical Tabs', state.global.vertical_tabs]
     ];
     const mode = state.global.theme_mode || 'system';
     document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
