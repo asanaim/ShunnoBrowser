@@ -1,3 +1,14 @@
+## v2.49.6
+
+### Changed
+- YouTube and ad blocking now follow Brave's own setup (brave/adblock-resources list catalog and brave-core-crx-packager, checked 2026-12-22):
+  - Brave's default lists are on by default: "Brave Default Adblock Filters" (uBlock Origin filters 2020 to 2026, general, badware, resource abuse, unbreak, quick fixes, link shorteners, EasyList, URLhaus, Brave unbreak, specific, social, Android, sugarcoat), "Brave Default Privacy Filters" (EasyPrivacy, uBlock Privacy), "Brave First Party Adblock Filters", Brave's cookie notice blocker and mobile app promo blocker. Existing choices get these added once; EasyList, EasyPrivacy and uBlock's lists show as contained in them. Brave's iOS-only list is left out.
+  - Brave's default lists may use uBlock Origin's trusted scriptlets (Brave's `permission_mask: 1`); other lists and My filters may not.
+  - Brave's first-party protection (its default Standard mode): the default lists do not block a site's own requests. On YouTube this lets YouTube's own statistics and ad pings through, as in Brave; third-party ad servers stay blocked.
+  - Filter list scriptlets now run on YouTube (they were skipped there). Shunno's own YouTube ad code is switched off, and so are its extra exceptions; uBlock Origin's YouTube rules from Brave's lists do the work, as in Brave. The download button's stream detection and the ad skipper stay.
+  - Scriptlets come from a resources file built the way Brave builds its "Ad Block Resources" component (uBlock Origin 1.78.0 scriptlets and redirect resources plus Brave's resources.json at a pinned commit). CI builds it on main, signs it with the update key and publishes it next to the EXE; the browser downloads it with the lists and uses it only if the signature matches. Until then Shunno's own smaller scriptlet set is used.
+- Vertical tabs: the rail and the pages now move together, one step per frame, when the rail opens or closes (0.15 s); hovering the icon rail widens it after 0.15 s (was 0.4 s); titles fade instead of switching; New Tab and New Private Tab sit right after the last tab and scroll with the list.
+
 ## v2.49.5
 
 ### Added

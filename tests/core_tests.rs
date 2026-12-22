@@ -1010,14 +1010,25 @@ fn favorites_bar_follows_the_setting_on_new_tab() {
 fn filter_catalog_and_settings_are_sane() {
     let ids: std::collections::HashSet<&str> = blocker::CATALOG.iter().map(|l| l.id).collect();
     assert_eq!(ids.len(), blocker::CATALOG.len(), "list ids are unique");
-    assert!(blocker::CATALOG.iter().all(|l| l.url.starts_with("https://")));
+    assert!(blocker::CATALOG.iter().all(|l| !l.urls.is_empty() && l.urls.iter().all(|u| u.starts_with("https://"))));
     let d = blocker::FilterSettings::default();
-    assert_eq!(d.enabled, vec!["easylist".to_string(), "easyprivacy".to_string()], "defaults unchanged from v2.30");
+    // Brave's default lists (desktop): the same five Brave turns on, nothing else.
+    assert_eq!(d.enabled, blocker::BRAVE_DEFAULT_IDS.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+    assert_eq!(blocker::BRAVE_DEFAULT_ADBLOCK.len(), 22, "Brave Default Adblock Filters: 22 sources");
     let odd = blocker::FilterSettings { enabled: vec!["easyprivacy".into(), "nope".into(), "easylist".into()], interval_days: 3, ..d.clone() }.normalized();
     assert_eq!(odd.enabled, vec!["easylist".to_string(), "easyprivacy".to_string()]);
     assert_eq!(odd.interval_days, 4);
+    // A file without settings is the default; a choice from before gets Brave's lists added once.
     let old: blocker::FilterSettings = serde_json::from_str("{}").unwrap();
-    assert_eq!(old, d);
+    assert_eq!(old.normalized(), d);
+    let v1: blocker::FilterSettings = serde_json::from_str(r#"{"enabled":["easylist","easyprivacy","indianlist"]}"#).unwrap();
+    let v1 = v1.normalized();
+    assert!(v1.is_on("indianlist") && blocker::BRAVE_DEFAULT_IDS.iter().all(|id| v1.is_on(id)));
+    assert_eq!(v1.effective().iter().filter(|id| **id == "easylist" || **id == "easyprivacy").count(), 0, "contained in Brave's lists");
+    let none: blocker::FilterSettings = serde_json::from_str(r#"{"enabled":[]}"#).unwrap();
+    assert!(none.normalized().enabled.is_empty(), "no lists chosen stays no lists");
+    let later = blocker::FilterSettings { enabled: vec!["easylist".into()], catalog_rev: blocker::CATALOG_REV, ..d.clone() }.normalized();
+    assert_eq!(later.enabled, vec!["easylist".to_string()], "added only once");
 }
 
 #[test]
@@ -1306,7 +1317,8 @@ fn reload_sits_beside_forward_and_toolbar_glyphs_match() {
 fn youtube_recovers_from_a_playback_error_by_itself() {
     let js = include_str!("../assets/js/content_guard.js");
     assert!(js.contains("const YT_SAFE_KEY = 'shunno_yt_safe'"));
-    assert!(js.matches("if (isYouTube && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON))").count() == 1);
+    // Kept for Shunno's own YouTube code, which is off (YT_OWN, Brave's way instead).
+    assert!(js.matches("if (isYouTube && YT_OWN && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON))").count() == 1);
     assert!(js.contains("YT_ERROR_RE") && js.contains("location.reload()"));
 }
 
@@ -1519,8 +1531,6 @@ example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
     let page = scriptlets::page_script("example.com", &code).unwrap();
     assert!(page.contains("location.hostname!==\"example.com\"") && page.contains("window.top!==window"));
     assert!(scriptlets::page_script("example.com", "  ").is_none());
-    assert!(scriptlets::skip_host("www.youtube.com") && scriptlets::skip_host("music.youtube.com"));
-    assert!(!scriptlets::skip_host("notyoutube.com"));
     for n in ["set.js", "aopr.js", "acis.js", "nostif.js", "nano-stb.js", "rmnt.js", "jpfr.js", "aeld.js", "nowoif.js"] {
         assert!(scriptlets::names().contains(&n), "{n}");
     }
@@ -1760,10 +1770,6 @@ fn youtube_follows_ublock_chromium_rules() {
     // No JS fingerprint changes on YouTube; ad media with a stale expiry is blocked.
     assert!(g.contains("!/(^|\\.)(youtube\\.com|youtube-nocookie\\.com)$/i.test(location.hostname)"));
     assert!(g.contains("function ytAdSegment(str)"));
-    // Built in exceptions from uBlock's quick fixes.
-    assert!(blocker::SHUNNO_FIXES.contains("youtube.com#@##player-ads"));
-    let (e, _) = blocker::build_engine(&["youtube.com###player-ads".to_string()]);
-    assert!(!blocker::cosmetic_css_for(&e, "https://www.youtube.com/watch?v=x", &[], &[]).contains("#player-ads"));
 }
 
 #[test]
@@ -1842,7 +1848,7 @@ fn vertical_tabs_rail_is_placed_by_the_window_and_persisted() {
     assert!(main.contains("\"vertical_tabs\" => global_settings.vertical_tabs = !global_settings.vertical_tabs,"));
     assert!(main.contains("\"vertical_tabs_open\" => global_settings.vertical_tabs_open = !global_settings.vertical_tabs_open,"));
     // Only the widths the UI draws are accepted; pages start after the rail, none in full screen.
-    assert!(main.contains("48 | 232 => w,"));
+    assert!(main.contains("fn vtabs_width_ok(w: u32) -> u32 {\n    w.min(400)\n}"), "any width 0 to 400: the UI animates frame by frame");
     assert!(ui.contains("? 232 : 48) : 0;"));
     assert!(main.contains("let rail_w = if is_fs { 0.0 } else {"));
     assert!(main.contains("let web_x = grip + rail_w;"));
@@ -1851,8 +1857,91 @@ fn vertical_tabs_rail_is_placed_by_the_window_and_persisted() {
     assert!(main.contains("let rail = b.rail_w.max(b.rail_over);"));
     assert!(main.contains("CombineRgn(all, all, strip, RGN_OR);"));
     // UI: the same tab elements move into the rail and back; menu entries to switch.
-    assert!(ui.contains("vtMove(document.getElementById('tabs-container'), rail, document.getElementById('vt-foot'));"));
+    assert!(ui.contains("vtMove(document.getElementById('tabs-container'), document.getElementById('vt-scroll'), document.getElementById('vt-foot'));"));
     assert!(ui.contains("'Show Tabs at the Top' : 'Show Tabs to the Side'"));
     assert!(ui.contains("['vertical_tabs', '▥ Vertical Tabs', state.global.vertical_tabs]"));
+}
+
+#[test]
+fn youtube_is_handled_like_brave() {
+    use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
+    use adblock::request::Request;
+    let b64 = |s: &str| {
+        const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let d = s.as_bytes();
+        let mut o = String::new();
+        for c in d.chunks(3) {
+            let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+            for i in 0..4 {
+                if i <= c.len() { o.push(T[(n >> (18 - 6 * i) & 63) as usize] as char) } else { o.push('=') }
+            }
+        }
+        o
+    };
+    let res = |name: &str, f: &str, perm: u8| Resource {
+        name: name.into(),
+        aliases: vec![],
+        kind: ResourceType::Mime(MimeType::ApplicationJavascript),
+        content: b64(&format!("function {f}(...a){{}}")),
+        dependencies: vec![],
+        permission: PermissionMask::from_bits(perm),
+    };
+    let resources = vec![res("trusted-replace-xhr-response.js", "trustedReplaceXhrResponse", 1), res("set-constant.js", "setConstant", 0)];
+    let rule = "www.youtube.com##+js(trusted-replace-xhr-response, '\"adPlacements\"', '\"no_ads\"', /playlist\\?list=|\\/player(?:\\?.+)?$|watch\\?[tv]=/)\nwww.youtube.com##+js(set-constant, ytInitialPlayerResponse.adPlacements, undefined)\n";
+    // A trusted list (Brave's default lists) may use uBlock Origin's trusted scriptlets.
+    let (mut e, _) = blocker::Engines::build(&[(rule.to_string(), true)], &[]);
+    e.use_resources(&resources);
+    let code = e.scriptlets("https://www.youtube.com/watch?v=x");
+    assert!(code.contains("trustedReplaceXhrResponse(") && code.contains("setConstant("), "{code}");
+    // An untrusted list (My filters, third-party lists) may not.
+    let (mut u, _) = blocker::Engines::build(&[], &[(rule.to_string(), false)]);
+    u.use_resources(&resources);
+    let code = u.scriptlets("https://www.youtube.com/watch?v=x");
+    assert!(!code.contains("trustedReplaceXhrResponse(") && code.contains("setConstant("), "{code}");
+    // First-party protection (Brave Standard): YouTube's own requests pass the default lists;
+    // the same rule still blocks it as a third-party request.
+    let net = "||youtube.com/api/stats/ads$xhr\n||doubleclick.net^\n";
+    let (e, _) = blocker::Engines::build(&[(net.to_string(), true)], &[]);
+    let first = Request::new("https://www.youtube.com/api/stats/ads?x=1", "https://www.youtube.com/watch?v=x", "xmlhttprequest", "GET").unwrap();
+    let third = Request::new("https://www.youtube.com/api/stats/ads?x=1", "https://news.example/", "xmlhttprequest", "GET").unwrap();
+    let dc = Request::new("https://ad.doubleclick.net/x", "https://www.youtube.com/watch?v=x", "script", "GET").unwrap();
+    assert!(!e.check(&first) && e.check(&third) && e.check(&dc));
+    // Lists without that protection block first-party requests as before.
+    let (r, _) = blocker::Engines::build(&[], &[(net.to_string(), false)]);
+    assert!(r.check(&first));
+    // Engines survive the cache round trip.
+    let back = blocker::Engines::deserialize(&e.serialize()).unwrap();
+    assert!(!back.check(&first) && back.check(&dc));
+    assert!(blocker::Engines::deserialize(&[1, 2, 3]).is_none());
+    // Scriptlets run on YouTube now; Shunno's own YouTube ad code is off.
+    let main = include_str!("../src/main.rs");
+    assert!(!main.contains("skip_host") && main.contains("let code = if pol.adblock && uri.starts_with(\"http\") {"));
+    let g = include_str!("../assets/js/content_guard.js");
+    assert!(g.contains("const YT_OWN = false;"));
+    assert!(g.contains("if (isYouTube && YT_OWN && !ytSafe && ADBLOCK_ON) {"));
+    assert!(g.contains("if (isYouTube && !YT_OWN) return false;"));
+}
+
+#[test]
+fn adblock_resources_are_signed_and_checked() {
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+    let pk = hex::encode(key.verifying_key().to_bytes());
+    let body = br#"[{"name":"set-constant.js","aliases":["set.js"],"kind":{"mime":"application/javascript"},"content":"ZnVuY3Rpb24gc2V0Q29uc3RhbnQoKXt9"}]"#;
+    use ed25519_dalek::Signer;
+    let sig = hex::encode(key.sign(blocker::resources_message(body).as_bytes()).to_bytes());
+    assert!(blocker::verify_resources(body, &sig, &pk));
+    let mut other = body.to_vec();
+    other[3] = b'X';
+    assert!(!blocker::verify_resources(&other, &sig, &pk), "changed file");
+    assert!(!blocker::verify_resources(body, "00", &pk) && !blocker::verify_resources(body, &sig, ""));
+    assert!(blocker::parse_resources(body).is_none(), "too small to be the real set");
+    let signer = include_str!("../src/bin/sign_update.rs");
+    assert!(signer.contains("format!(\"shunno-adblock-resources-v1\\n{}\", hex::encode(Sha256::digest(bytes)))"));
+    let ci = include_str!("../.github/workflows/main.yml");
+    assert!(ci.contains("--branch 1.78.0 https://github.com/gorhill/uBlock") && ci.contains("checkout --quiet 70528df4d81c381d5b8073eabe52f3a9ef64489c"));
+    assert!(ci.contains("release-exe/adblock-resources.json.sig"));
+    // The resources step runs no secret: the key is only in the signing step.
+    let step = ci.split("- name: Build ad block resources").nth(1).unwrap().split("- name: Sign ad block resources").next().unwrap();
+    assert!(!step.contains("secrets."));
 }
 

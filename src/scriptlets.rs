@@ -455,8 +455,3 @@ pub fn page_script(host: &str, injected: &str) -> Option<String> {
     ))
 }
 
-/// YouTube is handled by content_guard's own player code; scriptlets there would act twice.
-pub fn skip_host(host: &str) -> bool {
-    let h = host.trim_start_matches("www.").trim_start_matches("m.");
-    h == "youtube.com" || h.ends_with(".youtube.com") || h == "youtube-nocookie.com" || h == "youtu.be"
-}

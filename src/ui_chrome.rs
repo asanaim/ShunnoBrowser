@@ -1007,58 +1007,55 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .fav-tile:hover .fav-x { opacity: 1; }
   .fav-x:hover { color: var(--red); }
   /* Vertical tabs (Chrome's "Show tabs to the side"): a rail down the left edge under the toolbar.
-     Icons only, or with titles (button at its top); the icon rail widens over the page while the
-     pointer rests on it. The window places pages right of the rail (VTABS_W, same widths). */
+     Icons only (48 px) or with titles (232 px). Its width (--vr-w) is set frame by frame by script,
+     together with the window's page edge (VTABS_W), so rail and page move as one. Icons keep their
+     place at every width (centred in the 48 px rail); titles fade in and out and are clipped.
+     Resting the pointer on the icon rail widens it over the page without moving the page. */
   #vtab-rail { display: none; }
-  body.vtabs { --vr-w: 48px; }
-  body.vtabs.vt-open { --vr-w: 232px; }
-  /* Narrow window: the expanded rail falls back to icons (the window uses the same 640 px rule). */
-  @media (max-width: 639px) { body.vtabs.vt-open { --vr-w: 48px; } body.vtabs.vt-open:not(.vt-peek) #vtab-rail :is(.tab-title, .tab-close, .tab-audio, .vt-label) { display: none; } body.vtabs.vt-open:not(.vt-peek) #vtab-rail .tab { justify-content: center; padding: 0 !important; gap: 0; } body.vtabs.vt-open:not(.vt-peek) #vtab-rail .vt-row { justify-content: center; padding: 0; } body.vtabs.vt-open:not(.vt-peek) .vt-head { flex-direction: column; } }
   body.vtabs #vtab-rail {
-    display: flex; flex-direction: column; gap: 4px; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0;
-    width: var(--vr-w); box-sizing: border-box; padding: 6px 6px 8px; background: var(--tab-bg);
-    border-right: 1px solid var(--border); z-index: 19; overflow: hidden;
-    transition: width 0.22s var(--ease-fluid), box-shadow 0.22s var(--ease-fluid);
+    display: flex; flex-direction: column; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0;
+    width: var(--vr-w, 48px); box-sizing: border-box; padding: 6px 6px 0; background: var(--tab-bg);
+    border-right: 1px solid var(--border); z-index: 19; overflow: hidden; contain: layout paint;
+    transition: box-shadow 0.24s var(--ease-fluid);
   }
+  body.vtabs.vt-peeking #vtab-rail { transition: width 0.15s var(--ease-fluid), box-shadow 0.15s var(--ease-fluid); }
   body.vtabs.vt-peek #vtab-rail { width: 232px; box-shadow: 8px 0 28px rgba(0, 0, 0, 0.16); }
   body.fullscreen #vtab-rail { display: none !important; }
   body.vtabs .tab-bar { display: none; }
-  body.vtabs .home-canvas { margin-left: var(--vr-w); }
+  body.vtabs .home-canvas { margin-left: var(--vr-w, 48px); }
   /* The tab strip row is gone: the window controls end the toolbar row, whose empty space drags the window. */
   body.vtabs .nav-bar { grid-template-columns: minmax(max-content, 1fr) minmax(240px, var(--bar-w)) minmax(max-content, 1fr) auto; padding-right: 8px; }
   @media (max-width: 760px) { body.vtabs .nav-bar { grid-template-columns: auto minmax(0, 1fr) auto auto; } }
   body.vtabs .nav-bar .win-controls { justify-self: end; }
-  .vt-head { display: flex; align-items: center; gap: 4px; flex-shrink: 0; padding: 0 1px 4px; border-bottom: 1px solid var(--border); margin-bottom: 2px; }
-  .vt-head .brand-emblem { margin-left: auto; width: 28px; height: 28px; }
+  .vt-head { display: flex; align-items: center; gap: 4px; flex-shrink: 0; width: 100%; min-width: 218px; padding: 0 0 5px 2px; margin-bottom: 4px;
+    box-shadow: inset 0 -1px 0 var(--border); }
+  .vt-head .brand-emblem { margin-left: auto; margin-right: 2px; width: 28px; height: 28px; }
   .vt-head .brand-emblem svg { width: 24px; height: 24px; }
-  .vt-row { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; flex-shrink: 0; padding: 0 9px; box-sizing: border-box;
+  #vt-scroll { flex: 1 1 auto; min-height: 0; position: relative; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
+    scrollbar-width: thin; padding-bottom: 8px; }
+  .vt-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; flex-shrink: 0; padding: 0 0 0 10px; box-sizing: border-box;
     border: none; border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden;
     transition: background 0.16s ease, transform 0.16s var(--ease-fluid); }
   .vt-row:hover { background: rgba(128, 128, 128, 0.14); }
   .vt-row:active { transform: scale(0.97); }
-  .vt-row svg { flex-shrink: 0; }
-  .vt-foot { display: flex; flex-direction: column; gap: 2px; flex-shrink: 0; }
-  #vtab-rail #tabs-container { flex: 1 1 auto !important; flex-direction: column; align-items: stretch; gap: 2px; height: auto; min-height: 0;
-    overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain; -webkit-mask-image: none; mask-image: none; transition: none; }
-  #vtab-rail .tab { flex: 0 0 auto !important; width: 100%; max-width: none !important; min-width: 0 !important; height: 34px; padding: 0 6px 0 9px !important; gap: 9px; justify-content: flex-start; }
+  .vt-row svg { flex: 0 0 16px; }
+  .vt-foot { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+  #vtab-rail #tabs-container { flex: none !important; flex-direction: column; align-items: stretch; gap: 2px; height: auto; min-height: 0;
+    overflow: visible; -webkit-mask-image: none; mask-image: none; transition: none; }
+  #vtab-rail .tab { flex: 0 0 auto !important; width: 100%; max-width: none !important; min-width: 0 !important; height: 34px;
+    padding: 0 6px 0 10px !important; gap: 10px; justify-content: flex-start; }
   #vtab-rail .tab::before { display: none; }
-  body.vtabs:is(.vt-open, .vt-peek) #vtab-rail .tab.pinned .tab-title { display: block; }
-  #vtab-rail .tab.is-new { animation: vtabEnter 0.22s var(--ease-fluid); }
+  #vtab-rail .tab.pinned .tab-title { display: block; }
+  #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { transition: opacity 0.1s ease; }
+  #vtab-rail .tab.is-new { animation: vtabEnter 0.24s var(--ease-fluid); }
   @keyframes vtabEnter { from { height: 0; opacity: 0; } }
   #vtab-rail .tab.closing { height: 0 !important; max-width: none !important; opacity: 0; margin: 0 !important;
-    transition: height 0.2s var(--ease-fluid), opacity 0.14s ease; }
+    transition: height 0.22s var(--ease-fluid), opacity 0.14s ease; }
   #vtab-rail .tab.drag-over-left { box-shadow: inset 0 2px 0 var(--blue); }
   #vtab-rail .tab.drag-over-right { box-shadow: inset 0 -2px 0 var(--blue); }
-  #vtab-rail .tg-chip { max-width: none; width: 100%; box-sizing: border-box; height: 26px; }
-  /* Icons only. */
-  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .tab { justify-content: center; padding: 0 !important; gap: 0; }
-  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail :is(.tab-title, .tab-close, .tab-audio, .vt-label) { display: none; }
-  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .vt-row { justify-content: center; padding: 0; }
-  body.vtabs:not(.vt-open):not(.vt-peek) .vt-head { flex-direction: column; }
-  body.vtabs:not(.vt-open):not(.vt-peek) .vt-head .brand-emblem { margin-left: 0; }
-  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .tg-chip { justify-content: center; padding: 0; }
-  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .tg-chip :is(.nm, .ct) { display: none; }
-  body.vtabs:not(.vt-open):not(.vt-peek) #vtab-rail .tg-chip:not(:has(.dot))::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--tg); }
+  #vtab-rail .tg-chip { max-width: none; width: 100%; box-sizing: border-box; height: 26px; flex-shrink: 0; }
+  /* Icons only: titles faded out (still laid out, so nothing jumps), close buttons not clickable. */
+  body.vtabs:not(.vt-wide):not(.vt-peek) #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { opacity: 0; pointer-events: none; }
   .floating-sheet.from-side .sheet-caret { display: none; }
 </style>
 </head>
@@ -1147,6 +1144,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         <svg viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.75" y="2.25" width="16.5" height="13.5" rx="3"/><path d="M7.25 2.5v13"/></svg>
       </button>
     </div>
+    <div id="vt-scroll">
     <div class="vt-foot" id="vt-foot">
       <button class="vt-row" onclick="openNewTab()" title="New Tab (Ctrl+T)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="vt-label">New Tab</span>
@@ -1154,6 +1152,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <button class="vt-row" onclick="send('NEW_INCOGNITO')" title="New Private Tab">
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg><span class="vt-label">New Private Tab</span>
       </button>
+    </div>
     </div>
   </aside>
   <div class="engine-menu" id="engine-menu"></div>
@@ -2527,12 +2526,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const tc = document.getElementById('tabs-container');
     const a = tc.querySelector('.tab.active');
     if (a && vtOn) {
-      if (tc.scrollHeight <= tc.clientHeight) return;
-      const pad = 8, t = a.offsetTop, b = t + a.offsetHeight; // the list is the tabs' offset parent
+      // The rail scrolls as a whole (tabs, then New Tab and New Private Tab right after them).
+      const sc = document.getElementById('vt-scroll');
+      if (!sc || sc.scrollHeight <= sc.clientHeight) return;
+      const pad = 8, t = tc.offsetTop + a.offsetTop, b = t + a.offsetHeight;
       let to = null;
-      if (t - pad < tc.scrollTop) to = t - pad;
-      else if (b + pad > tc.scrollTop + tc.clientHeight) to = b + pad - tc.clientHeight;
-      if (to !== null) tc.scrollTo({ top: Math.max(0, to), behavior: smooth ? 'smooth' : 'auto' });
+      if (t - pad < sc.scrollTop) to = t - pad;
+      else if (b + pad > sc.scrollTop + sc.clientHeight) to = b + pad - sc.clientHeight;
+      if (to !== null) sc.scrollTo({ top: Math.max(0, to), behavior: smooth ? 'smooth' : 'auto' });
       return;
     }
     if (!a || tc.scrollWidth <= tc.clientWidth) return;
@@ -2963,12 +2964,36 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     vtHome.push([el, el.parentNode, el.nextSibling]);
     dest.insertBefore(el, before || null);
   }
+  // Target width: 232 with titles (only when the window is at least 640 px wide), else 48; 0 = off.
   function vtWidth() { return vtOn ? (document.body.classList.contains('vt-open') && window.innerWidth >= 640 ? 232 : 48) : 0; }
-  window.addEventListener('resize', () => { if (vtOn) vtReport(); });
-  function vtReport() {
-    const w = vtWidth();
+  // Rail width and the window's page edge move together, one step per frame (Chrome animates its
+  // side panel the same way). The window accepts any width from 0 to 400.
+  let vtCurW = 0, vtAnim = 0, vtAnimating = false;
+  function vtSet(w) {
+    vtCurW = w;
+    document.body.style.setProperty('--vr-w', w + 'px');
+    document.body.classList.toggle('vt-wide', w > 140);
     if (w !== vtSentW) { vtSentW = w; send('VTABS_W:' + w); }
   }
+  function vtReport(animate) {
+    const target = vtWidth();
+    cancelAnimationFrame(vtAnim);
+    vtAnimating = false;
+    const from = vtCurW;
+    const still = !animate || from === target || !vtOn || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (still) { vtSet(target); return; }
+    vtAnimating = true;
+    const t0 = performance.now(), dur = 150;
+    const ease = (t) => 1 - Math.pow(1 - t, 3);
+    const step = (now) => {
+      const p = Math.min(1, (now - t0) / dur);
+      vtSet(Math.round(from + (target - from) * ease(p)));
+      if (p < 1) vtAnim = requestAnimationFrame(step);
+      else { vtAnimating = false; revealActiveTab(true); }
+    };
+    vtAnim = requestAnimationFrame(step);
+  }
+  window.addEventListener('resize', () => { if (vtOn && vtWidth() !== vtCurW) vtReport(false); });
   function applyVerticalTabs(st) {
     const g = (st && st.global) || {};
     const on = !!g.vertical_tabs;
@@ -2978,7 +3003,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       if (on) {
         const rail = document.getElementById('vtab-rail');
         vtMove(document.getElementById('btn-tabsearch'), document.getElementById('vt-head'));
-        vtMove(document.getElementById('tabs-container'), rail, document.getElementById('vt-foot'));
+        vtMove(document.getElementById('tabs-container'), document.getElementById('vt-scroll'), document.getElementById('vt-foot'));
         vtMove(document.querySelector('.tab-bar .win-controls'), document.querySelector('.nav-bar'));
       } else {
         while (vtHome.length) {
@@ -2986,6 +3011,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           parent.insertBefore(el, next && next.parentNode === parent ? next : null);
         }
       }
+      if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; vtSet(0); }
       document.body.classList.toggle('vtabs', on);
       document.getElementById('tabs-container').style.flexBasis = '';
       requestAnimationFrame(() => { markNarrowTabs(); updateTabFades(); revealActiveTab(false); reportMaxButton(); if (activeDrawer) positionSheet(); });
@@ -2994,14 +3020,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     vtTogglePending = false;
     const tg = document.getElementById('vt-toggle');
     if (tg) tg.title = document.body.classList.contains('vt-open') ? 'Collapse tabs' : 'Expand tabs';
-    vtReport();
+    if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; vtSet(0); }
+    else if (!vtAnimating && vtWidth() !== vtCurW) vtReport(true);
   }
   let vtTogglePending = false;
   function toggleVtabsOpen() {
     vtPeekEnd(true);
     document.body.classList.toggle('vt-open');
     vtTogglePending = true;
-    vtReport();
+    vtReport(true);
     send('TOGGLE_GLOBAL:vertical_tabs_open');
   }
   // The icon rail widens over the page while the pointer rests on it (the page does not move).
@@ -3009,10 +3036,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function vtPeekEnd(now) {
     clearTimeout(vtPeekTimer); vtPeekTimer = null;
     if (!document.body.classList.contains('vt-peek')) return;
-    document.body.classList.remove('vt-peek');
     clearTimeout(vtPeekOff);
-    // The window keeps the wide strip until the rail has narrowed (0.22 s).
-    if (now) send('VTABS_OVER:0'); else vtPeekOff = setTimeout(() => send('VTABS_OVER:0'), 240);
+    if (now) { document.body.classList.remove('vt-peek', 'vt-peeking'); send('VTABS_OVER:0'); return; }
+    document.body.classList.add('vt-peeking');
+    document.body.classList.remove('vt-peek');
+    // The window keeps the wide strip until the rail has narrowed (0.15 s).
+    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 170);
   }
   (function vtabRailInput() {
     const start = () => {
@@ -3026,8 +3055,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           vtPeekTimer = null;
           if (!vtOn || vtWidth() === 232) return;
           send('VTABS_OVER:232');
+          document.body.classList.add('vt-peeking');
           requestAnimationFrame(() => document.body.classList.add('vt-peek'));
-        }, 400);
+        }, 150);
       });
       rail.addEventListener('mouseleave', () => {
         if (activeDrawer === 'tabmenu' || activeDrawer === 'groupmenu' || activeDrawer === 'tabsearch') { clearTimeout(vtPeekTimer); return; }
@@ -3145,7 +3175,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }).join('') + '</div>';
   }
   // Content Blocker panel.
-  const CB_GROUPS = ['Ads', 'Privacy', 'Security', 'Annoyances', 'Regional', 'Fixes'];
+  const CB_GROUPS = ['Brave', 'Ads', 'Privacy', 'Security', 'Annoyances', 'Regional', 'Fixes'];
   function renderBlocker(state) {
     const f = state.filters;
     const list = document.getElementById('cb-lists');

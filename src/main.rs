@@ -52,12 +52,10 @@ static CHROME_BAR_H_BITS: std::sync::atomic::AtomicU64 = std::sync::atomic::Atom
 /// Width of the vertical tab rail in logical px (0 = tabs on top), reported by the chrome UI
 /// (`VTABS_W:`). Pages start right of it. A setting for all windows, so one value.
 static VTABS_W: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-/// Allowed rail widths: off, icons only, with titles (the chrome UI uses the same numbers).
+/// Rail width from the chrome UI: 0 (off) to 400. While the rail opens or closes the UI sends one
+/// width per frame (48 to 232 and back) so the pages move with it.
 fn vtabs_width_ok(w: u32) -> u32 {
-    match w {
-        48 | 232 => w,
-        _ => 0,
-    }
+    w.min(400)
 }
 
 /// Arc-style Peek: one floating preview web view above the active tab. Lives on the UI thread.
@@ -2063,7 +2061,8 @@ fn attach_native_webview2_hooks(
                 let pol = state::site_policy_for(&host);
                 TAB_NET_POLICY.with(|m| m.borrow_mut().insert(tab_id, (pol.adblock, !pol.images_enabled)));
                 // Scriptlets of the filter lists (##+js rules) for the page being opened.
-                let code = if pol.adblock && uri.starts_with("http") && !scriptlets::skip_host(&host) {
+                // All sites, YouTube included: Brave runs uBlock Origin's YouTube scriptlets there.
+                let code = if pol.adblock && uri.starts_with("http") {
                     scriptlets::page_script(&host, &blocker::global().scriptlets_for(&uri))
                 } else {
                     None
