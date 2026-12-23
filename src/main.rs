@@ -1762,6 +1762,7 @@ fn page_shortcut_id(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'sta
         (0x09, true) => "prev-tab",       // Ctrl+Shift+Tab
         (0x4C, false) => "focus-url",     // Ctrl+L
         (0x4B, false) => "palette",       // Ctrl+K
+        (0xBC, false) => "settings",      // Ctrl+, (Settings, as in macOS apps)
         (0x4A, false) => "downloads",     // Ctrl+J
         (0x46, false) => "find",          // Ctrl+F
         (0x4E, false) => "new-window",    // Ctrl+N
@@ -5468,7 +5469,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::PageShortcut(id)) => {
                 // Run it through the toolbar's one shortcut handler; shortcuts that type into the
                 // toolbar (address bar, palette, find) need it to have keyboard focus.
-                if matches!(id, "focus-url" | "palette" | "find" | "new-tab" | "bookmark" | "history" | "bookmarks" | "tab-search") {
+                if matches!(id, "focus-url" | "palette" | "settings" | "find" | "new-tab" | "bookmark" | "history" | "bookmarks" | "tab-search") {
                     let _ = chrome_wv.focus();
                 }
                 let _ = chrome_wv.evaluate_script(&format!("window.__shunnoShortcut && window.__shunnoShortcut('{id}')"));

@@ -9,11 +9,11 @@ def kill():
     time.sleep(3)
 def start(exe,**k):
     os.makedirs(APP,exist_ok=True); json.dump({**BASE,**k},open(APP+'/global_settings.json','w'))
-    e=dict(os.environ,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS='--remote-debugging-port=9222 --autoplay-policy=no-user-gesture-required'); subprocess.Popen([exe],env=e)
+    e=dict(os.environ,SHUNNO_LAB_ARGS='--remote-debugging-port=9222 --autoplay-policy=no-user-gesture-required'); subprocess.Popen([exe],env=e)
     for i in range(60):
         try: urllib.request.urlopen('http://127.0.0.1:9222/json/version',timeout=2); time.sleep(3); return
         except Exception: time.sleep(1)
-    raise SystemExit('no devtools port')
+    shot('noport'); print(subprocess.run('tasklist | findstr /i "shunno webview old"',shell=True,capture_output=True,text=True).stdout); raise RuntimeError('no devtools port')
 def shot(n):
     try: ImageGrab.grab().save(f'out/{n}.png')
     except Exception as e: print('shot',e)
@@ -61,7 +61,7 @@ with sync_playwright() as p:
         dns(p,'system'); shot('newtab')
         dns(p,'custom',dns_provider='custom',dns_custom='https://127.0.0.1:8443/dns-query')
         dns(p,'back to system',dns_provider='system')
-    except Exception as e: print('DNS FAILED',e)
+    except Exception as e: print('DNS FAILED',repr(e)[:300])
     for n,x in(('old',OLD),('new',NEW),('old2',OLD),('new2',NEW)):
         try: yt(p,n,x)
         except Exception as e: print('YT FAILED',n,e)
