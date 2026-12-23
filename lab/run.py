@@ -28,8 +28,7 @@ class H(http.server.BaseHTTPRequestHandler):
         for i in range(8): s.wfile.write(b'10000\r\n'+BLK[:65536]+b'\r\n');s.wfile.flush();time.sleep(.004)
         s.wfile.write(b'0\r\n\r\n')
     def log_message(s,*a):pass
-class S(http.server.ThreadingHTTPServer): daemon_threads=True; request_queue_size=128
-    def handle_error(s,*a): pass
+class S(http.server.ThreadingHTTPServer): daemon_threads=True; request_queue_size=128; handle_error=lambda s,*a:None
 threading.Thread(target=S(('127.0.0.1',8088),H).serve_forever,daemon=True).start()
 def kill():
     for n in('new.exe','old.exe','msedgewebview2.exe','msedge.exe','brave.exe'): subprocess.run(['taskkill','/F','/T','/IM',n],capture_output=True)
