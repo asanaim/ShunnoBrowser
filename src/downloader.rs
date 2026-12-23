@@ -2088,7 +2088,7 @@ async fn ensure_ffmpeg(client: &Client, status: &Arc<Mutex<String>>) -> Result<P
             let tmp = crate::state::unique_tmp(&out_exe);
             for i in 0..archive.len() {
                 let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-                let name = entry.name().replace('\\', "/");
+                let name = entry.name().map_err(|e| e.to_string())?.replace('\\', "/");
                 if name.ends_with("/bin/ffmpeg.exe") || name.eq_ignore_ascii_case("ffmpeg.exe") {
                     let written = File::create(&tmp)
                         .and_then(|mut out_f| std::io::copy(&mut entry, &mut out_f).map(|_| ()))

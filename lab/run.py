@@ -51,26 +51,27 @@ def pages(b):
     return bar,t
 YT='https://www.youtube.com/watch?v=kJQP7kiw5Fk'
 POLL='''()=>{const n=performance.getEntriesByType('navigation')[0];const m=document.getElementById('movie_player');if(!n||!m||!window.__a){window.__a=window.__a||performance.now();}if(m&&!window.__pl)window.__pl=performance.now();const w=document.querySelector('ytd-watch-metadata h1');if(w&&w.innerText&&!window.__ti)window.__ti=performance.now();const e=document.querySelector('.ytp-error');if(e&&!window.__er)window.__er=performance.now();return n?{ttfb:n.responseStart,dcl:n.domContentLoadedEventEnd,load:n.loadEventEnd,player:window.__pl||0,title:window.__ti||0,playerreply:window.__er||0,n:performance.getEntriesByType('resource').length,url:location.href}:null}'''
+CLICK="""async(k)=>{const sel='ytd-watch-next-secondary-results-renderer a[href*="/watch"], yt-lockup-view-model a[href*="/watch"]';const t0=performance.now();let l=[];while(performance.now()-t0<9000){l=[...document.querySelectorAll(sel)].filter(a=>a.offsetParent&&!a.href.includes('list='));if(l.length>3)break;await new Promise(r=>setTimeout(r,100))}if(l.length<2)return -1;await new Promise(r=>setTimeout(r,2500));const h=()=>((document.querySelector('ytd-watch-metadata h1')||{}).innerText||'');const was=h();const t=performance.now();l[k%l.length].click();return await new Promise(r=>{const f=()=>h()&&h()!==was?r(performance.now()-t):performance.now()-t>12000?r(-2):setTimeout(f,8);f()})}"""
+def prof(g,name,k):
+    c=g.context.new_cdp_session(g); c.send('Profiler.enable'); c.send('Profiler.setSamplingInterval',{'interval':500}); c.send('Profiler.start'); ms=g.evaluate(CLICK,k); P=c.send('Profiler.stop')['profile']; json.dump(P,open(f'out/prof_{name}_{k}.json','w')); return round(ms)
 def yt(g,nav,name):
-    rs=[]
-    for i in range(6):
-        nav('about:blank'); time.sleep(1.2); nav(YT+f'&t={i}'); t=time.time(); s=None
-        while time.time()-t<20:
+    rs=[]; cl=[]
+    for i in range(7):
+        nav('about:blank'); time.sleep(1); nav(YT+f'&t={i}'); t=time.time(); s=None
+        while time.time()-t<15:
             try: s=g.evaluate(POLL)
             except Exception: time.sleep(.02); continue
-            if s and 'watch' in s['url'] and s['load'] and s['title'] and s['playerreply']: break
+            if s and 'watch' in s['url'] and s['load'] and s['title']: break
             time.sleep(.025)
         if s: rs.append(s)
-    med=lambda k: round(statistics.median([r[k] for r in rs[1:]])) if rs else None
-    spa=[]
-    for i in range(4):
-        try:
-            time.sleep(1.5); v=g.evaluate("""async()=>{const l=[...document.querySelectorAll('ytd-watch-next-secondary-results-renderer a[href*="/watch"], yt-lockup-view-model a[href*="/watch"]')].filter(a=>a.offsetParent);if(!l.length)return -1;const h=()=>((document.querySelector('ytd-watch-metadata h1')||{}).innerText||'');const was=h();const t=performance.now();l[%d%%l.length].click();return await new Promise(r=>{const f=()=>h()&&h()!==was?r(performance.now()-t):performance.now()-t>15000?r(-2):setTimeout(f,10);f()})}"""%(i+1)); spa.append(round(v))
-        except Exception as e: spa.append(str(e)[:50])
-    print('YT ',name,{k:med(k) for k in('ttfb','dcl','load','player','title')},'next video click',spa)
+        try: cl.append(prof(g,name,i) if i in(2,4) else round(g.evaluate(CLICK,i)))
+        except Exception as e: cl.append(str(e)[:40])
+    med=lambda k: round(statistics.median([x[k] for x in rs[1:]])) if rs else None
+    ok=[c for c in cl[1:] if isinstance(c,int) and c>0]
+    print('YT ',name,{k:med(k) for k in('ttfb','dcl','load','player','title')},'click',round(statistics.median(ok)) if ok else None,cl)
 def bench(g,nav,name):
     nav('http://bench.test:8088/'); time.sleep(3); out=[]
-    for _ in range(3): out.append(g.evaluate('run()'))
+    for _ in range(2): out.append(g.evaluate('run()'))
     print('NET',name,{k:round(statistics.median([o[k] for o in out]),1) for k in out[0]})
 def desk(p,name,ex):
     kill(); subprocess.Popen([ex,'--remote-debugging-port=9333','--user-data-dir='+os.path.abspath('prof_'+name),'--no-first-run','--host-resolver-rules=MAP bench.test 127.0.0.1','about:blank']); wait(9333)
@@ -98,7 +99,7 @@ def sh(p,name,net,exe=EXE,full=False):
         bar.evaluate("send('WIN_MAXIMIZE')"); time.sleep(1.5); nav('https://www.wikipedia.org/'); time.sleep(4); bar.evaluate("toggleVtabsOpen()"); 
         for i in range(6): shot(f'rail{i}')
         time.sleep(1); shot('rail_open')
-        bar.evaluate("openSettings('blocker')"); time.sleep(1.5); shot('blocker'); bar.evaluate("openBookmarks('history')"); time.sleep(1.2); shot('history'); print('state',bar.evaluate('[lastState.history.length,!!lastState.__partial,(document.getElementById("cb-lists").children.length)]'))
+        bar.evaluate("openSettings('blocker')"); time.sleep(1.5); shot('blocker'); bar.evaluate("closeDrawer()"); time.sleep(.6); bar.evaluate("openBookmarks('history')"); time.sleep(1.2); shot('history'); print('state',bar.evaluate('[lastState.history.length,!!lastState.__partial,(document.getElementById("cb-lists").children.length)]'))
     b.close(); f=f'out/ui_{name}.txt'
     if os.path.exists(f):
         L=[l for l in open(f,encoding='utf8',errors='replace')]; print('   last net',[l.strip() for l in L if l.startswith('NET')][-1:]); 
@@ -113,7 +114,7 @@ def find(*g):
 with sync_playwright() as p:
     ed=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
     br=find(r'C:\Program Files*\BraveSoftware\Brave-Browser\Application\brave.exe',os.path.expandvars(r'%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe')); print('brave',br)
-    for a in((lambda:sh(p,'old','',OLD)),(lambda:sh(p,'new','',full=False)),(lambda:sh(p,'new_noguard','noguard')),(lambda:sh(p,'new_noscriptlets','noscriptlets')),(lambda:sh(p,'new_bare','noguard noscriptlets')),(lambda:desk(p,'edge',ed)),(lambda:br and desk(p,'brave',br)),(lambda:sh(p,'old2','',OLD)),(lambda:sh(p,'new2','',full=True))):
+    for a in((lambda:sh(p,'old','',OLD)),(lambda:sh(p,'new','')),(lambda:sh(p,'new_noscriptlets','noscriptlets')),(lambda:desk(p,'edge',ed)),(lambda:br and desk(p,'brave',br)),(lambda:sh(p,'old2','',OLD)),(lambda:sh(p,'new2','',full=True))):
         try: a()
         except Exception as e: print('FAILED',repr(e)[:400])
     kill()

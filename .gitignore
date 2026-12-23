@@ -1,3 +1,5 @@
 /target
 release-exe/
 SHA256SUMS.txt
+target*/
+old/

@@ -16,11 +16,14 @@ jobs:
         run: |
           git worktree add --detach old 10a7df43658abdd5ad621a3c8fc69df73ce6f5d3
           python lab/patch.py old; python lab/patch.py .
-          $env:CARGO_TARGET_DIR = "$pwd\target"
-          Push-Location old; cargo build --release --locked --bin ShunnoBrowser; Pop-Location
-          copy target\release\ShunnoBrowser.exe old.exe
-          cargo build --release --locked --bin ShunnoBrowser
-          copy target\release\ShunnoBrowser.exe new.exe
+          $env:CARGO_TARGET_DIR = "$pwd\target_old"
+          Push-Location old; cargo build --release --locked --bin ShunnoBrowser; if ($LASTEXITCODE -ne 0) { throw "old build" }; Pop-Location
+          copy target_old\release\ShunnoBrowser.exe old.exe
+          $env:CARGO_TARGET_DIR = "$pwd\target_new"
+          cargo build --release --locked --bin ShunnoBrowser; if ($LASTEXITCODE -ne 0) { throw "new build" }
+          copy target_new\release\ShunnoBrowser.exe new.exe
+          Get-FileHash old.exe, new.exe | Format-List Hash
+          (Select-String -Path new.exe -Pattern "openBookmarks" -Quiet), (Select-String -Path old.exe -Pattern "openBookmarks" -Quiet)
           pip install -q playwright pillow
           choco install brave -y --no-progress | Select-Object -Last 8; Get-ChildItem 'C:\Program Files*\BraveSoftware' -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
           New-Item -ItemType Directory out | Out-Null

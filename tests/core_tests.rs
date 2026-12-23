@@ -1446,7 +1446,8 @@ fn the_menu_is_short_and_settings_has_sections() {
     let nav: Vec<&str> = settings.split("data-s=\"").skip(1).map(|x| x.split('"').next().unwrap()).collect();
     let sections: Vec<&str> = settings.split("id=\"ss-").skip(1).map(|x| x.split('"').next().unwrap()).collect();
     assert_eq!(nav, sections);
-    assert_eq!(nav.len(), 11);
+    assert_eq!(nav.len(), 12);
+    assert!(nav.contains(&"blocker") && !ui.contains("panel-blocker") && !ui.contains("toggleDrawer('blocker'"), "one place for the blocker");
     // Handlers and renderers look these up by id.
     for id in ["theme-seg", "auto-archive-select", "menu-note", "force-dark-note", "version-badge", "btn-update", "site-toggles-grid",
         "search-engines-list", "userscripts-list", "menu-keys", "dns-grid", "btn-clear-site-data", "btn-reset-settings"] {
@@ -2020,10 +2021,11 @@ fn menus_have_scroll_edges_and_open_at_the_top() {
     let open = ui.find("drawer.classList.add('open');").unwrap();
     let reset = ui.find("if (newPanel) { const sc = sheet.querySelector('.sheet-scroll'); if (sc) { void sc.scrollHeight; sc.scrollTop = 0; } }").unwrap();
     assert!(reset > open);
-    // Vertical tab rail: one CSS transition on the browser's curve; the page edge follows it.
-    assert!(ui.contains("body.vtabs { --vt-dur: 0.13s; }"));
-    assert!(ui.contains("body.vtabs:is(.vt-peeking, .vt-anim) #vtab-rail { transition: width var(--vt-dur) var(--ease-fluid),"));
-    assert!(ui.contains("const w = Math.round(rail.getBoundingClientRect().width);"));
+    // Vertical tab rail: one CSS transition.
+    // The rail answers a pointer within 45 ms and the page is laid out once, at the start.
+    assert!(ui.contains("--vt-dur: 0.2s; --vt-ease: cubic-bezier(0.16, 1, 0.3, 1);") && ui.contains("        }, 45);"));
+    let report = ui.split("function vtReport(animate)").nth(1).unwrap().split("\n  }\n").next().unwrap();
+    assert!(report.contains("vtSet(target);") && !report.contains("requestAnimationFrame"));
     // Missing scriptlet resources make a download due.
     let b = include_str!("../src/blocker.rs");
     assert!(b.contains("if !settings.enabled.is_empty() && !filters_dir().join(RESOURCES_FILE).exists() {\n            return true;"));
@@ -2031,3 +2033,56 @@ fn menus_have_scroll_edges_and_open_at_the_top() {
     assert!(main.contains("if blocker::global().has_resources() {\n                    break;"), "hourly retry while missing");
 }
 
+
+#[test]
+fn page_events_share_one_toolbar_update_and_lists_are_sent_once() {
+    let main = include_str!("../src/main.rs");
+    let push = main.split("let push_chrome_state = move").nth(1).unwrap().split("let snap = ChromeSnapshot").next().unwrap();
+    assert!(push.contains("PUSH_FROM_PAGE") && push.contains("AppEvent::FlushChrome(win_key)") && push.contains("LISTS_SENT"));
+    // What the user does (toolbar commands) is never delayed.
+    let quiet = main.split("PUSH_FROM_PAGE.with(|c| {").nth(1).unwrap().split("});").next().unwrap();
+    assert!(quiet.contains("ContentIpc") && !quiet.contains("ChromeIpc") && !quiet.contains("RefreshChrome"));
+    // A toolbar that missed the lists asks for them.
+    assert!(include_str!("../src/ui_chrome.rs").contains("if (!known) send('STATE_FULL');") && main.contains("cmd == \"STATE_FULL\""));
+}
+
+#[test]
+fn youtube_requests_skip_the_window_thread_but_ad_hosts_do_not() {
+    let main = include_str!("../src/main.rs");
+    let pats = main.split("const YOUTUBE_NET_FILTERS").nth(1).unwrap().split("];").next().unwrap();
+    for host in ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com"] {
+        assert!(pats.contains(host), "{host}");
+    }
+    assert!(!pats.contains("youtube.com") && !pats.contains("googlevideo"));
+    // The user's own rules may name anything: then every request is checked.
+    let f = main.split("fn for_page(uri: &str) -> NetFilters").nth(1).unwrap().split("fn patterns").next().unwrap();
+    assert!(f.contains("user_rules_text()") && f.contains("!pol.images_enabled"));
+    // New filters are added before the old ones go, and a cancelled navigation restores them.
+    let set = main.split("fn set_net_filters(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(set.find("AddWebResourceRequestedFilter").unwrap() < set.find("RemoveWebResourceRequestedFilter").unwrap());
+    assert_eq!(main.matches("set_net_filters(&").count(), 3);
+}
+
+#[test]
+fn only_our_own_unused_filter_files_are_deleted() {
+    let used = ["brave-default"];
+    for gone in ["list-easylist.txt", "engine-adblock-0.13.dat"] {
+        assert!(blocker::is_unused_file(gone, &used), "{gone}");
+    }
+    for kept in ["list-brave-default.txt", "engine-adblock-0.13-v2.dat", "resources.json", "user.txt", "settings.json", "engine.key", "notes.txt", "list-easylist.txt.bak"] {
+        assert!(!blocker::is_unused_file(kept, &used), "{kept}");
+    }
+}
+
+#[test]
+fn deeply_nested_messages_from_a_page_are_refused_not_fatal() {
+    // RUSTSEC-2026-0650 (serde_json before 1.0.157). Pages send JSON to the browser.
+    for n in [200usize, 100_000] {
+        assert!(serde_json::from_str::<serde_json::Value>(&"[".repeat(n)).is_err());
+        assert!(serde_json::from_str::<serde_json::Value>(&"{\"a\":".repeat(n)).is_err());
+    }
+    let lock = include_str!("../Cargo.lock");
+    let v = lock.split("name = \"serde_json\"\nversion = \"").nth(1).unwrap().split('"').next().unwrap();
+    let patch: u32 = v.rsplit('.').next().unwrap().parse().unwrap();
+    assert!(v.starts_with("1.0.") && patch >= 157, "{v}");
+}
