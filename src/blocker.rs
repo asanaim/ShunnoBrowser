@@ -674,14 +674,19 @@ impl Blocker {
         CATALOG.iter().filter(|l| eff.contains(&l.id) && !list_path(l.id).exists()).collect()
     }
 
-    /// True when a download is due: an enabled list is not on disk, nothing is loaded yet, or
-    /// automatic updates are on and the interval has passed.
+    /// True when a download is due: an enabled list is not on disk, nothing is loaded yet, the
+    /// scriptlet resources are not on disk, or automatic updates are on and the interval has passed.
     pub fn is_stale(&self) -> bool {
         let settings = load_settings();
         if !self.missing_lists(&settings).is_empty() && !legacy_cache_covers(&settings) {
             return true;
         }
         if !self.has_lists() && !settings.enabled.is_empty() {
+            return true;
+        }
+        // Lists are there but Brave's scriptlet resources are not (first download failed, or an
+        // install from before v2.49.6 whose lists are still current): fetch them now.
+        if !settings.enabled.is_empty() && !filters_dir().join(RESOURCES_FILE).exists() {
             return true;
         }
         if !settings.auto_update {

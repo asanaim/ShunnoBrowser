@@ -1506,7 +1506,7 @@ fn ctrl_wheel_zoom_is_enabled_and_menu_rows_stay_on_one_line() {
     assert!(tab.contains(".with_hotkeys_zoom(true)"));
     assert!(main.contains("AppEvent::TabZoomChanged(tab_id, z)"), "the change is read back");
     let ui = include_str!("../src/ui_chrome.rs");
-    assert!(ui.contains("#panel-controls .card-header { flex-wrap: nowrap; }"));
+    assert!(ui.contains("#panel-controls .card-header, #panel-controls .sheet-head { flex-wrap: nowrap; }"));
     assert!(ui.contains("#panel-controls .input-row { flex-wrap: nowrap; }"));
 }
 
@@ -1943,5 +1943,27 @@ fn adblock_resources_are_signed_and_checked() {
     // The resources step runs no secret: the key is only in the signing step.
     let step = ci.split("- name: Build ad block resources").nth(1).unwrap().split("- name: Sign ad block resources").next().unwrap();
     assert!(!step.contains("secrets."));
+}
+
+#[test]
+fn menus_have_scroll_edges_and_open_at_the_top() {
+    let ui = include_str!("../src/ui_chrome.rs");
+    // Pinned panel titles with a hairline once scrolled; fades at edges with more to scroll.
+    assert!(ui.contains(".sheet-scroll > div > .sheet-head:first-child {\n    position: sticky;"));
+    assert!(ui.contains(".sheet-scroll.edge-t > div > .sheet-head:first-child { box-shadow: 0 1px 0 var(--border); }"));
+    assert!(ui.contains("const SCROLL_EDGE_SEL = '.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll';"));
+    // Controls has a panel title row like the other panels (so it stays pinned too).
+    assert!(ui.contains("<div id=\"panel-controls\" style=\"display:none\">\n        <div class=\"sheet-head\">\n          <h3>Controls</h3>"));
+    // Reset after the panel is shown: a hidden element keeps no scroll position.
+    let open = ui.find("drawer.classList.add('open');").unwrap();
+    let reset = ui.find("if (newPanel) { const sc = sheet.querySelector('.sheet-scroll'); if (sc) { void sc.scrollHeight; sc.scrollTop = 0; } }").unwrap();
+    assert!(reset > open);
+    // Vertical tab rail: one CSS transition on the browser's curve; the page edge follows it.
+    assert!(ui.contains("body.vtabs { --vt-dur: 0.13s; }"));
+    assert!(ui.contains("body.vtabs:is(.vt-peeking, .vt-anim) #vtab-rail { transition: width var(--vt-dur) var(--ease-fluid),"));
+    assert!(ui.contains("const w = Math.round(rail.getBoundingClientRect().width);"));
+    // Missing scriptlet resources make a download due.
+    let b = include_str!("../src/blocker.rs");
+    assert!(b.contains("if !settings.enabled.is_empty() && !filters_dir().join(RESOURCES_FILE).exists() {\n            return true;"));
 }
 

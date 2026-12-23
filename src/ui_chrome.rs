@@ -732,9 +732,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .card:last-child { margin-bottom: 0; }
   .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 6px; flex-wrap: wrap; }
   /* Controls menu: title and button(s) share one row; a long site name is cut with an ellipsis. */
-  #panel-controls .card-header { flex-wrap: nowrap; }
+  #panel-controls .card-header, #panel-controls .sheet-head { flex-wrap: nowrap; }
   #panel-controls .card-header > .card-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #panel-controls .card-header > .pill-btn, #panel-controls .card-header > div { flex: 0 0 auto; }
+  #panel-controls .card-header > .pill-btn, #panel-controls .card-header > div, #panel-controls .sheet-head > div { flex: 0 0 auto; }
   .card-title { font-size: 13px; font-weight: 700; }
   .grid-toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
   .toggle-tile {
@@ -1016,9 +1016,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     display: flex; flex-direction: column; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0;
     width: var(--vr-w, 48px); box-sizing: border-box; padding: 6px 6px 0; background: var(--tab-bg);
     border-right: 1px solid var(--border); z-index: 19; overflow: hidden; contain: layout paint;
-    transition: box-shadow 0.24s var(--ease-fluid);
+    transition: box-shadow var(--vt-dur) var(--ease-fluid);
   }
-  body.vtabs.vt-peeking #vtab-rail { transition: width 0.15s var(--ease-fluid), box-shadow 0.15s var(--ease-fluid); }
+  /* Opening, closing and hover widening: one CSS transition on the browser's curve. */
+  body.vtabs { --vt-dur: 0.13s; }
+  body.vtabs:is(.vt-peeking, .vt-anim) #vtab-rail { transition: width var(--vt-dur) var(--ease-fluid), box-shadow var(--vt-dur) var(--ease-fluid); }
+  body.vtabs.vt-anim .home-canvas { transition: margin-left var(--vt-dur) var(--ease-fluid); }
+  /* While the rail narrows, the page edge follows a frame behind: the strip it uncovers is painted
+     in the page colour instead of showing through. */
+  body.vtabs.vt-closing::before { content: ""; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0; width: 232px; background: var(--bg); z-index: 18; pointer-events: none; }
   body.vtabs.vt-peek #vtab-rail { width: 232px; box-shadow: 8px 0 28px rgba(0, 0, 0, 0.16); }
   body.fullscreen #vtab-rail { display: none !important; }
   body.vtabs .tab-bar { display: none; }
@@ -1046,7 +1052,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     padding: 0 6px 0 10px !important; gap: 10px; justify-content: flex-start; }
   #vtab-rail .tab::before { display: none; }
   #vtab-rail .tab.pinned .tab-title { display: block; }
-  #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { transition: opacity 0.1s ease; }
+  #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { transition: opacity var(--vt-dur) var(--ease-fluid); }
   #vtab-rail .tab.is-new { animation: vtabEnter 0.24s var(--ease-fluid); }
   @keyframes vtabEnter { from { height: 0; opacity: 0; } }
   #vtab-rail .tab.closing { height: 0 !important; max-width: none !important; opacity: 0; margin: 0 !important;
@@ -1057,6 +1063,29 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   /* Icons only: titles faded out (still laid out, so nothing jumps), close buttons not clickable. */
   body.vtabs:not(.vt-wide):not(.vt-peek) #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { opacity: 0; pointer-events: none; }
   .floating-sheet.from-side .sheet-caret { display: none; }
+  /* Scroll edges (every scrolling menu and list): content never runs into the edge. A panel's
+     title row stays at the top over a blurred backdrop, with a hairline once content passes under
+     it (as Apple's navigation bars do); elsewhere the content fades out over 22 px at an edge
+     that has more to scroll. Classes set by refreshScrollEdges(). */
+  .sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll { overscroll-behavior-y: contain; }
+  .sheet-scroll > div > .sheet-head:first-child {
+    position: sticky; top: -14px; z-index: 3; margin: -14px -14px 8px; padding: 12px 16px 8px;
+    background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(20px) saturate(170%);
+    border-radius: 16px 16px 0 0; transition: box-shadow var(--dur-fast) var(--ease-fluid);
+  }
+  body.dark .sheet-scroll > div > .sheet-head:first-child { background: rgba(30, 30, 34, 0.9); }
+  .sheet-scroll.edge-t > div > .sheet-head:first-child { box-shadow: 0 1px 0 var(--border); }
+  :is(.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-b:not(.edge-t),
+  :is(.sheet-scroll.has-head, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-b.edge-t.has-head {
+    -webkit-mask-image: linear-gradient(to top, transparent 0, #000 22px); mask-image: linear-gradient(to top, transparent 0, #000 22px);
+  }
+  :is(.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-t:not(.edge-b):not(.has-head) {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
+  }
+  :is(.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-t.edge-b:not(.has-head) {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
+  }
 </style>
 </head>
 <body>
@@ -1223,15 +1252,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
       <!-- Panel A: Controls & Settings -->
       <div id="panel-controls" style="display:none">
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">Controls</span>
-            <div style="display:flex;gap:5px;align-items:center;">
-              <span class="meta" id="version-badge" style="font-weight:700;">v1.5.0</span>
-              <button class="pill-btn pill-soft" id="btn-update" style="display:none;"></button>
-              <button class="pill-btn pill-red" onclick="closeDrawer()">✕</button>
-            </div>
+        <div class="sheet-head">
+          <h3>Controls</h3>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <span class="meta" id="version-badge" style="font-weight:700;">v1.5.0</span>
+            <button class="pill-btn pill-soft" id="btn-update" style="display:none;"></button>
+            <button class="pill-btn pill-red" onclick="closeDrawer()">✕</button>
           </div>
+        </div>
+        <div class="card">
 
           <div class="menu-sec">This page</div>
           <div class="menu-row c4">
@@ -2149,6 +2178,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (drawerAnchor && drawerAnchor.classList.contains('tb')) drawerAnchor.classList.add('open');
     const switching = !!activeDrawer && drawer.classList.contains('open');
     const oldH = switching ? sheet.getBoundingClientRect().height : 0;
+    const newPanel = activeDrawer !== name;
     activeDrawer = name;
     if (name === 'bookmarks') renderLibrary();
     if (name === 'tabsearch') openTabSearch();
@@ -2161,7 +2191,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     });
 
     drawer.classList.add('open');
+    // A panel opens at its top, not where the previous panel was scrolled to (set once shown:
+    // a hidden element keeps no scroll position).
+    if (newPanel) { const sc = sheet.querySelector('.sheet-scroll'); if (sc) { void sc.scrollHeight; sc.scrollTop = 0; } }
     positionSheet();
+    refreshScrollEdges();
     if (switching && !reduceMotion()) {
       // Moving between panels in an open popover: it resizes smoothly and the new panel slides in.
       const newH = sheet.getBoundingClientRect().height;
@@ -2978,18 +3012,37 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function vtReport(animate) {
     const target = vtWidth();
     cancelAnimationFrame(vtAnim);
-    vtAnimating = false;
     const from = vtCurW;
+    const body = document.body;
     const still = !animate || from === target || !vtOn || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (still) { vtSet(target); return; }
+    if (still) {
+      vtAnimating = false;
+      body.classList.remove('vt-anim', 'vt-closing');
+      vtSet(target);
+      return;
+    }
+    // The rail animates in CSS (smooth however busy the window is); each frame the window's page
+    // edge is moved to the width the rail has actually reached. The toolbar view keeps the widest
+    // strip while it runs.
     vtAnimating = true;
-    const t0 = performance.now(), dur = 150;
-    const ease = (t) => 1 - Math.pow(1 - t, 3);
+    const rail = document.getElementById('vtab-rail');
+    const wide = Math.max(from, target);
+    send('VTABS_OVER:' + wide);
+    body.classList.add('vt-anim');
+    body.classList.toggle('vt-closing', target < from);
+    vtCurW = target;
+    body.style.setProperty('--vr-w', target + 'px');
+    body.classList.toggle('vt-wide', target > 140);
+    const t0 = performance.now();
     const step = (now) => {
-      const p = Math.min(1, (now - t0) / dur);
-      vtSet(Math.round(from + (target - from) * ease(p)));
-      if (p < 1) vtAnim = requestAnimationFrame(step);
-      else { vtAnimating = false; revealActiveTab(true); }
+      const w = Math.round(rail.getBoundingClientRect().width);
+      if (w !== vtSentW) { vtSentW = w; send('VTABS_W:' + w); }
+      if (now - t0 < 180 && w !== target) { vtAnim = requestAnimationFrame(step); return; }
+      if (vtSentW !== target) { vtSentW = target; send('VTABS_W:' + target); }
+      vtAnimating = false;
+      body.classList.remove('vt-anim', 'vt-closing');
+      send('VTABS_OVER:0');
+      revealActiveTab(true);
     };
     vtAnim = requestAnimationFrame(step);
   }
@@ -3011,7 +3064,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           parent.insertBefore(el, next && next.parentNode === parent ? next : null);
         }
       }
-      if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; vtSet(0); }
+      if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; document.body.classList.remove("vt-anim", "vt-closing"); vtSet(0); }
       document.body.classList.toggle('vtabs', on);
       document.getElementById('tabs-container').style.flexBasis = '';
       requestAnimationFrame(() => { markNarrowTabs(); updateTabFades(); revealActiveTab(false); reportMaxButton(); if (activeDrawer) positionSheet(); });
@@ -3020,7 +3073,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     vtTogglePending = false;
     const tg = document.getElementById('vt-toggle');
     if (tg) tg.title = document.body.classList.contains('vt-open') ? 'Collapse tabs' : 'Expand tabs';
-    if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; vtSet(0); }
+    if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; document.body.classList.remove("vt-anim", "vt-closing"); vtSet(0); }
     else if (!vtAnimating && vtWidth() !== vtCurW) vtReport(true);
   }
   let vtTogglePending = false;
@@ -3040,8 +3093,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (now) { document.body.classList.remove('vt-peek', 'vt-peeking'); send('VTABS_OVER:0'); return; }
     document.body.classList.add('vt-peeking');
     document.body.classList.remove('vt-peek');
-    // The window keeps the wide strip until the rail has narrowed (0.15 s).
-    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 170);
+    // The window keeps the wide strip until the rail has narrowed (0.13 s).
+    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 150);
   }
   (function vtabRailInput() {
     const start = () => {
@@ -3070,6 +3123,35 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   })();
+
+
+  // Scroll edges: marks each scrolling menu or list with edge-t / edge-b (more content above /
+  // below) and has-head (its visible panel has a pinned title row). CSS draws the hairline or fade.
+  const SCROLL_EDGE_SEL = '.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll';
+  function scrollEdges(el) {
+    const max = el.scrollHeight - el.clientHeight;
+    el.classList.toggle('edge-t', max > 1 && el.scrollTop > 1);
+    el.classList.toggle('edge-b', max > 1 && el.scrollTop < max - 1);
+    if (el.classList.contains('sheet-scroll')) {
+      el.classList.toggle('has-head', !!el.querySelector(':scope > div:not([style*="none"]) > .sheet-head:first-child'));
+    }
+  }
+  let scrollEdgeQueued = false;
+  function refreshScrollEdges() {
+    if (scrollEdgeQueued) return;
+    scrollEdgeQueued = true;
+    requestAnimationFrame(() => { scrollEdgeQueued = false; document.querySelectorAll(SCROLL_EDGE_SEL).forEach(scrollEdges); });
+  }
+  document.addEventListener('scroll', (e) => {
+    const el = e.target;
+    if (el && el.nodeType === 1 && el.matches(SCROLL_EDGE_SEL)) scrollEdges(el);
+  }, { capture: true, passive: true });
+  window.addEventListener('resize', refreshScrollEdges);
+  // Lists that change while open (search fields, folders, <details> sections).
+  document.addEventListener('input', refreshScrollEdges, true);
+  document.addEventListener('toggle', refreshScrollEdges, true);
+  document.addEventListener('click', refreshScrollEdges, true);
+  document.addEventListener('transitionend', refreshScrollEdges, true);
 
   // Report the toolbar's real height so the native layer places web pages flush beneath it.
   (function reportChromeHeight() {
@@ -3582,6 +3664,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
 
     applyVerticalTabs(state);
+    refreshScrollEdges();
     // Static, flicker-free tab updates
     syncTabsStatic(state.tabs, state.active_tab);
 
