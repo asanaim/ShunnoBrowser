@@ -10,14 +10,19 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 0 }
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
       - shell: pwsh
         run: |
-          python lab/patch.py
+          git worktree add --detach old 10a7df43658abdd5ad621a3c8fc69df73ce6f5d3
+          python lab/patch.py old; python lab/patch.py .
+          $env:CARGO_TARGET_DIR = "$pwd\target"
+          Push-Location old; cargo build --release --locked --bin ShunnoBrowser; Pop-Location
+          copy target\release\ShunnoBrowser.exe old.exe
           cargo build --release --locked --bin ShunnoBrowser
+          copy target\release\ShunnoBrowser.exe new.exe
           pip install -q playwright pillow
-          choco install brave -y --no-progress | Select-Object -Last 3
+          choco install brave -y --no-progress | Select-Object -Last 8; Get-ChildItem 'C:\Program Files*\BraveSoftware' -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
           New-Item -ItemType Directory out | Out-Null
           Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
           python -u -W ignore lab/run.py 2>&1 | Tee-Object out/log.txt

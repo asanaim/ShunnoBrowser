@@ -620,6 +620,8 @@ enum AppEvent {
     ToggleFullscreen,
     SleepCheck,
     RefreshChrome,
+    /// Send the toolbar of this window (key) the state that page events changed since the last one.
+    FlushChrome(u64),
 }
 
 struct BrowserTab {
@@ -778,8 +780,9 @@ struct ChromeSnapshot {
     global: GlobalSettings,
     blocked_count: usize,
     streams: Vec<SniffedStreamItem>,
-    bookmarks: Vec<BookmarkEntry>,
-    history: Vec<HistoryEntry>,
+    /// None: unchanged since this toolbar last received them.
+    bookmarks: Option<Vec<BookmarkEntry>>,
+    history: Option<Vec<HistoryEntry>>,
     userscripts: Vec<UserScriptInfo>,
     duplicate_alert: Option<DownloadTask>,
     downloads: Vec<DownloadTask>,
@@ -857,6 +860,9 @@ thread_local! {
     /// Each tab's network policy for the site it is on: (ad blocking, images blocked). Set when the
     /// tab is made and again at every top-level navigation, so it follows the tab across sites.
     static TAB_NET_POLICY: std::cell::RefCell<HashMap<usize, (bool, bool)>> = std::cell::RefCell::new(HashMap::new());
+    /// Which requests of each tab reach Shunno (set_net_filters).
+    #[cfg(windows)]
+    static TAB_NET_FILTERS: std::cell::RefCell<HashMap<usize, NetFilters>> = std::cell::RefCell::new(HashMap::new());
 }
 /// The engine's own desktop User-Agent (read from the toolbar web view at start), restored when a
 /// tab leaves a site set to "mobile site".
@@ -1923,7 +1929,7 @@ fn attach_native_webview2_hooks(
 ) {
     use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, ICoreWebView2_2, ICoreWebView2_8,
+        ICoreWebView2_2, ICoreWebView2_8,
         ICoreWebView2WebResourceResponse,
     };
     use webview2_com::{IsDocumentPlayingAudioChangedEventHandler, WebResourceRequestedEventHandler};
@@ -1958,7 +1964,14 @@ fn attach_native_webview2_hooks(
         use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
         let mut nav_done_token = Default::default();
         let nav_done_proxy = proxy.clone();
-        let nav_done_handler = NavigationCompletedEventHandler::create(Box::new(move |_sender, args| {
+        let nav_done_handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+            // A navigation that was cancelled leaves the old page in place: back to its filters.
+            if let Some(wv) = sender {
+                let mut p = windows::core::PWSTR::null();
+                if wv.Source(&mut p).is_ok() {
+                    set_net_filters(&wv, tab_id, NetFilters::for_page(&webview2_com::take_pwstr(p)));
+                }
+            }
             if let Some(args) = args {
                 let mut ok = BOOL::default();
                 let _ = args.IsSuccess(&mut ok);
@@ -2064,6 +2077,7 @@ fn attach_native_webview2_hooks(
                 let host = extract_host(&uri);
                 let pol = state::site_policy_for(&host);
                 TAB_NET_POLICY.with(|m| m.borrow_mut().insert(tab_id, (pol.adblock, !pol.images_enabled)));
+                set_net_filters(&sender, tab_id, NetFilters::for_page(&uri));
                 // Scriptlets of the filter lists (##+js rules) for the page being opened.
                 // All sites, YouTube included: Brave runs uBlock Origin's YouTube scriptlets there.
                 let code = if pol.adblock && uri.starts_with("http") {
@@ -2085,24 +2099,14 @@ fn attach_native_webview2_hooks(
         }
         {
             use webview2_com::Microsoft::Web::WebView2::Win32::{
-                ICoreWebView2_22, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FETCH,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_FONT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_MEDIA,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_PING, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT,
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_WEBSOCKET,
-                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL,
+                COREWEBVIEW2_WEB_RESOURCE_CONTEXT_XML_HTTP_REQUEST,
             };
-            // Every request: the tab may move to a site where ad blocking or image blocking applies.
-            let filter_ctx = COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL;
-            // ICoreWebView2_22 also delivers requests from iframes and workers, where most ads load.
-            let added = match core.cast::<ICoreWebView2_22>() {
-                Ok(c22) => c22
-                    .AddWebResourceRequestedFilterWithRequestSourceKinds(w!("*"), filter_ctx, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL)
-                    .is_ok(),
-                Err(_) => false,
-            };
-            if !added {
-                let _ = core.AddWebResourceRequestedFilter(w!("*"), filter_ctx);
-            }
+            // Every request until the first page says otherwise (set_net_filters).
+            set_net_filters(&core, tab_id, NetFilters::All);
 
             let mut token = Default::default();
             let env_for_ad = env.clone();
@@ -2795,6 +2799,87 @@ thread_local! {
     static SCRIPTLET_IDS: std::cell::RefCell<HashMap<usize, (u64, Option<String>)>> = std::cell::RefCell::new(HashMap::new());
 }
 
+/// Which of a tab's requests WebView2 asks Shunno about. Each one asked about waits for this
+/// thread, about 1 ms at best, so a page asks no more than its blocking needs.
+#[cfg(windows)]
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum NetFilters {
+    /// Every request.
+    All,
+    /// YouTube: only the ad and tracking hosts its pages call. YouTube's own requests and the video
+    /// are never blocked (Brave's lists leave them to scriptlets), so they go straight through.
+    YouTube,
+    /// Nothing to block on this site.
+    None,
+}
+
+#[cfg(windows)]
+const YOUTUBE_NET_FILTERS: &[&str] = &[
+    "*://*.doubleclick.net/*",
+    "*://*.googlesyndication.com/*",
+    "*://*.googleadservices.com/*",
+    "*://*.googletagservices.com/*",
+    "*://*.googletagmanager.com/*",
+    "*://*.google-analytics.com/*",
+    "*://*.google.com/pagead/*",
+    "*://*.google.com/ads/*",
+    "*://adservice.google.com/*",
+];
+
+#[cfg(windows)]
+impl NetFilters {
+    fn for_page(uri: &str) -> NetFilters {
+        let host = extract_host(uri);
+        let pol = state::site_policy_for(&host);
+        if !uri.starts_with("http") || !pol.images_enabled {
+            NetFilters::All
+        } else if !pol.adblock {
+            NetFilters::None
+        } else if (host == "youtube.com" || host.ends_with(".youtube.com")) && blocker::rule_lines(&blocker::user_rules_text()).next().is_none() {
+            // "My rules" may name anything, so with any rule there every request is checked.
+            NetFilters::YouTube
+        } else {
+            NetFilters::All
+        }
+    }
+    fn patterns(self) -> &'static [&'static str] {
+        match self {
+            NetFilters::All => &["*"],
+            NetFilters::YouTube => YOUTUBE_NET_FILTERS,
+            NetFilters::None => &[],
+        }
+    }
+}
+
+#[cfg(windows)]
+fn set_net_filters(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, tab_id: usize, want: NetFilters) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_22, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL as CTX, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL as KINDS,
+    };
+    use windows::core::Interface;
+    let had = TAB_NET_FILTERS.with(|m| m.borrow_mut().insert(tab_id, want));
+    if had == Some(want) {
+        return;
+    }
+    // ICoreWebView2_22 also delivers requests from iframes and workers, where most ads load.
+    let c22 = core.cast::<ICoreWebView2_22>().ok();
+    unsafe {
+        // The new ones first: no moment without filters.
+        for p in want.patterns() {
+            let p = windows::core::HSTRING::from(*p);
+            if !c22.as_ref().is_some_and(|c| c.AddWebResourceRequestedFilterWithRequestSourceKinds(&p, CTX, KINDS).is_ok()) {
+                let _ = core.AddWebResourceRequestedFilter(&p, CTX);
+            }
+        }
+        for p in had.map(|h| h.patterns()).unwrap_or_default() {
+            let p = windows::core::HSTRING::from(*p);
+            if !c22.as_ref().is_some_and(|c| c.RemoveWebResourceRequestedFilterWithRequestSourceKinds(&p, CTX, KINDS).is_ok()) {
+                let _ = core.RemoveWebResourceRequestedFilter(&p, CTX);
+            }
+        }
+    }
+}
+
 /// Replaces the tab's scriptlet script with `script` (None: removes it). Called when a navigation
 /// starts, so the new document gets the scripts of its own site. Registration completes
 /// asynchronously; the script itself checks the host, so a late registration never acts on
@@ -3286,6 +3371,14 @@ fn apply_max_button_hole(_main_hwnd: isize) {}
 /// "Darken All Sites" as it was when the browser started (the setting applies at next start).
 /// (provider, custom address) the running engine was started with.
 static DNS_AT_START: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
+thread_local! {
+    /// The event being handled came from a page, not from the user (see push_chrome_state).
+    static PUSH_FROM_PAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Windows (keys) with a toolbar update on its way.
+    static PUSH_PENDING: std::cell::RefCell<std::collections::HashSet<u64>> = std::cell::RefCell::new(std::collections::HashSet::new());
+    /// Per window: hash of the bookmarks and history its toolbar has.
+    static LISTS_SENT: std::cell::RefCell<HashMap<u64, u64>> = std::cell::RefCell::new(HashMap::new());
+}
 static FORCE_DARK_AT_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static THEME_PROXY: std::sync::OnceLock<std::sync::Mutex<EventLoopProxy<AppEvent>>> = std::sync::OnceLock::new();
@@ -4311,6 +4404,8 @@ fn main() -> wry::Result<()> {
         });
     }
     let cached_scripts = Arc::new(std::sync::Mutex::new(list_user_scripts(&global_settings.approved_script_hashes)));
+    let push_proxy = proxy.clone();
+    let push_rt = rt_handle.clone();
     let last_chrome_json = Arc::new(std::sync::Mutex::new(String::new()));
     let cached_scripts_for_push = cached_scripts.clone();
     let push_chrome_state = move |window: &Window,
@@ -4331,6 +4426,22 @@ fn main() -> wry::Result<()> {
                              site_data_cleared: bool,
                              is_fullscreen: bool,
                              engine: &NativeDownloadEngine| {
+        // A page load reports its address, title, icon, sound and more one after another. Building
+        // the toolbar state for each (5 to 15 ms on this thread, which also answers the page's
+        // network requests) held the page up, so page events share one update after 60 ms. What the
+        // user does is shown at once.
+        let win_key = WINDOW_KEY.with(|k| k.get());
+        if PUSH_FROM_PAGE.with(|c| c.get()) {
+            if PUSH_PENDING.with(|p| p.borrow_mut().insert(win_key)) {
+                let px = push_proxy.clone();
+                push_rt.spawn(async move {
+                    tokio::time::sleep(Duration::from_millis(60)).await;
+                    let _ = px.send_event(AppEvent::FlushChrome(win_key));
+                });
+            }
+            return;
+        }
+        PUSH_PENDING.with(|p| p.borrow_mut().remove(&win_key));
         let active_url = tabs.get(active_idx).map(|t| t.url.clone()).unwrap_or_default();
         let active_zoom = tabs.get(active_idx).map(|t| t.zoom).unwrap_or(1.0);
         let active_reader = tabs.get(active_idx).map(|t| t.reader_active).unwrap_or(false);
@@ -4343,6 +4454,19 @@ fn main() -> wry::Result<()> {
         if ff_status == "Installed!" || ff_status == "Ready" {
             ffmpeg_available_flag.store(true, Ordering::Relaxed);
         }
+        // Bookmarks and history are most of the state and rarely change: sent only when they did.
+        let lists_changed = {
+            use std::hash::{Hash, Hasher};
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            for b in bookmarks {
+                (&b.url, &b.title, &b.folder).hash(&mut h);
+            }
+            for e in history {
+                (&e.url, &e.title, e.visited_at).hash(&mut h);
+            }
+            let v = h.finish();
+            LISTS_SENT.with(|m| m.borrow_mut().insert(win_key, v)) != Some(v)
+        };
         let snap = ChromeSnapshot {
             version: APP_VERSION,
             ffmpeg_available: ffmpeg_available_flag.load(Ordering::Relaxed),
@@ -4415,8 +4539,8 @@ fn main() -> wry::Result<()> {
             global: global_settings.clone(),
             blocked_count,
             streams: sniffed_streams.to_vec(),
-            bookmarks: bookmarks.to_vec(),
-            history: history.to_vec(),
+            bookmarks: lists_changed.then(|| bookmarks.to_vec()),
+            history: lists_changed.then(|| history.to_vec()),
             userscripts: scripts,
             duplicate_alert: duplicate_alert.clone(),
             downloads,
@@ -4454,6 +4578,21 @@ fn main() -> wry::Result<()> {
             downloader::end_all_tools();
             return;
         }
+
+        PUSH_FROM_PAGE.with(|c| {
+            c.set(matches!(
+                &event,
+                Event::UserEvent(
+                    AppEvent::ContentIpc(..)
+                        | AppEvent::TabTitleChanged(..)
+                        | AppEvent::TabUrlChanged(..)
+                        | AppEvent::TabAudioChanged(..)
+                        | AppEvent::TabFavicon(..)
+                        | AppEvent::NativeStreamCaptured(..)
+                        | AppEvent::StreamSizeResolved(..)
+                )
+            ))
+        });
 
         // A site or browser setting changed: give every open tab (all windows, Little Shunno, Peek)
         // the new page script. It applies from each tab's next page load.
@@ -4504,6 +4643,7 @@ fn main() -> wry::Result<()> {
                 {
                     GUARD_IDS.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
                     SCRIPTLET_IDS.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
+                    TAB_NET_FILTERS.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
                 }
             }
             seen_view_count = live.len();
@@ -4712,6 +4852,10 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::ChromeIpcW(k, m)) => {
                 switch_to!(k);
                 Event::UserEvent(AppEvent::ChromeIpc(m))
+            }
+            Event::UserEvent(AppEvent::FlushChrome(k)) => {
+                switch_to!(k);
+                Event::UserEvent(AppEvent::FlushChrome(k))
             }
             e => {
                 let target = match &e {
@@ -5032,6 +5176,32 @@ fn main() -> wry::Result<()> {
                     is_fullscreen,
                     &engine,
                 );
+            }
+
+            Event::UserEvent(AppEvent::FlushChrome(key)) => {
+                // An update for the user meanwhile already carried it.
+                if key == current_key && PUSH_PENDING.with(|p| p.borrow().contains(&key)) {
+                    push_chrome_state(
+                        &window,
+                        &chrome_wv,
+                        &tabs,
+                        active_tab_idx,
+                        split_tab_idx,
+                        &site_policies,
+                        &global_settings,
+                        blocked_count,
+                        &sniffed_streams,
+                        &bookmarks,
+                        &history,
+                        &duplicate_alert,
+                        !closed_tabs.is_empty(),
+                        find_current,
+                        find_total,
+                        site_data_cleared,
+                        is_fullscreen,
+                        &engine,
+                    );
+                }
             }
 
             Event::UserEvent(AppEvent::RefreshChrome) => {
@@ -7526,6 +7696,9 @@ fn main() -> wry::Result<()> {
                             }
                         BrowserStorage::save_global_settings(&global_settings);
                     }
+                } else if cmd == "STATE_FULL" {
+                    // The toolbar missed the state that carried bookmarks and history (still loading).
+                    LISTS_SENT.with(|m| m.borrow_mut().clear());
                 } else if let Some(p) = cmd.strip_prefix("SET_DNS:") {
                     // "custom" is chosen only together with a valid address (SET_DNS_CUSTOM).
                     if p == "system" || secure_dns::PROVIDERS.iter().any(|(id, _)| *id == p) || (p == "custom" && !global_settings.dns_custom.is_empty()) {
