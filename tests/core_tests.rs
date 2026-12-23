@@ -1965,5 +1965,7 @@ fn menus_have_scroll_edges_and_open_at_the_top() {
     // Missing scriptlet resources make a download due.
     let b = include_str!("../src/blocker.rs");
     assert!(b.contains("if !settings.enabled.is_empty() && !filters_dir().join(RESOURCES_FILE).exists() {\n            return true;"));
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("if blocker::global().has_resources() {\n                    break;"), "hourly retry while missing");
 }
 

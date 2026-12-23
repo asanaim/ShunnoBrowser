@@ -674,6 +674,11 @@ impl Blocker {
         CATALOG.iter().filter(|l| eff.contains(&l.id) && !list_path(l.id).exists()).collect()
     }
 
+    /// Brave's scriptlet resources are on disk (signature checked when saved).
+    pub fn has_resources(&self) -> bool {
+        filters_dir().join(RESOURCES_FILE).exists()
+    }
+
     /// True when a download is due: an enabled list is not on disk, nothing is loaded yet, the
     /// scriptlet resources are not on disk, or automatic updates are on and the interval has passed.
     pub fn is_stale(&self) -> bool {

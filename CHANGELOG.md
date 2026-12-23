@@ -6,7 +6,7 @@
 
 ### Fixed
 - A panel opened at the scroll position the previous panel was left at (for example Passwords opening half way down after Controls had been scrolled).
-- A missing scriptlet resources file (first download failed, or lists still current from before v2.49.6) is now fetched at the next start instead of at the next list update.
+- YouTube ad blocker warning when Brave's scriptlet resources were never downloaded (their first download failed, for example in a build that ran before the release published the file): a missing resources file is now fetched at start and then every hour until it is there, instead of at the next list update (every 4 days).
 
 ## v2.49.6
 
