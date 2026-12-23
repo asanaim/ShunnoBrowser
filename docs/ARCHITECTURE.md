@@ -2,7 +2,7 @@
 
 ## 1. Process & Window Model
 - **Window & Event Loop (`tao`):** Native Win32 window hosting two child `wry` Edge WebView2 surfaces (`chrome_wv` and active `BrowserTab.webview`).
-- **Panels over the page (`layout_webviews`):** WebView2 child windows do not blend over each other, so while a panel (menu, Settings, Library, Downloads), a menu, the palette or a sheet is open the toolbar web view is stretched over the whole window and draws the panel as a floating popover; the tab keeps its size underneath. When it closes the toolbar view shrinks back to the bar.
+- **Panels over the page (`layout_webviews`):** WebView2 child windows do not blend over each other, so while a panel (menu, Settings, Bookmarks and History, Downloads), a menu, the palette or a sheet is open the toolbar web view is stretched over the whole window and draws the panel as a floating popover; the tab keeps its size underneath. When it closes the toolbar view shrinks back to the bar.
 
 ## 2. Module Layout
 - `src/main.rs`: Event loop, tab lifecycle, native `ICoreWebView2_2` / `ICoreWebView2_8` hooks, and authenticated IPC router.
