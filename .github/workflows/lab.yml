@@ -4,6 +4,7 @@ on:
     branches: ['lab/**']
 permissions:
   contents: read
+  actions: read
 jobs:
   check:
     runs-on: windows-latest
@@ -24,6 +25,8 @@ jobs:
         run: |
           pip install -q playwright cryptography pillow
           New-Item -ItemType Directory out | Out-Null
+          copy target\release\ShunnoBrowser.exe out\new.exe; copy old.exe out\old.exe
+          Set-DisplayResolution -Width 1600 -Height 900 -Force -ErrorAction SilentlyContinue
           python -u -W ignore lab/run.py 2>&1 | Tee-Object out/log.txt
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f

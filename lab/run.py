@@ -9,7 +9,7 @@ def kill():
     time.sleep(3)
 def start(exe,**k):
     os.makedirs(APP,exist_ok=True); json.dump({**BASE,**k},open(APP+'/global_settings.json','w'))
-    e=dict(os.environ,SHUNNO_LAB_ARGS='--remote-debugging-port=9222 --autoplay-policy=no-user-gesture-required'); subprocess.Popen([exe],env=e)
+    e=dict(os.environ,SHUNNO_LAB_ARGS='--remote-debugging-port=9222 --autoplay-policy=no-user-gesture-required'+EXTRA); subprocess.Popen([exe],env=e)
     for i in range(60):
         try: urllib.request.urlopen('http://127.0.0.1:9222/json/version',timeout=2); time.sleep(3); return
         except Exception: time.sleep(1)
@@ -17,52 +17,71 @@ def start(exe,**k):
 def shot(n):
     try: ImageGrab.grab().save(f'out/{n}.png')
     except Exception as e: print('shot',e)
-def tab(b):
-    pg=[p for c in b.contexts for p in c.pages]; print('  targets',[p.url[:60] for p in pg])
-    # the toolbar is the page that has renderChromeState
+
+def pages(b):
+    pg=[p for c in b.contexts for p in c.pages]; bar=None; t=None
     for p in pg:
         try:
-            if not p.evaluate('typeof window.renderChromeState==="function"'): return p
-        except Exception: pass
-def dns(p,name,**k):
-    kill(); srv.Q.clear(); start(NEW,**k)
-    b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); g=tab(b)
-    try: g.goto('http://shunno-doh-test.example:8088/',timeout=15000); r=g.title()
-    except Exception as e: r=str(e).split('\n')[0][:100]
-    print('DNS',name,'->',r,'| our server saw',[q for q in srv.Q if 'shunno' in q][:2],'total',len(srv.Q)); b.close()
-    try: print('   Local State:',json.load(open(APP+'/WebView2/EBWebView/Local State',encoding='utf8')).get('dns_over_https'))
-    except Exception as e: print('   ',e)
-JS='''()=>{const v=document.querySelector('#movie_player video'),p=document.getElementById('movie_player');return {t:v?v.currentTime:-1,ad:!!(p&&p.classList.contains('ad-showing')),err:(document.querySelector('.ytp-error-content-wrap-reason')||{}).innerText||'',dlg:!!document.querySelector('ytd-enforcement-message-view-model'),body:document.title}}'''
+            if p.evaluate('typeof window.renderChromeState==="function"'): bar=p
+            else: t=p
+        except Exception as e: print('  page',e)
+    return bar,t
+def netlog(f):
+    try: s=open(f,encoding='utf8',errors='replace').read()
+    except Exception as e: print('   netlog',e); return
+    import re
+    print('   netlog size',len(s),'modes',sorted(set(re.findall(r'"secure_dns_mode":[^,}]{1,20}',s))),'doh',sorted(set(re.findall(r'"doh_(?:config|servers)":.{0,160}',s)))[:3],'our port seen',s.count('127.0.0.1:8443'),'errors',sorted(set(re.findall(r'"net_error":-?\d+',s)))[:12])
+def dns(p,name,args='',**k):
+    kill(); srv.Q.clear(); log=os.path.abspath(f'out/net_{name}.json'); k2=dict(k); os.environ['X']=''
+    global EXTRA; EXTRA=f' --log-net-log="{log}" --net-log-capture-mode=Default '+args
+    start(NEW,**k2); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,g=pages(b)
+    bar.evaluate("send('NAV:http://shunno-doh-test.example:8088/')"); time.sleep(8)
+    try: r=g.title()+' '+g.url
+    except Exception as e: r=str(e)[:100]
+    print('DNS',name,'->',r,'| our server saw',[q for q in srv.Q if 'shunno' in q][:2],'total',len(srv.Q)); b.close(); subprocess.run(['taskkill','/IM','ShunnoBrowser.exe'],capture_output=True); time.sleep(5); netlog(log); EXTRA=''
+    if os.path.exists(log) and os.path.getsize(log)>30e6: os.remove(log)
+JS="""()=>{const v=document.querySelector('#movie_player video'),p=document.getElementById('movie_player');return {t:v?v.currentTime:-1,ad:!!(p&&p.classList.contains('ad-showing')),err:(document.querySelector('.ytp-error-content-wrap-reason')||{}).innerText||'',dlg:!!document.querySelector('ytd-enforcement-message-view-model'),url:location.href,vis:document.visibilityState,cls:p?p.className.slice(0,160):''}}"""
+VIDS=('kJQP7kiw5Fk','JGwWNGJdvx8','OPf0YbXqDm0','fRh_vgS2dFE')
+def watch(g,nav,name):
+    for vid in VIDS:
+        t=time.time(); ad=False; s={}
+        nav('https://www.youtube.com/watch?v='+vid)
+        while time.time()-t<25:
+            try: s=g.evaluate(JS)
+            except Exception: time.sleep(.05); continue
+            if vid not in s['url']: time.sleep(.03); continue
+            ad|=s['ad']
+            if (s['t']>0.1 and not s['ad']) or s['err']: break
+            time.sleep(.03)
+        print('  %s %-9s %.2f s ad=%s %s'%(name,vid,time.time()-t,ad,s if s.get('t',0)<=0.1 else {'dlg':s['dlg']}))
 def yt(p,name,exe):
-    kill(); start(exe); 
+    kill(); start(exe)
     for i in range(90):
         if os.path.exists(APP+'/filters/resources.json') and glob.glob(APP+'/filters/engine-*'): break
         time.sleep(1)
-    time.sleep(12 if i else 4); print('YT',name,'lists ready after',i,'s')
-    b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); g=tab(b); g.bring_to_front()
-    for vid in('kJQP7kiw5Fk','JGwWNGJdvx8','OPf0YbXqDm0','kJQP7kiw5Fk'):
-        t=time.time(); ad=False; s={}
-        try: g.goto('https://www.youtube.com/watch?v='+vid,wait_until='commit',timeout=30000)
-        except Exception as e: print('  goto',str(e)[:80])
-        while time.time()-t<30:
-            try: s=g.evaluate(JS)
-            except Exception: time.sleep(.05); continue
-            ad|=s['ad']
-            if s['t']>0.15 and not s['ad']: break
-            if s['err']: break
-            time.sleep(.05)
-        print('  %s first frame %.2f s'%(vid,time.time()-t),'ad',ad,s)
-    shot('yt_'+name); time.sleep(6)
-    try: print('   after 6 s',g.evaluate(JS))
-    except Exception as e: print(e)
+    time.sleep(12 if i else 4); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,g=pages(b)
+    watch(g,lambda u:bar.evaluate('u=>send("NAV:"+u)',u),name); time.sleep(5); shot('yt_'+name); b.close()
+def edge(p):
+    kill(); d=os.path.abspath('edgeprof'); ex=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
+    pr=subprocess.Popen([ex,'--remote-debugging-port=9333','--user-data-dir='+d,'--no-first-run','--autoplay-policy=no-user-gesture-required','about:blank']); time.sleep(8)
+    b=p.chromium.connect_over_cdp('http://127.0.0.1:9333'); g=b.contexts[0].pages[0]
+    def nav(u):
+        try: g.goto(u,wait_until='commit')
+        except Exception as e: print(str(e)[:80])
+    watch(g,nav,'plain Edge'); time.sleep(3); shot('yt_edge'); b.close(); subprocess.run(['taskkill','/F','/IM','msedge.exe'],capture_output=True)
+def ui(p):
+    kill(); start(NEW); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,g=pages(b); time.sleep(2); shot('ui_newtab')
+    bar.evaluate("send('NAV:https://www.wikipedia.org/')"); time.sleep(6); shot('ui_page')
+    bar.evaluate("toggleDrawer('controls',document.getElementById('btn-controls'))"); time.sleep(1.5); shot('ui_menu')
+    for s in('general','privacy','dns'): bar.evaluate(f"openSettings('{s}')"); time.sleep(1.2); shot('ui_'+s)
     b.close()
+EXTRA=''
 with sync_playwright() as p:
-    try:
-        dns(p,'system'); shot('newtab')
-        dns(p,'custom',dns_provider='custom',dns_custom='https://127.0.0.1:8443/dns-query')
-        dns(p,'back to system',dns_provider='system')
-    except Exception as e: print('DNS FAILED',repr(e)[:300])
-    for n,x in(('old',OLD),('new',NEW),('old2',OLD),('new2',NEW)):
-        try: yt(p,n,x)
-        except Exception as e: print('YT FAILED',n,e)
+    print(subprocess.run(r'reg query HKLM\SOFTWARE\Policies\Microsoft /s & reg query HKCU\SOFTWARE\Policies\Microsoft /s & systeminfo | findstr /B /C:"Domain"',shell=True,capture_output=True,text=True).stdout[:3000])
+    U='https://127.0.0.1:8443/dns-query'; from urllib.parse import quote; q=quote(U,safe='')
+    for a in((lambda:ui(p)),(lambda:dns(p,'local_state',dns_provider='custom',dns_custom=U)),(lambda:dns(p,'google',dns_provider='google')),
+      (lambda:dns(p,'flag',args=f'--enable-features=DnsOverHttps:Fallback/false/Templates/{q}')),
+      (lambda:edge(p)),(lambda:yt(p,'old',OLD)),(lambda:yt(p,'new',NEW)),(lambda:yt(p,'old2',OLD)),(lambda:yt(p,'new2',NEW))):
+        try: a()
+        except Exception as e: print('FAILED',repr(e)[:300])
     kill()

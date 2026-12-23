@@ -1,59 +1,83 @@
 # Shunno Browser (শূন্য ব্রাউজার) — v2.50.0
 
-**Shunno Browser** is a lightweight, fast desktop web browser and multi-threaded download manager for Windows 10 & 11 built in pure **Rust** (`tao` + `wry` Edge WebView2 + `tokio` + `reqwest` with native Windows TLS / SChannel).
+A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about 4.5 MB, a built-in ad and tracker blocker, and a download manager that uses several connections per file. No account and no telemetry of its own.
 
-## Direct Download
-- **[Download ShunnoBrowser.exe](https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe)**
+**[Download ShunnoBrowser.exe](https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe)** (64 bit). Double click to run; there is no installer.
 
----
+> Windows may show "Windows protected your PC" because the EXE is not code signed. Choose **More info**, then **Run anyway**. Updates are signed separately and checked before they are installed.
 
-## Key Features
+![Settings](docs/images/settings.png)
 
-### 1. Downloads Multi-Threaded Download Engine (`1–32 Threads`)
-- **32-Thread HTTP Range Acceleration:** Verifies `206 Partial Content` + `Content-Range` before splitting downloads across up to **32 concurrent async Tokio streams** with live segment progress bars (`[████▓▓▒▒]`) and graceful single-stream fallback on `200 OK` servers.
-- **Duplicate Detection & Auto-Cleanup:** Detects existing active or completed files before creating duplicate tasks (offering one-click **Open** or **Download Again**), plus **🧹 Clean** and the **Tidy on Start** switch.
-- **Trusted-Types Safe Floating Media Pill + Picture-in-Picture (`📺 PiP`):** Hovering over YouTube videos, HTML5 `<video>`/`<audio>` players, or downloadable links floats an isolated Shadow-DOM **`0↓ Download`** pill with live HTTP `HEAD`/`Range` file-size probing (`MB`/`GB`), stream quality selector, and a one-click **`📺 PiP`** button.
-- **HLS (`.m3u8`) & DASH:** HLS is downloaded through FFmpeg (encrypted, byte-ranged and fMP4 streams included) with a plain segment fallback; split DASH video + audio are muxed losslessly (`-c copy`). FFmpeg is auto-installed on first use (SHA-256 verified) into `%LOCALAPPDATA%\ShunnoBrowser\bin\`, or picked up from `PATH`.
-- **YouTube via yt-dlp:** YouTube watch/shorts/live pages and `.mpd` manifests are routed to yt-dlp (auto-installed, SHA-256 verified), which merges the best video and audio into MP4 with live progress, pause and resume.
-- **Real Pause/Resume:** multi-connection and single-connection transfers resume from `.offset` sidecars; browser-native (WebView2) downloads are paused/resumed through `ICoreWebView2DownloadOperation`.
+## What it does
 
-### 2. Tab Audio Mute Indicators, Ad-Free Browsing & Speed
-- **Tab Audio Mute Indicators (`🔊` / `🔇`):** Detects playing audio via native `ICoreWebView2_8` and HTML5 media events, letting you mute/unmute individual tabs with one click.
-- **YouTube Pre-Roll Ad Stripper & Debounced Cleaner:** Strips `adPlacements` and `playerAds` from YouTube player JSON before playback starts, blocks ad requests natively in `WebResourceRequested`, and uses a `MutationObserver` (zero idle polling) for ad skipping and cookie banner rejection.
-- **Background Media Playback & Video Speed (`0.75×` – `4.0×`):** Keeps media playing in background tabs and adjusts playback speed on any webpage.
+**Browsing**
+- Tab groups, pinned tabs, split view, and vertical tabs in a bar on the left.
+- Peek: Shift+click a link to preview it. Little Window: a small quick window from any app (Ctrl+Alt+N).
+- Reader (F9), find in page, command palette (Ctrl+K), PDF export, Picture in Picture, playback speed.
+- Light and dark appearance, or follow Windows.
+- Background tabs can sleep (Ctrl+Shift+S) or close after a time you choose.
+- Import from other browsers. Chrome extensions as far as WebView2 supports them.
 
-### 3. Controls, Dark Mode & Hardened Security
-- **Popover Menu, Library & Downloads (`•••`, `⭐`, `↓`):** Each opens as a floating panel under its toolbar button and closes with Esc or a click outside.
-- **Full Dark Mode & Custom Search Engines:** Toggle Dark Mode across both browser UI and webpages, switch between DuckDuckGo, Google, Startpage, Bing, and YouTube, or add custom `%s` search engines.
-- **Cryptographic IPC Token & Explicit User-Script Approval:** Protects `postMessage` with a per-launch random token and requires explicit SHA-256 approval for scripts in `%LOCALAPPDATA%\ShunnoBrowser\scripts\`.
+**Privacy**
+- Content blocker built on [Brave's adblock-rust engine](https://github.com/brave/adblock-rust) with Brave's default filter lists, your own rules and an element picker.
+- On YouTube, Brave's lists and uBlock Origin's scriptlets do the work. Shunno does not add its own ad code there.
+- Encrypted DNS: Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing or your own server.
+- HTTPS only mode, tracking parameters removed from links, cookie banners rejected, permissions per site.
+- Password manager encrypted for your Windows account, with Windows Hello before a password is shown.
+- Private tabs with their own temporary session.
 
-### 4. Keyboard Shortcuts
-- **`F11`** — Toggle Borderless Full Screen
-- **`Ctrl + T`** — New Tab (`+` sits right next to the active tab)
-- **`Ctrl + W`** — Close Active Tab (exits cleanly when closing the final tab)
-- **`Ctrl + L`** — Focus Address Bar
-- **`Ctrl + F`** — Find in Page
-- **`Ctrl + J`** — Open Downloads
-- **`Ctrl + R`** — Reload Page
-- **`Ctrl + +` / `Ctrl + -` / `Ctrl + 0`** — Zoom In / Out / Reset (also Ctrl + mouse wheel)
-- **`Ctrl + S`** — Save Page
-- **`Ctrl + Shift + S`** — Sleep background tabs (suspends every unpinned, silent tab you are not viewing)
-- **`F9`** — Reader
-- **`Ctrl + Alt + N`** — Little Shunno (small quick window, works from any app)
-- **`Ctrl + K`** — Command Palette
-- **`Ctrl + H`** — History · **`Ctrl + Shift + O`** — Bookmarks · **`Ctrl + Shift + A`** — Search Tabs (as in Chrome)
-- **`Esc`** — Close Side Panel
+**Downloads**
+- Up to 32 connections per file, with pause and resume, a queue, a speed limit and duplicate detection.
+- HLS and DASH video through FFmpeg, and streaming sites through yt-dlp. Both are downloaded on first use and checked against their SHA-256.
 
+## Requirements
 
-## Requirements and limits
+- Windows 10 or 11, 64 bit.
+- Microsoft Edge WebView2 Runtime. Windows 11 and current Windows 10 have it.
 
-- Windows 10 or 11, 64 bit. The Microsoft Edge WebView2 Runtime must be installed (it is not bundled; Windows 11 and current Windows 10 installs normally have it).
-- Pages are rendered by the installed Edge WebView2 engine, so site compatibility, updates and extension support follow that engine. Shunno is not an independent engine, and extension support is limited to what WebView2 offers.
-- Bookmarks, passwords and history are stored on this PC only; there is no account sync.
-- The release executable is not code signed, so Windows SmartScreen may warn on first run. The auto update manifest is signed and verified separately.
-- Ad blocking is Brave's adblock-rust engine with the filter lists you choose, plus Shunno's own scriptlets for `##+js(...)` rules (17 common ones, see `src/scriptlets.rs`). It is weaker than Brave Shields or Firefox with uBlock Origin in three ways: uBlock's "trusted" scriptlets and response rewriting are not supported, CNAME uncloaking is not available (WebView2 does not report the DNS name a request resolved through), and filter lists update every 1 to 14 days, not continuously.
-- YouTube changes its ad delivery often and answers blockers with playback errors. Shunno's YouTube code is maintained by hand and can fall behind; when the player reports an error, Shunno turns its YouTube ad removal off for six hours and reloads, so the video plays with ads instead of not at all.
-- Shunno has not been audited by a third party, and has one maintainer.
+## Shortcuts
+
+| Action | Keys | Action | Keys |
+|---|---|---|---|
+| New tab | Ctrl+T | Settings | Ctrl+, |
+| Close tab | Ctrl+W | Command palette | Ctrl+K |
+| Reopen closed tab | Ctrl+Shift+T | Downloads | Ctrl+J |
+| Search tabs | Ctrl+Shift+A | History | Ctrl+H |
+| Address bar | Ctrl+L | Bookmarks | Ctrl+Shift+O |
+| Find in page | Ctrl+F | Reader | F9 |
+| Zoom | Ctrl + / − / 0 | Full screen | F11 |
+
+## Known limits
+
+- Pages are drawn by the installed Edge WebView2 engine, so compatibility and engine updates follow Edge.
+- YouTube changes its ad delivery often. When it does, ads or warnings can appear until the filter lists catch up.
+- The blocker is weaker than Brave or Firefox with uBlock Origin: no CNAME uncloaking and no rewriting of network responses (`$replace`), because WebView2 offers neither.
+- Encrypted DNS covers web pages only, not Shunno's own downloads and list updates, and applies after a restart. The engine ignores it on PCs managed by an organisation.
+- No sync: bookmarks, passwords and history stay on this PC.
+- One maintainer, and no independent security audit.
+
+## Privacy
+
+Shunno sends no usage data. It contacts GitHub for updates and scriptlets, the filter list publishers for lists, and the publishers of FFmpeg and yt-dlp when those are first needed. WebView2 is a Microsoft component with its own [privacy statement](https://www.microsoft.com/privacy/privacystatement). Data is stored in `%LOCALAPPDATA%\ShunnoBrowser`; delete that folder to remove everything.
+
+## Build from source
+
+Needs [Rust](https://rustup.rs) (stable) and the Visual Studio C++ build tools on Windows.
+
+```
+cargo test --release --locked
+cargo build --release --locked
+target\release\ShunnoBrowser.exe
+```
+
+After changing `assets/js/content_guard.js`, run `bash scripts/minify_js.sh` (needs Node).
+
+More: [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Releasing](docs/RELEASING.md), [Changelog](CHANGELOG.md).
+
+## Problems and ideas
+
+Open an [issue](https://github.com/asanaim/ShunnoBrowser/issues) with your Windows version, the Shunno version (Settings, About) and the page address. Report security problems through **Security, Report a vulnerability** if it is available on the repository, and not in a public issue.
 
 ## License
-Free to use. Proprietary, closed source: Copyright (c) 2026 Sayed Naim. All rights reserved. The source is visible for transparency; it is not open source. See `LICENSE`.
+
+Free to use. Proprietary: Copyright (c) 2026 Sayed Naim, all rights reserved. The source is visible for transparency; it is not open source. See [LICENSE](LICENSE). Components from others are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
