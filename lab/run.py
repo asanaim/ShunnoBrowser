@@ -54,6 +54,23 @@ POLL='''()=>{const n=performance.getEntriesByType('navigation')[0];const m=docum
 CLICK="""async(k)=>{const sel='ytd-watch-next-secondary-results-renderer a[href*="/watch"], yt-lockup-view-model a[href*="/watch"]';const t0=performance.now();let l=[];while(performance.now()-t0<9000){l=[...document.querySelectorAll(sel)].filter(a=>a.offsetParent&&!a.href.includes('list='));if(l.length>3)break;await new Promise(r=>setTimeout(r,100))}if(l.length<2)return -1;await new Promise(r=>setTimeout(r,2500));const h=()=>((document.querySelector('ytd-watch-metadata h1')||{}).innerText||'');const was=h();const t=performance.now();l[k%l.length].click();return await new Promise(r=>{const f=()=>h()&&h()!==was?r(performance.now()-t):performance.now()-t>12000?r(-2):setTimeout(f,8);f()})}"""
 def prof(g,name,k):
     c=g.context.new_cdp_session(g); c.send('Profiler.enable'); c.send('Profiler.setSamplingInterval',{'interval':500}); c.send('Profiler.start'); ms=g.evaluate(CLICK,k); P=c.send('Profiler.stop')['profile']; json.dump(P,open(f'out/prof_{name}_{k}.json','w')); return round(ms)
+def nettl(g,name):
+    c=g.context.new_cdp_session(g); c.send('Network.enable'); ev={}; t0=[None]
+    def rq(e):
+        u=e['request']['url']
+        if t0[0] is None: t0[0]=e['timestamp']
+        if 'youtubei' in u or 'videoplayback' in u or '/watch' in u: ev[e['requestId']]=[u.split('?')[0][-40:],e['type'],round((e['timestamp']-t0[0])*1e3),None,None,None]
+    def rs(e):
+        if e['requestId'] in ev: ev[e['requestId']][3]=round((e['timestamp']-t0[0])*1e3)
+    def da(e):
+        x=ev.get(e['requestId'])
+        if x and x[4] is None: x[4]=round((e['timestamp']-t0[0])*1e3)
+    def fi(e):
+        if e['requestId'] in ev: ev[e['requestId']][5]=round((e['timestamp']-t0[0])*1e3)
+    c.on('Network.requestWillBeSent',rq); c.on('Network.responseReceived',rs); c.on('Network.dataReceived',da); c.on('Network.loadingFinished',fi)
+    ms=g.evaluate(CLICK,3); time.sleep(1); print('  timeline',name,'title at',round(ms),'[url,type,sent,headers,first data,end]')
+    for x in list(ev.values())[:16]: print('     ',x)
+    c.detach()
 def yt(g,nav,name):
     rs=[]; cl=[]
     for i in range(7):
@@ -64,8 +81,10 @@ def yt(g,nav,name):
             if s and 'watch' in s['url'] and s['load'] and s['title']: break
             time.sleep(.025)
         if s: rs.append(s)
-        try: cl.append(prof(g,name,i) if i in(2,4) else round(g.evaluate(CLICK,i)))
+        try: cl.append(round(g.evaluate(CLICK,i)))
         except Exception as e: cl.append(str(e)[:40])
+    try: nettl(g,name)
+    except Exception as e: print('tl',str(e)[:100])
     med=lambda k: round(statistics.median([x[k] for x in rs[1:]])) if rs else None
     ok=[c for c in cl[1:] if isinstance(c,int) and c>0]
     print('YT ',name,{k:med(k) for k in('ttfb','dcl','load','player','title')},'click',round(statistics.median(ok)) if ok else None,cl)
@@ -91,9 +110,11 @@ def sh(p,name,net,exe=EXE,full=False):
     nav=lambda u: bar.evaluate('u=>send("NAV:"+u)',u) if u!='about:blank' else g.goto(u)
     bench(g,nav,name); yt(g,nav,name)
     if full:
-        g2='fetch("https://securepubads.g.doubleclick.net/tag/js/gpt.js",{mode:"no-cors"}).then(()=>"LOADED",()=>"blocked")'
-        try:
-            print('ad on youtube',g.evaluate(g2)); nav('https://example.com/'); time.sleep(3); print('ad after youtube on',g.url,g.evaluate(g2), 'taboola', g.evaluate('fetch("https://cdn.taboola.com/libtrc/x/loader.js",{mode:"no-cors"}).then(()=>"LOADED",()=>"blocked")'))
+        def ad():
+            got=[]; f=lambda x: got.append((x.url[:52],x.status)); g.on('response',f)
+            for u in('https://googleads.g.doubleclick.net/pagead/id','https://static.doubleclick.net/instream/ad_status.js','https://cdn.taboola.com/libtrc/x/loader.js'): g.evaluate('u=>{fetch(u,{mode:"no-cors"}).catch(()=>0)}',u)
+            time.sleep(2); g.remove_listener('response',f); return [x for x in got if 'doubleclick' in x[0] or 'taboola' in x[0]]
+        try: print('ads on',g.url[:40],ad()); nav('https://example.com/'); time.sleep(4); print('ads on',g.url,ad())
         except Exception as e: print('adcheck',str(e)[:200])
         def shot(n): ImageGrab.grab().save(f'out/{n}.png')
         bar.evaluate("send('WIN_MAXIMIZE')"); time.sleep(1.5); nav('https://www.wikipedia.org/'); time.sleep(4); bar.evaluate("toggleVtabsOpen()"); 
@@ -114,7 +135,7 @@ def find(*g):
 with sync_playwright() as p:
     ed=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
     br=find(r'C:\Program Files*\BraveSoftware\Brave-Browser\Application\brave.exe',os.path.expandvars(r'%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe')); print('brave',br)
-    for a in((lambda:sh(p,'old','',OLD)),(lambda:sh(p,'new','')),(lambda:sh(p,'new_noscriptlets','noscriptlets')),(lambda:desk(p,'edge',ed)),(lambda:br and desk(p,'brave',br)),(lambda:sh(p,'old2','',OLD)),(lambda:sh(p,'new2','',full=True))):
+    for a in((lambda:sh(p,'old','',OLD)),(lambda:sh(p,'new','')),(lambda:br and desk(p,'brave',br)),(lambda:sh(p,'old2','',OLD)),(lambda:sh(p,'new2','',full=True)),(lambda:br and desk(p,'brave2',br))):
         try: a()
         except Exception as e: print('FAILED',repr(e)[:400])
     kill()

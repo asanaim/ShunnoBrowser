@@ -2086,3 +2086,15 @@ fn deeply_nested_messages_from_a_page_are_refused_not_fatal() {
     let patch: u32 = v.rsplit('.').next().unwrap().parse().unwrap();
     assert!(v.starts_with("1.0.") && patch >= 157, "{v}");
 }
+
+#[test]
+fn plain_text_fetch_rules_are_replaced_while_streaming() {
+    let js = include_str!("../assets/js/stream_replace.js");
+    let ubo = "function replaceFetchResponseFn(){}\nfunction trustedReplaceFetchResponse(...a){replaceFetchResponseFn(true,...a)}\ntrustedReplaceFetchResponse('\"adSlots\"','\"no_ads\"','player?')";
+    let p = scriptlets::page_script("www.youtube.com", ubo).unwrap();
+    // After uBlock's declaration: the later one of the same name is the one that runs.
+    assert!(p.rfind("function trustedReplaceFetchResponse(").unwrap() > p.find("replaceFetchResponseFn(true,...a)").unwrap());
+    assert!(p.contains("new TransformStream(") && js.contains("return replaceFetchResponseFn(true, ...args);"));
+    // Without uBlock's helpers it is left out.
+    assert!(!scriptlets::page_script("example.com", "x();").unwrap().contains("TransformStream"));
+}
