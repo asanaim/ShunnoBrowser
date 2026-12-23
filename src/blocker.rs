@@ -760,6 +760,7 @@ impl Blocker {
             *slot = Some(Arc::new(engine));
         }
         self.set_status(self.summary(&settings, Some(rules)));
+        remove_unused_files(&settings);
         Ok(rules)
     }
 
@@ -915,6 +916,27 @@ impl Blocker {
             .map(|e| e.cosmetic(page_url, classes, ids, first))
             .unwrap_or(Cosmetic { css: String::new(), generic: true })
     }
+}
+
+/// Deletes list texts that are no longer used and engine caches of earlier versions (tens of MB
+/// after a few changes of lists). A list switched on again is downloaded again.
+fn remove_unused_files(settings: &FilterSettings) {
+    let used = settings.effective();
+    let Ok(dir) = fs::read_dir(filters_dir()) else { return };
+    for f in dir.flatten() {
+        let name = f.file_name().to_string_lossy().into_owned();
+        if is_unused_file(&name, &used) {
+            let _ = fs::remove_file(f.path());
+        }
+    }
+}
+
+/// `used`: ids of the lists in use. Only names this module writes itself are ever named unused.
+pub fn is_unused_file(name: &str, used: &[&str]) -> bool {
+    if let Some(id) = name.strip_prefix("list-").and_then(|n| n.strip_suffix(".txt")) {
+        return !used.contains(&id);
+    }
+    name.starts_with("engine-adblock-") && name.ends_with(".dat") && name != CACHE_FILE
 }
 
 /// The pre v2.31 cache (EasyList + EasyPrivacy, no key) covers the default selection, so its

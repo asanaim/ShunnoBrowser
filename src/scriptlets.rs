@@ -458,13 +458,18 @@ set(t, p, v) { if (!own.includes(p)) t.set(p, v); return true; }
 })();
 let deAmpEnabled = false;"#;
 
+/// See assets/js/stream_replace.js.
+const STREAM_REPLACE_JS: &str = include_str!("../assets/js/stream_replace.js");
+
 pub fn page_script(host: &str, injected: &str) -> Option<String> {
     if injected.trim().is_empty() || host.is_empty() {
         return None;
     }
     let host_js = serde_json::to_string(host).ok()?;
+    // Only over uBlock Origin's own implementation, whose helpers it uses.
+    let faster = if injected.contains("function replaceFetchResponseFn(") && injected.contains("function trustedReplaceFetchResponse(") { STREAM_REPLACE_JS } else { "" };
     Some(format!(
-        "(function(){{try{{if(window.top!==window||location.hostname!=={host_js})return;}}catch(e){{return;}}\n{SCRIPTLET_GLOBALS}\n{injected}\n}})();"
+        "(function(){{try{{if(window.top!==window||location.hostname!=={host_js})return;}}catch(e){{return;}}\n{SCRIPTLET_GLOBALS}\n{injected}\n{faster}\n}})();"
     ))
 }
 

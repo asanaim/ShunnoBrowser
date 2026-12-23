@@ -579,23 +579,18 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .pw-offer .t b { font-weight: 600; }
   .pw-offer .save { border: none; background: var(--blue); color: #fff; border-radius: 11px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .perm-offer .deny { border: none; background: rgba(118,118,128,.16); color: var(--text); border-radius: 11px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .cb-pick { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; height: 32px; border: none; border-radius: 9px;
-    background: var(--blue-soft); color: var(--blue); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-  .cb-pick:hover { filter: brightness(1.05); }
-  .cb-pick:active { transform: scale(0.98); }
   /* Press feedback everywhere: a small give under the pointer, released on the same curve. */
-  .text-btn, .fav-tile, .lib-row, .ctx-row, .dl-row, .cb-pick, .ext-stores button { transition-property: transform, background, color, opacity; transition-duration: var(--dur-fast); transition-timing-function: var(--ease-fluid); }
+  .text-btn, .fav-tile, .lib-row, .ctx-row, .dl-row, .ext-stores button { transition-property: transform, background, color, opacity; transition-duration: var(--dur-fast); transition-timing-function: var(--ease-fluid); }
   .text-btn:active, .fav-tile:active, .lib-row:active, .ctx-row:active, .ext-stores button:active { transform: scale(0.97); }
   @keyframes noticeIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
   .cb-notice, #menu-note, #ext-notice, .perm-offer, #dup-banner { animation: noticeIn 0.3s var(--ease-fluid); }
   .cb-notice { margin-top: 8px; padding: 7px 10px; border-radius: 9px; font-size: 11.5px; line-height: 1.4; background: rgba(118,118,128,.1); word-break: break-word; }
-  .cb-h { font-size: 12px; font-weight: 600; margin: 12px 2px 6px; }
   .cb-user { width: 100%; box-sizing: border-box; min-height: 110px; max-height: 220px; resize: vertical; border: none; border-radius: 10px; padding: 8px 10px;
     font: 11.5px/1.5 ui-monospace, Consolas, monospace; background: var(--input-bg); color: var(--text); outline: none; }
   .cb-user:focus { box-shadow: 0 0 0 3px var(--blue-soft); }
-  .perm-site, .cb-site { font-size: 12px; font-weight: 600; padding: 8px 10px 2px; display: flex; align-items: center; justify-content: space-between; }
-  .perm-row, .cb-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12px; }
-  .perm-row .lbl, .cb-row .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .perm-site { font-size: 12px; font-weight: 600; padding: 8px 10px 2px; display: flex; align-items: center; justify-content: space-between; }
+  .perm-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12px; }
+  .perm-row .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .perm-seg { display: inline-flex; background: rgba(118,118,128,.14); border-radius: 8px; padding: 2px; }
   .perm-seg button { border: none; background: transparent; color: var(--text-dim, inherit); font-size: 11px; padding: 2px 9px; border-radius: 6px; cursor: pointer; }
   .perm-seg button.on { background: var(--surface, #fff); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
@@ -919,6 +914,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .lib-search { height: 28px; border-radius: 8px; border: 1px solid transparent; background: var(--input-bg); color: var(--text);
     padding: 0 10px; font-size: 12.5px; outline: none; user-select: text; }
   .lib-search:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); background: var(--surface-solid); }
+  .floating-sheet[data-panel="bookmarks"] .sheet-scroll { padding: 12px; }
   .lib-body { max-height: min(420px, calc(100vh - 230px)); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
   .lib-folder { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 7px; cursor: pointer;
     font-size: 12.5px; font-weight: 600; color: var(--text); }
@@ -967,8 +963,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .fav-tile:hover .fav-x { opacity: 1; }
   .fav-x:hover { color: var(--red); }
   /* Vertical tabs (Chrome's "Show tabs to the side"): a rail down the left edge under the toolbar.
-     Icons only (48 px) or with titles (232 px). Its width (--vr-w) is set frame by frame by script,
-     together with the window's page edge (VTABS_W), so rail and page move as one. Icons keep their
+     Icons only (48 px) or with titles (232 px). Its width (--vr-w) changes with one CSS transition;
+     the window's page edge (VTABS_W) moves once, at the start, so pages lay out once. Icons keep their
      place at every width (centred in the 48 px rail); titles fade in and out and are clipped.
      Resting the pointer on the icon rail widens it over the page without moving the page. */
   #vtab-rail { display: none; }
@@ -979,12 +975,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     transition: box-shadow var(--vt-dur) var(--ease-fluid);
   }
   /* Opening, closing and hover widening: one CSS transition on the browser's curve. */
-  body.vtabs { --vt-dur: 0.13s; }
-  body.vtabs:is(.vt-peeking, .vt-anim) #vtab-rail { transition: width var(--vt-dur) var(--ease-fluid), box-shadow var(--vt-dur) var(--ease-fluid); }
-  body.vtabs.vt-anim .home-canvas { transition: margin-left var(--vt-dur) var(--ease-fluid); }
-  /* While the rail narrows, the page edge follows a frame behind: the strip it uncovers is painted
-     in the page colour instead of showing through. */
-  body.vtabs.vt-closing::before { content: ""; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0; width: 232px; background: var(--bg); z-index: 18; pointer-events: none; }
+  /* Most of the way in the first third, then it settles: quick to answer, soft to land. */
+  body.vtabs { --vt-dur: 0.2s; --vt-ease: cubic-bezier(0.16, 1, 0.3, 1); }
+  body.vtabs:is(.vt-peeking, .vt-anim) #vtab-rail { transition: width var(--vt-dur) var(--vt-ease), box-shadow var(--vt-dur) var(--vt-ease); }
+  body.vtabs.vt-anim .home-canvas { transition: margin-left var(--vt-dur) var(--vt-ease); }
+  /* The page takes its new place at once; while the rail grows into the strip the page has left,
+     that strip is painted in the page colour. */
+  body.vtabs.vt-opening::before { content: ""; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0; width: 232px; background: var(--bg); z-index: 18; pointer-events: none; }
   body.vtabs.vt-peek #vtab-rail { width: 232px; box-shadow: 8px 0 28px rgba(0, 0, 0, 0.16); }
   body.fullscreen #vtab-rail { display: none !important; }
   body.vtabs .tab-bar { display: none; }
@@ -999,20 +996,22 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .vt-head .brand-emblem svg { width: 24px; height: 24px; }
   #vt-scroll { flex: 1 1 auto; min-height: 0; position: relative; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
     scrollbar-width: thin; padding-bottom: 8px; }
-  .vt-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; flex-shrink: 0; padding: 0 0 0 10px; box-sizing: border-box;
-    border: none; border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden;
-    transition: background 0.16s ease, transform 0.16s var(--ease-fluid); }
-  .vt-row:hover { background: rgba(128, 128, 128, 0.14); }
+  /* New Tab and New Private Tab: filled bars as wide as the rail with the sign in the middle
+     (Chrome's vertical tabs); in the icon rail the same bars are square. */
+  .vt-row { display: flex; align-items: center; justify-content: center; width: 100%; height: 32px; flex-shrink: 0; padding: 0; box-sizing: border-box;
+    border: none; border-radius: 10px; background: var(--blue-soft); color: var(--text); cursor: pointer; overflow: hidden;
+    transition: background 0.16s var(--ease-fluid), transform 0.2s var(--ease-spring); }
+  .vt-row:hover { background: color-mix(in srgb, var(--blue) 26%, transparent); }
   .vt-row:active { transform: scale(0.97); }
-  .vt-row svg { flex: 0 0 16px; }
-  .vt-foot { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+  .vt-row svg { flex: 0 0 auto; }
+  .vt-foot { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
   #vtab-rail #tabs-container { flex: none !important; flex-direction: column; align-items: stretch; gap: 2px; height: auto; min-height: 0;
     overflow: visible; -webkit-mask-image: none; mask-image: none; transition: none; }
   #vtab-rail .tab { flex: 0 0 auto !important; width: 100%; max-width: none !important; min-width: 0 !important; height: 34px;
     padding: 0 6px 0 10px !important; gap: 10px; justify-content: flex-start; }
   #vtab-rail .tab::before { display: none; }
   #vtab-rail .tab.pinned .tab-title { display: block; }
-  #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { transition: opacity var(--vt-dur) var(--ease-fluid); }
+  #vtab-rail :is(.tab-title, .tab-close, .tab-audio) { transition: opacity var(--vt-dur) var(--ease-fluid); }
   #vtab-rail .tab.is-new { animation: vtabEnter 0.24s var(--ease-fluid); }
   @keyframes vtabEnter { from { height: 0; opacity: 0; } }
   #vtab-rail .tab.closing { height: 0 !important; max-width: none !important; opacity: 0; margin: 0 !important;
@@ -1021,7 +1020,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #vtab-rail .tab.drag-over-right { box-shadow: inset 0 -2px 0 var(--blue); }
   #vtab-rail .tg-chip { max-width: none; width: 100%; box-sizing: border-box; height: 26px; flex-shrink: 0; }
   /* Icons only: titles faded out (still laid out, so nothing jumps), close buttons not clickable. */
-  body.vtabs:not(.vt-wide):not(.vt-peek) #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { opacity: 0; pointer-events: none; }
+  body.vtabs:not(.vt-wide):not(.vt-peek) #vtab-rail :is(.tab-title, .tab-close, .tab-audio) { opacity: 0; pointer-events: none; }
   .floating-sheet.from-side .sheet-caret { display: none; }
   /* Scroll edges (every scrolling menu and list): content never runs into the edge. A panel's
      title row stays at the top over a blurred backdrop, with a hairline once content passes under
@@ -1046,6 +1045,28 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
   }
+  /* Everything that opens also closes softly: entry from @starting-style, exit while display is
+     held (transition-behavior: allow-discrete). */
+  .palette-backdrop, .engine-menu { opacity: 0; transition: opacity 0.14s var(--ease-fluid), transform 0.2s var(--ease-fluid), display 0.14s allow-discrete; }
+  .palette-backdrop.open, .engine-menu.open { opacity: 1; }
+  @starting-style { .palette-backdrop.open, .engine-menu.open { opacity: 0; } }
+  .palette-box { transform: scale(0.97) translateY(-8px); transition: transform 0.26s var(--ease-fluid); }
+  .palette-backdrop.open .palette-box { transform: none; }
+  @starting-style { .palette-backdrop.open .palette-box { transform: scale(0.95) translateY(-12px); } }
+  .engine-menu { transform-origin: 20px 0; scale: 0.96; transition-property: opacity, scale, display; transition-duration: 0.14s, 0.2s, 0.14s; }
+  .engine-menu.open { scale: 1; }
+  @starting-style { .engine-menu.open { scale: 0.94; } }
+  .overlay-backdrop { transition: background 0.24s var(--ease-fluid); }
+  @starting-style { .overlay-backdrop.dim { background: rgba(0,0,0,0); } }
+  .overlay-backdrop:has(> .closing) { background: rgba(0,0,0,0); }
+  .palette-item { transition: background 0.14s var(--ease-fluid), color 0.14s var(--ease-fluid); }
+  .sn, .mi { transition: background 0.16s var(--ease-fluid), color 0.16s var(--ease-fluid); }
+  .sn .ic, .mi .ic { transition: transform 0.24s var(--ease-spring); } .sn:active .ic, .mi:active .ic { transform: scale(0.88); }
+  #dns-custom-row, #dns-error, #dns-pending, #force-dark-note { animation: noticeIn 0.3s var(--ease-fluid); }
+  .sh { font-size: 11px; font-weight: 600; color: var(--muted); margin: 2px 12px 6px; }
+  .sg:has(+ .cb-notice) { margin-bottom: 14px; }
+  .sg .cb-user { min-height: 130px; }
+  .sb:disabled { opacity: 0.4; cursor: default; }
   /* Menu and Settings: grouped inset lists with tinted icon tiles, as on iOS and macOS. */
   .gl { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
   .ic { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: #fff; flex: 0 0 auto; }
@@ -1109,7 +1130,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></symbol><symbol id="i-brush" viewBox="0 0 24 24"><path d="M19.5 4.5c-4 1-8 4.6-9.6 8l1.6 1.6c3.4-1.6 7-5.6 8-9.6z"/><path d="M9 13.6c-2.4.1-3 2.2-3.2 4.8 2.9.2 5-.6 5-3z"/></symbol><symbol id="i-tabs" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17M10 5v4.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.2c0 4.3-2.9 7.5-7 9.3-4.1-1.8-7-5-7-9.3V6z"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.3 3.6 8.5S14.6 18.1 12 20.5c-2.6-2.4-3.6-5.3-3.6-8.5S9.4 5.9 12 3.5z"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.8L12 15.3l4.5-4.5M5 19.5h14"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6"/><path d="M15.3 15.3L20 20"/></symbol><symbol id="i-page" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.2h.01M10.4 10.2h.01M13.8 10.2h.01M17 10.2h.01M8.5 14h7"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11.2v5M12 7.9h.01"/></symbol><symbol id="i-win" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9h17"/></symbol><symbol id="i-little" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><rect x="11.5" y="11.5" width="6.5" height="5" rx="1.2"/></symbol><symbol id="i-cmd" viewBox="0 0 24 24"><path d="M9 9h6v6H9zM9 9H7a2 2 0 1 1 2-2zM15 9V7a2 2 0 1 1 2 2zM15 15h2a2 2 0 1 1-2 2zM9 15v2a2 2 0 1 1-2-2z"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.8 4 5.3v13c3-.5 6-.3 8 1.2 2-1.5 5-1.7 8-1.2v-13c-3-.5-6-.3-8 1.2zM12 6.5v13"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4"/><path d="M11 12.6L19.5 4.5M16 8l2.5 2.5"/></symbol><symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9.5 6a2 2 0 1 1 4 0v1h4.5v4.5h-1a2 2 0 1 0 0 4h1V20H6V7h3.5z"/></symbol><symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="12" height="10" rx="2.5"/><path d="M15 11l6-3.2v8.4L15 13z"/></symbol><symbol id="i-speed" viewBox="0 0 24 24"><path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-4.5"/></symbol><symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor"/></symbol><symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M12 5v14"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.2 2"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></symbol><symbol id="i-brush" viewBox="0 0 24 24"><path d="M19.5 4.5c-4 1-8 4.6-9.6 8l1.6 1.6c3.4-1.6 7-5.6 8-9.6z"/><path d="M9 13.6c-2.4.1-3 2.2-3.2 4.8 2.9.2 5-.6 5-3z"/></symbol><symbol id="i-tabs" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17M10 5v4.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.2c0 4.3-2.9 7.5-7 9.3-4.1-1.8-7-5-7-9.3V6z"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.3 3.6 8.5S14.6 18.1 12 20.5c-2.6-2.4-3.6-5.3-3.6-8.5S9.4 5.9 12 3.5z"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.8L12 15.3l4.5-4.5M5 19.5h14"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6"/><path d="M15.3 15.3L20 20"/></symbol><symbol id="i-page" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.2h.01M10.4 10.2h.01M13.8 10.2h.01M17 10.2h.01M8.5 14h7"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11.2v5M12 7.9h.01"/></symbol><symbol id="i-win" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9h17"/></symbol><symbol id="i-little" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><rect x="11.5" y="11.5" width="6.5" height="5" rx="1.2"/></symbol><symbol id="i-cmd" viewBox="0 0 24 24"><path d="M9 9h6v6H9zM9 9H7a2 2 0 1 1 2-2zM15 9V7a2 2 0 1 1 2 2zM15 15h2a2 2 0 1 1-2 2zM9 15v2a2 2 0 1 1-2-2z"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.8 4 5.3v13c3-.5 6-.3 8 1.2 2-1.5 5-1.7 8-1.2v-13c-3-.5-6-.3-8 1.2zM12 6.5v13"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4"/><path d="M11 12.6L19.5 4.5M16 8l2.5 2.5"/></symbol><symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9.5 6a2 2 0 1 1 4 0v1h4.5v4.5h-1a2 2 0 1 0 0 4h1V20H6V7h3.5z"/></symbol><symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="12" height="10" rx="2.5"/><path d="M15 11l6-3.2v8.4L15 13z"/></symbol><symbol id="i-speed" viewBox="0 0 24 24"><path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-4.5"/></symbol><symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor"/></symbol><symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M12 5v14"/></symbol></svg>
 
   <div class="chrome-shell">
     <!-- 1. Borderless Tab Strip (No redundant top title bar!) -->
@@ -1139,8 +1160,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     <!-- 2. Firefox-Inspired Compact Centered Address + Search Bar -->
     <div class="nav-bar">
       <div class="nav-group left">
-        <!-- Safari: the sidebar (bookmarks, history) button leads the toolbar, then Back / Forward. -->
-        <button class="tb" id="btn-library" onclick="toggleDrawer('bookmarks', this)" title="Bookmarks and History"><svg viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.75" y="2.25" width="16.5" height="13.5" rx="3"/><path d="M7.25 2.5v13"/><path d="M3.9 5.6h1.6M3.9 8.1h1.6M3.9 10.6h1.6" stroke-linecap="round"/></svg></button>
+        <!-- The open book of Safari on iPhone and iPad: one panel with Bookmarks and History. -->
+        <button class="tb" id="btn-library" onclick="openBookmarks('bookmarks', this)" title="Bookmarks and History"><svg viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M11 4C9.1 2.6 6.3 2.2 2.500 2.700v11.800c3.800-.5 6.600-.1 8.500 1.300 1.900-1.400 4.700-1.800 8.500-1.300V2.700C15.700 2.200 12.900 2.600 11 4zM11 4v11.800"/></svg></button>
         <button class="tb" onclick="send('BACK')" title="Back">
           <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11.2 3.6L5.8 9l5.4 5.4"/></svg>
         </button>
@@ -1196,11 +1217,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     </div>
     <div id="vt-scroll">
     <div class="vt-foot" id="vt-foot">
-      <button class="vt-row" onclick="openNewTab()" title="New Tab (Ctrl+T)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="vt-label">New Tab</span>
+      <button class="vt-row" onclick="openNewTab()" title="New Tab (Ctrl+T)" aria-label="New Tab">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </button>
-      <button class="vt-row" onclick="send('NEW_INCOGNITO')" title="New Private Tab">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg><span class="vt-label">New Private Tab</span>
+      <button class="vt-row" onclick="send('NEW_INCOGNITO')" title="New Private Tab" aria-label="New Private Tab">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg>
       </button>
     </div>
     </div>
@@ -1285,12 +1306,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="mi" onclick="closeDrawer(); openPalette();"><span class="ic c-gray"><svg class="gl"><use href="#i-cmd"/></svg></span><span class="mi-t">Command Palette</span><span class="mi-k">Ctrl+K</span></button>
         </div>
         <div class="mgroup">
-            <button class="mi" onclick="toggleDrawer('bookmarks')" title="Bookmarks and History"><span class="ic c-orange"><svg class="gl"><use href="#i-book"/></svg></span><span class="mi-t">Library</span><span class="mi-k">Ctrl+H</span></button>
+            <button class="mi" onclick="openBookmarks('bookmarks')"><span class="ic c-blue"><svg class="gl"><use href="#i-book"/></svg></span><span class="mi-t">Bookmarks</span><span class="mi-k">Ctrl+Shift+O</span></button>
+            <button class="mi" onclick="openBookmarks('history')"><span class="ic c-orange"><svg class="gl"><use href="#i-clock"/></svg></span><span class="mi-t">History</span><span class="mi-k">Ctrl+H</span></button>
             <button class="mi" onclick="toggleDrawer('passwords', document.getElementById('btn-controls'))"><span class="ic c-gray"><svg class="gl"><use href="#i-key"/></svg></span><span class="mi-t">Passwords</span></button>
             <button class="mi" onclick="toggleDrawer('extensions', document.getElementById('btn-controls'))"><span class="ic c-green"><svg class="gl"><use href="#i-puzzle"/></svg></span><span class="mi-t">Extensions</span></button>
         </div>
         <div class="mgroup">
-            <button class="mi" id="btn-update-filters" onclick="toggleDrawer('blocker', document.getElementById('btn-controls'))"><span class="ic c-red"><svg class="gl"><use href="#i-shield"/></svg></span><span class="mi-t">Content Blocker</span><span class="mi-k"><span id="menu-blocked"></span></span></button>
+            <button class="mi" id="btn-update-filters" onclick="openSettings('blocker')"><span class="ic c-red"><svg class="gl"><use href="#i-shield"/></svg></span><span class="mi-t">Content Blocker</span><span class="mi-k"><span id="menu-blocked"></span></span></button>
             <button class="mi" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))"><span class="ic c-teal"><svg class="gl"><use href="#i-cam"/></svg></span><span class="mi-t">Site Permissions</span></button>
             <button class="mi" onclick="openSettings('site')"><span class="ic c-blue"><svg class="gl"><use href="#i-globe"/></svg></span><span class="mi-t"><span id="menu-site-t">This Site</span></span></button>
         </div>
@@ -1307,7 +1329,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="sn" data-s="general" onclick="openSettings('general')" title="General"><span class="ic c-gray"><svg class="gl"><use href="#i-gear"/></svg></span><span>General</span></button>
             <button class="sn" data-s="appearance" onclick="openSettings('appearance')" title="Appearance"><span class="ic c-pink"><svg class="gl"><use href="#i-brush"/></svg></span><span>Appearance</span></button>
             <button class="sn" data-s="tabs" onclick="openSettings('tabs')" title="Tabs"><span class="ic c-blue"><svg class="gl"><use href="#i-tabs"/></svg></span><span>Tabs</span></button>
-            <button class="sn" data-s="privacy" onclick="openSettings('privacy')" title="Privacy"><span class="ic c-red"><svg class="gl"><use href="#i-shield"/></svg></span><span>Privacy</span></button>
+            <button class="sn" data-s="privacy" onclick="openSettings('privacy')" title="Privacy"><span class="ic c-gray"><svg class="gl"><use href="#i-lock"/></svg></span><span>Privacy</span></button>
+            <button class="sn" data-s="blocker" onclick="openSettings('blocker')" title="Content Blocker"><span class="ic c-red"><svg class="gl"><use href="#i-shield"/></svg></span><span>Content Blocker</span></button>
             <button class="sn" data-s="dns" onclick="openSettings('dns')" title="DNS"><span class="ic c-indigo"><svg class="gl"><use href="#i-globe"/></svg></span><span>DNS</span></button>
             <button class="sn" data-s="downloads" onclick="openSettings('downloads')" title="Downloads"><span class="ic c-green"><svg class="gl"><use href="#i-down"/></svg></span><span>Downloads</span></button>
             <button class="sn" data-s="search" onclick="openSettings('search')" title="Search"><span class="ic c-gray"><svg class="gl"><use href="#i-search"/></svg></span><span>Search</span></button>
@@ -1343,9 +1366,28 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <section class="ss" id="ss-privacy"><h2>Privacy</h2>
               <div class="sg" id="sg-privacy"></div>
               <div class="sg">
-              <div class="sr"><div class="sr-t"><b>Content Blocker</b><i>Filter lists and your own rules</i></div><button class="sb" onclick="toggleDrawer('blocker', document.getElementById('btn-controls'))">Open</button></div>
               <div class="sr"><div class="sr-t"><b>Site Permissions</b><i>Camera, microphone, location</i></div><button class="sb" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))">Open</button></div>
               </div>
+            </section>
+            <section class="ss" id="ss-blocker"><h2>Content Blocker</h2>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Filter lists</b><i id="cb-status"></i></div><button class="sb" id="cb-update" onclick="send('UPDATE_FILTERS')">Update Now</button></div>
+              <div class="sr"><div class="sr-t"><b>Hide something on this page</b><i>Point at it, then click</i></div><button class="sb" onclick="startPicker()">Choose…</button></div>
+              </div>
+              <div class="sfoot cb-notice" id="cb-notice" style="display:none"></div>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Update lists automatically</b></div><button class="switch" id="cb-auto" role="switch" aria-label="Update lists automatically" onclick="this.classList.toggle('on'); send('FILTER_AUTO:' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>
+              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
+              </div>
+              <div id="cb-lists"></div>
+              <div class="sh">My rules <span id="cb-user-count"></span></div>
+              <div class="sg">
+              <div class="sr"><textarea class="cb-user" id="cb-user" spellcheck="false" wrap="off" aria-label="My rules"
+                placeholder="One rule per line, in Adblock Plus / uBlock syntax:&#10;||ads.example.com^&#10;example.com##.promo-banner&#10;@@||cdn.example.com^$script" oninput="cbUserDirty(true)"></textarea></div>
+              <div class="sr"><button class="sb" onclick="send('FILTERS_IMPORT')" title="Add rules from a .txt file">Import…</button><button class="sb" onclick="send('FILTERS_EXPORT')" title="Save my rules to a .txt file">Export…</button><span style="flex:1"></span>
+                <button class="sb" id="cb-revert" onclick="send('FILTERS_USER_GET')" disabled>Revert</button><button class="sb pri" id="cb-save" onclick="cbSaveUser()" disabled>Save</button></div>
+              </div>
+              <div class="sfoot">Rules apply to pages loaded after saving. To switch the blocker off for one site, open the menu there and choose the site's name.</div>
             </section>
             <section class="ss" id="ss-dns"><h2>DNS</h2>
               <div class="dg" id="dns-grid"></div>
@@ -1522,46 +1564,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           oninput="groupSaveSoon()" onkeydown="if (event.key === 'Enter') { groupSaveNow(); closeDrawer(); }" />
         <div class="swatches" id="group-swatches" style="margin-bottom:6px;"></div>
         <div id="groupmenu-body"></div>
-      </div>
-
-      <div id="panel-blocker" style="display:none">
-        <div class="sheet-head"><h3>Content Blocker</h3>
-          <button class="text-btn" id="cb-update" onclick="send('UPDATE_FILTERS')" title="Download the chosen lists again now">Update Now</button>
-        </div>
-        <div class="meta" id="cb-status" style="margin:-2px 2px 8px;line-height:1.4;"></div>
-        <button class="cb-pick" onclick="startPicker()" title="Point at something on the page to hide it (also in the page's right click menu)">
-          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l4.2 10 1.5-4.3L13 7.2z"/><path d="M9.2 9.2l3.3 3.3"/></svg>
-          <span>Hide an Element on This Page</span>
-        </button>
-        <div class="cb-notice" id="cb-notice" style="display:none"></div>
-        <div class="cb-h">Filter Lists</div>
-        <div class="dl-group" id="cb-lists"></div>
-        <div class="dl-group" style="margin-top:8px;">
-          <div class="cb-row"><span class="lbl">Update lists automatically</span>
-            <button class="switch" id="cb-auto" role="switch" aria-label="Update lists automatically" onclick="this.classList.toggle('on'); send('FILTER_AUTO:' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>
-          <div class="cb-row" id="cb-interval-row"><span class="lbl">Check for updates every</span>
-            <select class="select-box" id="cb-interval" style="padding:3px 6px;font-size:11.5px;" onchange="send('FILTER_INTERVAL:' + this.value)">
-              <option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option>
-            </select></div>
-        </div>
-        <div class="cb-h" style="display:flex;align-items:center;justify-content:space-between;">
-          <span>My Filters <span class="meta" id="cb-user-count" style="font-weight:500;"></span></span>
-          <span style="display:flex;gap:2px;">
-            <button class="text-btn" onclick="send('FILTERS_IMPORT')" title="Add rules from a .txt file">Import</button>
-            <button class="text-btn" onclick="send('FILTERS_EXPORT')" title="Save My Filters to a .txt file">Export</button>
-          </span>
-        </div>
-        <textarea class="cb-user" id="cb-user" spellcheck="false" wrap="off"
-          placeholder="One rule per line, in Adblock Plus / uBlock syntax:&#10;||ads.example.com^&#10;example.com##.promo-banner&#10;@@||cdn.example.com^$script"
-          oninput="cbUserDirty(true)"></textarea>
-        <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
-          <button class="pill-btn pill-soft" id="cb-revert" onclick="send('FILTERS_USER_GET')" disabled>Revert</button>
-          <button class="pill-btn" id="cb-save" style="background:var(--blue);color:#fff;" onclick="cbSaveUser()" disabled>Save</button>
-        </div>
-        <div class="meta" style="margin-top:8px;line-height:1.45;">
-          Lines starting with ! are comments. Rules apply to pages loaded after saving.
-          Turn the blocker off for one site with Ad Blocker in Site Controls.
-        </div>
       </div>
 
       <div id="panel-permissions" style="display:none">
@@ -1782,6 +1784,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const q = document.getElementById('lib-search'); q.value = '';
     q.placeholder = v === 'history' ? 'Search History' : 'Search Bookmarks';
     renderLibrary();
+  }
+  function openBookmarks(view, btn) {
+    const open = activeDrawer === 'bookmarks';
+    if (open && (btn || libView === view)) { closeDrawer(); return; }
+    if (!open) toggleDrawer('bookmarks', document.getElementById('btn-library'));
+    setLibView(view);
   }
   function toggleLibFolder(f) { libOpenFolders.has(f) ? libOpenFolders.delete(f) : libOpenFolders.add(f); renderLibrary(); }
   function libRow(url, title, sub, actions) {
@@ -2248,11 +2256,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     activeDrawer = name;
     if (name === 'bookmarks') renderLibrary();
     if (name === 'tabsearch') openTabSearch();
-    if (name === 'blocker') { cbUserDirty(false); send('FILTERS_USER_GET'); if (lastState) renderBlocker(lastState); }
 
     sheet.dataset.panel = name;
 
-    ['controls', 'settings', 'find', 'tabsearch', 'streams', 'bookmarks', 'downloads', 'passwords', 'permissions', 'tabmenu', 'groupmenu', 'extensions', 'blocker'].forEach(p => {
+    ['controls', 'settings', 'find', 'tabsearch', 'streams', 'bookmarks', 'downloads', 'passwords', 'permissions', 'tabmenu', 'groupmenu', 'extensions'].forEach(p => {
       document.getElementById('panel-' + p).style.display = (p === name) ? 'block' : 'none';
     });
 
@@ -2283,7 +2290,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
   // Settings: one section at a time, chosen in the sidebar.
   function openSettings(section) {
-    if (activeDrawer !== 'settings') toggleDrawer('settings', document.getElementById('btn-controls'));
+    const was = activeDrawer === 'settings' ? document.querySelector('.ss.on') : null;
+    if (!was) toggleDrawer('settings', document.getElementById('btn-controls'));
+    if (section === 'blocker' && !(was && was.id === 'ss-blocker')) { cbUserDirty(false); send('FILTERS_USER_GET'); if (lastState) renderBlocker(lastState); }
+    const now = document.getElementById('ss-' + section);
+    if (was && was !== now) {
+      const down = !!(was.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING);
+      motionCascade(now.children, { from: 'translateY(' + (down ? 14 : -14) + 'px)', step: 16, duration: 280 });
+    }
     document.querySelectorAll('.ss').forEach(x => x.classList.toggle('on', x.id === 'ss-' + section));
     document.querySelectorAll('.sn').forEach(x => { const on = x.dataset.s === section; x.classList.toggle('on', on); x.setAttribute('aria-current', on ? 'page' : 'false'); });
     const body = document.querySelector('.st-body');
@@ -2324,7 +2338,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function renderDns(state) {
     const cur = state.global.dns_provider || 'system';
     const shown = dnsCustomOpen ? 'custom' : cur;
-    document.getElementById('dns-grid').innerHTML = DNS_CHOICES.map(([id, t, d]) => `<button class="dc ${id === shown ? 'on' : ''}" aria-pressed="${id === shown}" onclick="pickDns('${id}')"><b>${t}</b><i>${d}</i></button>`).join('');
+    const dg = document.getElementById('dns-grid');
+    if (!dg.children.length) dg.innerHTML = DNS_CHOICES.map(([id, t, d]) => `<button class="dc" data-id="${id}" onclick="pickDns('${id}')"><b>${t}</b><i>${d}</i></button>`).join('');
+    Array.from(dg.children).forEach(c => { const on = c.dataset.id === shown; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
     document.getElementById('dns-custom-row').style.display = shown === 'custom' ? '' : 'none';
     const inp = document.getElementById('dns-custom-input');
     if (document.activeElement !== inp && !inp.value) inp.value = state.global.dns_custom || '';
@@ -2982,7 +2998,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const el = document.getElementById('cmd-palette');
     if (el && el.classList.contains('open')) {
       el.classList.remove('open');
-      send('PALETTE:0');
+      setTimeout(() => { if (!el.classList.contains('open')) send('PALETTE:0'); }, reduceMotion() ? 0 : 150);
     }
   };
 
@@ -3006,7 +3022,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       { kind: 'Action', title: 'Move Current Tab to New Window', run: () => send('MOVE_TAB_NEW_WINDOW:' + (st ? st.active_tab : 0)) },
       { kind: 'Action', title: 'Add Current Tab to New Group', run: () => send('TAB_GROUP_NEW:' + (st ? st.active_tab : 0)) },
       { kind: 'Action', title: 'Site Permissions (camera, microphone, location)', run: () => toggleDrawer('permissions') },
-      { kind: 'Action', title: 'Content Blocker (filter lists, My Filters)', run: () => toggleDrawer('blocker') },
+      { kind: 'Action', title: 'Content Blocker (filter lists, My Filters)', run: () => openSettings('blocker') },
       { kind: 'Action', title: 'Hide an Element on This Page', run: () => startPicker() },
       { kind: 'Action', title: 'Export Download History to CSV (with SHA-256)', run: () => send('EXPORT_DL_CSV') },
       { kind: 'Action', title: 'Sleep Inactive Background Tabs (Save RAM)', run: () => send('SLEEP_INACTIVE_TABS') },
@@ -3123,9 +3139,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   // Target width: 232 with titles (only when the window is at least 640 px wide), else 48; 0 = off.
   function vtWidth() { return vtOn ? (document.body.classList.contains('vt-open') && window.innerWidth >= 640 ? 232 : 48) : 0; }
-  // Rail width and the window's page edge move together, one step per frame (Chrome animates its
-  // side panel the same way). The window accepts any width from 0 to 400.
-  let vtCurW = 0, vtAnim = 0, vtAnimating = false;
+  // The rail glides in CSS; the window's page edge is set once, when the change starts. Moving the
+  // edge every frame made the page lay out again each time, and the rail waited for it.
+  let vtCurW = 0, vtRun = 0, vtAnimating = false;
   function vtSet(w) {
     vtCurW = w;
     document.body.style.setProperty('--vr-w', w + 'px');
@@ -3134,40 +3150,31 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   function vtReport(animate) {
     const target = vtWidth();
-    cancelAnimationFrame(vtAnim);
+    vtRun++;
     const from = vtCurW;
     const body = document.body;
     const still = !animate || from === target || !vtOn || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (still) {
       vtAnimating = false;
-      body.classList.remove('vt-anim', 'vt-closing');
+      body.classList.remove('vt-anim', 'vt-opening');
       vtSet(target);
       return;
     }
-    // The rail animates in CSS (smooth however busy the window is); each frame the window's page
-    // edge is moved to the width the rail has actually reached. The toolbar view keeps the widest
-    // strip while it runs.
     vtAnimating = true;
-    const rail = document.getElementById('vtab-rail');
-    const wide = Math.max(from, target);
-    send('VTABS_OVER:' + wide);
+    // The toolbar view keeps the wide strip while the rail moves over it.
+    send('VTABS_OVER:' + Math.max(from, target));
     body.classList.add('vt-anim');
-    body.classList.toggle('vt-closing', target < from);
-    vtCurW = target;
-    body.style.setProperty('--vr-w', target + 'px');
-    body.classList.toggle('vt-wide', target > 140);
-    const t0 = performance.now();
-    const step = (now) => {
-      const w = Math.round(rail.getBoundingClientRect().width);
-      if (w !== vtSentW) { vtSentW = w; send('VTABS_W:' + w); }
-      if (now - t0 < 180 && w !== target) { vtAnim = requestAnimationFrame(step); return; }
-      if (vtSentW !== target) { vtSentW = target; send('VTABS_W:' + target); }
+    body.classList.toggle('vt-opening', target > from);
+    void document.getElementById('vtab-rail').offsetWidth;
+    vtSet(target);
+    const run = ++vtRun;
+    setTimeout(() => {
+      if (run !== vtRun) return;
       vtAnimating = false;
-      body.classList.remove('vt-anim', 'vt-closing');
+      body.classList.remove('vt-anim', 'vt-opening');
       send('VTABS_OVER:0');
       revealActiveTab(true);
-    };
-    vtAnim = requestAnimationFrame(step);
+    }, 210);
   }
   window.addEventListener('resize', () => { if (vtOn && vtWidth() !== vtCurW) vtReport(false); });
   function applyVerticalTabs(st) {
@@ -3187,7 +3194,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           parent.insertBefore(el, next && next.parentNode === parent ? next : null);
         }
       }
-      if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; document.body.classList.remove("vt-anim", "vt-closing"); vtSet(0); }
+      if (!on) { vtRun++; vtAnimating = false; document.body.classList.remove("vt-anim", "vt-opening"); vtSet(0); }
       document.body.classList.toggle('vtabs', on);
       document.getElementById('tabs-container').style.flexBasis = '';
       requestAnimationFrame(() => { markNarrowTabs(); updateTabFades(); revealActiveTab(false); reportMaxButton(); if (activeDrawer) positionSheet(); });
@@ -3196,7 +3203,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     vtTogglePending = false;
     const tg = document.getElementById('vt-toggle');
     if (tg) tg.title = document.body.classList.contains('vt-open') ? 'Collapse tabs' : 'Expand tabs';
-    if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; document.body.classList.remove("vt-anim", "vt-closing"); vtSet(0); }
+    if (!on) { vtRun++; vtAnimating = false; document.body.classList.remove("vt-anim", "vt-opening"); vtSet(0); }
     else if (!vtAnimating && vtWidth() !== vtCurW) vtReport(true);
   }
   let vtTogglePending = false;
@@ -3210,14 +3217,18 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   // The icon rail widens over the page while the pointer rests on it (the page does not move).
   let vtPeekTimer = null, vtPeekOff = null;
   function vtPeekEnd(now) {
+    const waiting = vtPeekTimer !== null;
     clearTimeout(vtPeekTimer); vtPeekTimer = null;
-    if (!document.body.classList.contains('vt-peek')) return;
+    if (!document.body.classList.contains('vt-peek')) {
+      if (waiting) { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }
+      return;
+    }
     clearTimeout(vtPeekOff);
     if (now) { document.body.classList.remove('vt-peek', 'vt-peeking'); send('VTABS_OVER:0'); return; }
     document.body.classList.add('vt-peeking');
     document.body.classList.remove('vt-peek');
-    // The window keeps the wide strip until the rail has narrowed (0.13 s).
-    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 150);
+    // The window keeps the wide strip until the rail has narrowed (0.2 s).
+    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 210);
   }
   (function vtabRailInput() {
     const start = () => {
@@ -3227,13 +3238,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       rail.addEventListener('mouseenter', () => {
         if (!vtOn || vtWidth() === 232 || document.body.classList.contains('vt-peek')) return;
         clearTimeout(vtPeekOff); clearTimeout(vtPeekTimer);
+        // The window makes room at once; the rail follows as soon as the pointer clearly stays.
+        send('VTABS_OVER:232');
+        document.body.classList.add('vt-peeking');
         vtPeekTimer = setTimeout(() => {
           vtPeekTimer = null;
           if (!vtOn || vtWidth() === 232) return;
-          send('VTABS_OVER:232');
-          document.body.classList.add('vt-peeking');
-          requestAnimationFrame(() => document.body.classList.add('vt-peek'));
-        }, 150);
+          document.body.classList.add('vt-peek');
+        }, 45);
       });
       rail.addEventListener('mouseleave', () => {
         if (activeDrawer === 'tabmenu' || activeDrawer === 'groupmenu' || activeDrawer === 'tabsearch') { clearTimeout(vtPeekTimer); return; }
@@ -3404,10 +3416,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     list.innerHTML = CB_GROUPS.map(g => {
       const rows = f.lists.filter(l => l.group === g);
       if (!rows.length) return '';
-      return `<div class="cb-site"><span>${escapeHtml(g)}</span></div>` + rows.map(l => `
-        <div class="cb-row" data-k="${escapeHtml(l.id)}"><span class="lbl" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}${l.on && l.included_in ? ' <span class="meta">(in ' + escapeHtml(l.included_in) + ')</span>' : (l.on && !l.have ? ' <span class="meta">(downloading)</span>' : '')}</span>
+      return `<div class="sh">${escapeHtml(g)}</div><div class="sg">` + rows.map(l => {
+        const note = l.on && l.included_in ? 'Contained in ' + l.included_in : (l.on && !l.have ? 'Downloading\u2026' : '');
+        return `<div class="sr" data-k="${escapeHtml(l.id)}"><div class="sr-t"><b>${escapeHtml(l.name)}</b>${note ? `<i>${escapeHtml(note)}</i>` : ''}</div>
           <button class="switch ${l.on ? 'on' : ''}" role="switch" aria-checked="${l.on}" aria-label="${escapeHtml(l.name)}"
-            data-id="${escapeHtml(l.id)}" onclick="this.classList.toggle('on'); send('FILTER_LIST:' + this.dataset.id + '|' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>`).join('');
+            data-id="${escapeHtml(l.id)}" onclick="this.classList.toggle('on'); send('FILTER_LIST:' + this.dataset.id + '|' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>`;
+      }).join('') + '</div>';
     }).join('');
   }
   let cbDirty = false;
@@ -3700,6 +3714,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
 
   window.renderChromeState = function(state) {
+    // Bookmarks and history come only when they changed; otherwise the ones here still hold.
+    if (!state.bookmarks || !state.history) {
+      const known = !!lastState && !lastState.__partial;
+      if (!known) send('STATE_FULL');
+      state.bookmarks = known ? lastState.bookmarks : [];
+      state.history = known ? lastState.history : [];
+      state.__partial = !known;
+    }
     lastState = state;
     window.__shunnoLastState = state;
     window.__shunnoSplitTabIdx = (typeof state.split_tab === 'number') ? state.split_tab : -1;
@@ -3840,7 +3862,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       seBtn.title = 'Search Engine: ' + activeSe.name;
       seMenu.innerHTML = state.global.search_engines.map((se, i) => `
         <button class="engine-opt ${i === state.global.active_search_engine ? 'active' : ''}"
-                onclick="send('SET_SEARCH_ENGINE:${i}'); document.getElementById('engine-menu').classList.remove('open');">
+                onclick="send('SET_SEARCH_ENGINE:${i}'); closeEngineMenu();">
           ${getEngineLogoSvg(se.name)}
           <span>${escapeHtml(se.name)}</span>
         </button>
@@ -4030,6 +4052,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     return `<span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:var(--blue);color:#fff;font-size:9px;font-weight:800;">${letter}</span>`;
   }
 
+  function closeEngineMenu() {
+    const menu = document.getElementById('engine-menu');
+    menu.classList.remove('open');
+    setTimeout(() => { if (!menu.classList.contains('open')) send('ENGINE_MENU:0'); }, reduceMotion() ? 0 : 150);
+  }
   function toggleEngineMenu(e) {
     e.stopPropagation();
     const menu = document.getElementById('engine-menu');
@@ -4042,15 +4069,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       menu.classList.add('open');
       send('ENGINE_MENU:1');
     } else {
-      menu.classList.remove('open');
-      send('ENGINE_MENU:0');
+      closeEngineMenu();
     }
   }
   document.addEventListener('click', () => {
     const menu = document.getElementById('engine-menu');
     if (menu && menu.classList.contains('open')) {
-      menu.classList.remove('open');
-      send('ENGINE_MENU:0');
+      closeEngineMenu();
     }
   });
 

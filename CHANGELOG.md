@@ -1,3 +1,19 @@
+## v2.51.0
+
+### Changed
+- YouTube starts videos sooner:
+  - The rule that renames YouTube's ad fields no longer holds a reply back until its last byte (uBlock Origin's version does, in Brave too). It replaces the text while the reply streams in (assets/js/stream_replace.js). Same rule, same result.
+  - YouTube's own requests and the video no longer pass through Shunno's window thread. Only the ad and tracking hosts its pages call do. With any rule of your own in Content Blocker, every request is checked as before.
+  - One page load made the toolbar rebuild about eleven times, 5 to 15 ms each, while the page's requests waited. Page events now share one update; bookmarks and history are sent only when they changed.
+- Content Blocker is a section of Settings, in the same style.
+- "Library" is gone (Safari has none). The toolbar button is Safari's open book from iPhone and iPad and opens Bookmarks and History; the menu has a row for each.
+- Vertical tabs: New Tab and New Private Tab are filled bars as wide as the bar. The bar opens 45 ms after the pointer rests on it (was 150 ms) and is almost fully open 100 ms later. The page moves once, at the start, instead of on every frame.
+- Command palette, search engine menu, settings sections and the dimmed background now fade and slide both in and out. Windows' "reduce motion" setting still turns this off.
+- Filter lists that are switched off, and caches of older versions, are deleted from disk.
+
+### Security
+- serde_json 1.0.157 (RUSTSEC-2026-0650: a web page could crash the browser with deeply nested data), curve25519-dalek 5.1.0 and zip 9. `cargo audit` reports no known vulnerability.
+
 ## v2.50.0
 
 ### Added

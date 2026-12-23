@@ -1,4 +1,4 @@
-# Shunno Browser (`v2.50.0`)
+# Shunno Browser (`v2.51.0`)
 
 **Shunno Browser** is a fast, lightweight, privacy-first Windows desktop web browser built in **Rust** (`tao` + `wry` / Microsoft Edge WebView2 + `tokio` + `reqwest`) with an integrated **multi-connection download accelerator (1 to 32 connections)**, **live media stream sniffer**, **floating media download pill**, and **optional FFmpeg DASH HD muxer**.
 
@@ -17,8 +17,8 @@
 
 ### 2. Privacy and Ad Blocking
 * **Network-Level Ad & Tracker Shield:** Blocks ad networks and tracking endpoints directly in WebView2 `WebResourceRequested` before requests leave your PC.
-* **Content Blocker (Menu, Content Blocker):** Choose filter lists from a fixed catalog (Brave's default lists on by default; EasyList, EasyPrivacy, uBlock filters, Peter Lowe's list, uBlock Privacy and Badware, EasyList Cookie, Fanboy Social and Annoyance, IndianList, uBlock Unbreak), update them automatically every 1, 4, 7 or 14 days or with Update Now, and keep your own rules in **My Filters** (Adblock Plus / uBlock syntax, with Import and Export as `.txt`).
-* **Element Picker:** Right click a page and choose **Hide Element on Page…**, or use **Hide an Element on This Page** in the Content Blocker. Point, click, widen with Broader or Narrower, then **Hide Once** or **Hide Always** (saved as `site##selector` in My Filters).
+* **Content Blocker (Settings, Content Blocker):** Choose filter lists from a fixed catalog (Brave's default lists on by default; EasyList, EasyPrivacy, uBlock filters, Peter Lowe's list, uBlock Privacy and Badware, EasyList Cookie, Fanboy Social and Annoyance, IndianList, uBlock Unbreak), update them automatically every 1, 4, 7 or 14 days or with Update Now, and keep your own rules in **My Filters** (Adblock Plus / uBlock syntax, with Import and Export as `.txt`).
+* **Element Picker:** Right click a page and choose **Hide Element on Page…**, or use **Hide an Element on This Page** in Settings, Content Blocker. Point, click, widen with Broader or Narrower, then **Hide Once** or **Hide Always** (saved as `site##selector` in My Filters).
 * **YouTube:** Brave's default lists and uBlock Origin's scriptlets remove the ads, as in Brave. Shunno's own YouTube ad code is switched off; its ad skipper stays as a fallback.
 * **Encrypted DNS (Settings, DNS):** Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing or your own https server. Applies after a restart, to web pages only.
 * **Per-Site Settings (`site_policies.json`):** Customize JavaScript, Images, Ad Shield, Mobile Site (User-Agent) and Page Zoom independently per domain.

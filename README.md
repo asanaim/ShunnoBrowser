@@ -1,4 +1,4 @@
-# Shunno Browser (শূন্য ব্রাউজার) — v2.50.0
+# Shunno Browser (শূন্য ব্রাউজার) — v2.51.0
 
 A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about 4.5 MB, a built-in ad and tracker blocker, and a download manager that uses several connections per file. No account and no telemetry of its own.
 
@@ -50,6 +50,7 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 ## Known limits
 
 - Pages are drawn by the installed Edge WebView2 engine, so compatibility and engine updates follow Edge.
+- On YouTube only known ad and tracking hosts are checked at network level, as long as you have no rules of your own; its ads are removed by scriptlets.
 - YouTube changes its ad delivery often. When it does, ads or warnings can appear until the filter lists catch up.
 - The blocker is weaker than Brave or Firefox with uBlock Origin: no CNAME uncloaking and no rewriting of network responses (`$replace`), because WebView2 offers neither.
 - Encrypted DNS covers web pages only, not Shunno's own downloads and list updates, and applies after a restart. The engine ignores it on PCs managed by an organisation.
