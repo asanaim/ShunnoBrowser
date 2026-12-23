@@ -133,9 +133,17 @@ def find(*g):
         h=glob.glob(x)
         if h: return h[0]
 with sync_playwright() as p:
-    ed=r'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
-    br=find(r'C:\Program Files*\BraveSoftware\Brave-Browser\Application\brave.exe',os.path.expandvars(r'%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe')); print('brave',br)
-    for a in((lambda:sh(p,'old','',OLD)),(lambda:sh(p,'new','')),(lambda:br and desk(p,'brave',br)),(lambda:sh(p,'old2','',OLD)),(lambda:sh(p,'new2','',full=True)),(lambda:br and desk(p,'brave2',br))):
-        try: a()
-        except Exception as e: print('FAILED',repr(e)[:400])
+    shunno('','ui_x')
+    for i in range(90):
+        if os.path.exists(APP+'/filters/resources.json') and glob.glob(APP+'/filters/engine-*'): break
+        time.sleep(1)
+    time.sleep(12); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,_=pages(b)
+    def test(url,label):
+        if url: bar.evaluate('u=>send("NAV:"+u)',url); time.sleep(6)
+        bar2,g=pages(b); got=[]; g.on('response',lambda x: got.append((x.url[8:60],x.status))); g.on('requestfailed',lambda x: got.append((x.url[8:60],str(x.failure)[:40])))
+        for u in('https://googleads.g.doubleclick.net/pagead/id','https://cdn.taboola.com/libtrc/x/loader.js','https://www.googletagmanager.com/gtag/js?id=G-1','https://example.org/ok.txt'):
+            g.evaluate('u=>{fetch(u,{mode:"no-cors"}).catch(()=>0)}',u)
+        time.sleep(3); print(label,g.evaluate('location.href')[:44],[x for x in got if any(k in x[0] for k in('doubleclick','taboola','tagmanager','example.org'))])
+    test('http://bench.test:8088/','1 before YouTube'); test(YT,'2 on YouTube'); test('http://bench.test:8088/?b','3 after YouTube'); test(YT+'&t=4','4 YouTube again')
+    bar.evaluate("send('BACK')"); time.sleep(5); test(None,'5 back from YouTube')
     kill()

@@ -14,18 +14,11 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
       - shell: pwsh
         run: |
-          git worktree add --detach old 10a7df43658abdd5ad621a3c8fc69df73ce6f5d3
-          python lab/patch.py old; python lab/patch.py .
-          $env:CARGO_TARGET_DIR = "$pwd\target_old"
-          Push-Location old; cargo build --release --locked --bin ShunnoBrowser; if ($LASTEXITCODE -ne 0) { throw "old build" }; Pop-Location
-          copy target_old\release\ShunnoBrowser.exe old.exe
+          python lab/patch.py .
           $env:CARGO_TARGET_DIR = "$pwd\target_new"
           cargo build --release --locked --bin ShunnoBrowser; if ($LASTEXITCODE -ne 0) { throw "new build" }
           copy target_new\release\ShunnoBrowser.exe new.exe
-          Get-FileHash old.exe, new.exe | Format-List Hash
-          (Select-String -Path new.exe -Pattern "openBookmarks" -Quiet), (Select-String -Path old.exe -Pattern "openBookmarks" -Quiet)
           pip install -q playwright pillow
-          choco install brave -y --no-progress | Select-Object -Last 8; Get-ChildItem 'C:\Program Files*\BraveSoftware' -Recurse -Filter brave.exe -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
           New-Item -ItemType Directory out | Out-Null
           Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
           python -u -W ignore lab/run.py 2>&1 | Tee-Object out/log.txt
