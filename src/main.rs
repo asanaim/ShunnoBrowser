@@ -4271,6 +4271,16 @@ fn main() -> wry::Result<()> {
                 refresh_filter_lists(false).await;
             }
             let _ = px.send_event(AppEvent::RefreshChrome);
+            // Without Brave's scriptlet resources YouTube's own rules cannot run (and YouTube shows
+            // its ad blocker warning): while the file is missing, try again every hour.
+            for _ in 0..48 {
+                if blocker::global().has_resources() {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+                refresh_filter_lists(true).await;
+                let _ = px.send_event(AppEvent::RefreshChrome);
+            }
         });
     }
 

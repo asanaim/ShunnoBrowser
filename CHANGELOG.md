@@ -1,3 +1,13 @@
+## v2.49.7
+
+### Changed
+- Vertical tabs: the rail now opens, closes and widens on hover with one CSS transition on the browser's own curve (0.13 s, was 0.15 s stepped from script), so it stays smooth however busy the window is; the page edge follows the rail's drawn width each frame.
+- Menus: a panel's title row stays at the top while its contents scroll, over a blurred backdrop, with a hairline once content passes under it; lists without a title row (Library, tab search, palette, tab rail) fade out at an edge that has more to scroll instead of being cut. Controls got a title row like the other panels.
+
+### Fixed
+- A panel opened at the scroll position the previous panel was left at (for example Passwords opening half way down after Controls had been scrolled).
+- YouTube ad blocker warning when Brave's scriptlet resources were never downloaded (their first download failed, for example in a build that ran before the release published the file): a missing resources file is now fetched at start and then every hour until it is there, instead of at the next list update (every 4 days).
+
 ## v2.49.6
 
 ### Changed
