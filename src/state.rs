@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 /// Stored history entries (newest first).
 pub const HISTORY_CAP: usize = 250;
 
-pub const APP_VERSION: &str = "v2.49.7";
+pub const APP_VERSION: &str = "v2.50.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -357,6 +357,12 @@ pub struct GlobalSettings {
     /// Links opened from other apps go to Little Shunno (Arc's Little Arc) instead of a main-window tab.
     #[serde(default = "default_true")]
     pub little_for_links: bool,
+    /// Encrypted DNS for web pages: "system", an id from secure_dns::PROVIDERS or "custom"
+    /// (applies at next start).
+    #[serde(default = "default_dns")]
+    pub dns_provider: String,
+    #[serde(default)]
+    pub dns_custom: String,
     #[serde(default)]
     pub approved_script_hashes: Vec<String>,
     /// New Tab shortcuts: their own list, apart from bookmarks (as in Firefox and Brave). Missing
@@ -367,6 +373,10 @@ pub struct GlobalSettings {
     pub speed_limit_bps: u64,
     pub active_search_engine: usize,
     pub search_engines: Vec<SearchEngine>,
+}
+
+fn default_dns() -> String {
+    "system".to_string()
 }
 
 fn default_true() -> bool {
@@ -428,6 +438,8 @@ impl Default for GlobalSettings {
             download_takeover: true,
             reader_prefs: default_reader_prefs(),
             little_for_links: true,
+            dns_provider: default_dns(),
+            dns_custom: String::new(),
             approved_script_hashes: Vec::new(),
             quick_shortcuts: default_shortcuts(),
             default_threads: 16,

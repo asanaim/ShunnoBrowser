@@ -1,3 +1,19 @@
+## v2.50.0
+
+### Added
+- Encrypted DNS (Settings, DNS): Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing or your own https server, without fallback to unencrypted DNS. System stays the default. Applies after a restart and to web pages only.
+- Settings (Ctrl+,): a window with a sidebar and grouped lists. It holds every switch that was in the Controls popover, and all shortcuts.
+
+### Changed
+- The menu is a short list of actions. Per-site switches are under the site's name.
+- README rewritten: it still described the YouTube code that v2.49.6 switched off.
+
+### Fixed
+- Filter list scriptlets that block requests (`prevent-xhr`, `prevent-fetch`) stopped with an error on every site, because the `scriptletGlobals` object uBlock Origin expects was never defined. On YouTube one of the 35 rules was affected: the one that holds back a playback check (`/api/stats/atr`).
+- The cookie banner check read every button on the page on each frame in which anything changed, for as long as the page was open. It now runs at most every 0.6 s during the first 20 s.
+- Element hiding rules of a page were added again with every page update, and the page's classes were collected even where the lists switch generic hiding off (YouTube). On a test page with YouTube's rules, Shunno's own script time fell from 230 to 330 ms to 40 to 55 ms over 5 seconds.
+- Filter rules limited to a request method (`$method=`) saw every request as GET.
+
 ## v2.49.7
 
 ### Changed

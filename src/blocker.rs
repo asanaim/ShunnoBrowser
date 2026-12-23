@@ -486,10 +486,24 @@ impl Engines {
         }
         code
     }
-    pub fn cosmetic_css(&self, page_url: &str, classes: &[String], ids: &[String]) -> String {
-        let mut css = cosmetic_css_for(&self.fpp, page_url, classes, ids);
-        css.push_str(&cosmetic_css_for(&self.rest, page_url, classes, ids));
-        css
+    /// Element hiding for `page_url`. `first`: the page's own rules; later calls (classes and ids
+    /// added to the page since) return only the generic rules for those, so no rule is sent twice.
+    /// `generic`: false when the lists switch generic hiding off for this page (`$generichide`, as
+    /// for YouTube). As in Brave, one engine saying so covers both.
+    pub fn cosmetic(&self, page_url: &str, classes: &[String], ids: &[String], first: bool) -> Cosmetic {
+        let engines = [&self.fpp, &self.rest];
+        let res = engines.map(|e| e.url_cosmetic_resources(page_url));
+        let generic = !res.iter().any(|r| r.generichide);
+        let mut selectors: Vec<String> = Vec::new();
+        for (e, r) in engines.into_iter().zip(res) {
+            if generic && (!classes.is_empty() || !ids.is_empty()) {
+                selectors.extend(e.hidden_class_id_selectors(classes.iter().cloned(), ids.iter().cloned(), &r.exceptions));
+            }
+            if first {
+                selectors.extend(r.hide_selectors);
+            }
+        }
+        Cosmetic { css: hide_css(selectors), generic }
     }
 }
 
@@ -534,18 +548,14 @@ pub fn scriptlet_code_for(engine: &Engine, page_url: &str) -> String {
     engine.url_cosmetic_resources(page_url).injected_script
 }
 
+pub struct Cosmetic {
+    pub css: String,
+    pub generic: bool,
+}
+
 /// Builds the CSS that hides ad elements. Each selector becomes its own rule so one invalid
 /// selector cannot disable the rest.
-pub fn cosmetic_css_for(engine: &Engine, page_url: &str, classes: &[String], ids: &[String]) -> String {
-    let res = engine.url_cosmetic_resources(page_url);
-    let mut selectors: Vec<String> = res.hide_selectors.into_iter().collect();
-    if !res.generichide && (!classes.is_empty() || !ids.is_empty()) {
-        selectors.extend(engine.hidden_class_id_selectors(
-            classes.iter().cloned(),
-            ids.iter().cloned(),
-            &res.exceptions,
-        ));
-    }
+fn hide_css(selectors: Vec<String>) -> String {
     let mut seen = HashSet::new();
     let mut css = String::new();
     for sel in selectors.into_iter().filter(|s| seen.insert(s.clone())).take(MAX_COSMETIC_SELECTORS) {
@@ -880,9 +890,10 @@ impl Blocker {
 
     /// `req_type` uses adblock names: script, image, stylesheet, font, media, xmlhttprequest,
     /// websocket, ping, subdocument, other.
-    pub fn should_block(&self, url: &str, source_url: &str, req_type: &str) -> bool {
+    /// `method`: the HTTP method, for rules limited with `$method=`.
+    pub fn should_block(&self, url: &str, source_url: &str, req_type: &str, method: &str) -> bool {
         match self.engine() {
-            Some(engine) => match Request::new(url, source_url, req_type, "GET") {
+            Some(engine) => match Request::new(url, source_url, req_type, method) {
                 Ok(req) => engine.check(&req),
                 Err(_) => false,
             },
@@ -899,10 +910,10 @@ impl Blocker {
         }
     }
 
-    pub fn cosmetic_css(&self, page_url: &str, classes: &[String], ids: &[String]) -> String {
+    pub fn cosmetic(&self, page_url: &str, classes: &[String], ids: &[String], first: bool) -> Cosmetic {
         self.engine()
-            .map(|e| e.cosmetic_css(page_url, classes, ids))
-            .unwrap_or_default()
+            .map(|e| e.cosmetic(page_url, classes, ids, first))
+            .unwrap_or(Cosmetic { css: String::new(), generic: true })
     }
 }
 

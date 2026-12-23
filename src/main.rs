@@ -12,6 +12,7 @@ mod updater;
 mod sanitizer;
 mod crashlog;
 mod scriptlets;
+mod secure_dns;
 mod state;
 mod ui_chrome;
 mod userscripts;
@@ -749,6 +750,8 @@ struct ChromeSnapshot {
     pw_status: String,
     pw_csv_pending: bool,
     force_dark_active: bool,
+    /// The DNS choice differs from the one the running engine started with.
+    dns_pending: bool,
     snap_native: bool,
     perm_prompt: Option<permissions::PromptView>,
     tab_groups: Vec<state::TabGroup>,
@@ -1759,6 +1762,7 @@ fn page_shortcut_id(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'sta
         (0x09, true) => "prev-tab",       // Ctrl+Shift+Tab
         (0x4C, false) => "focus-url",     // Ctrl+L
         (0x4B, false) => "palette",       // Ctrl+K
+        (0xBC, false) => "settings",      // Ctrl+, (Settings, as in macOS apps)
         (0x4A, false) => "downloads",     // Ctrl+J
         (0x46, false) => "find",          // Ctrl+F
         (0x4E, false) => "new-window",    // Ctrl+N
@@ -2108,10 +2112,15 @@ fn attach_native_webview2_hooks(
                     return Ok(());
                 };
                 let mut uri = String::new();
+                let mut method = String::from("GET");
                 if let Ok(req) = args.Request() {
                     let mut p = windows::core::PWSTR::null();
                     if req.Uri(&mut p).is_ok() {
                         uri = webview2_com::take_pwstr(p);
+                    }
+                    let mut m = windows::core::PWSTR::null();
+                    if req.Method(&mut m).is_ok() {
+                        method = webview2_com::take_pwstr(m);
                     }
                 }
                 let mut ctx = Default::default();
@@ -2149,7 +2158,7 @@ fn attach_native_webview2_hooks(
                         && (page.is_empty() || page == uri || MAIN_NAV.with(|m| m.borrow().get(&tab_id).is_some_and(|n| *n == uri)));
                     if !is_main_document {
                         let source = if page.starts_with("http") { page.as_str() } else { uri.as_str() };
-                        is_ad = blocker::global().should_block(&uri, source, req_type);
+                        is_ad = blocker::global().should_block(&uri, source, req_type, &method);
                     }
                 }
                 if !is_ad && !is_blocked_image {
@@ -3275,6 +3284,8 @@ fn apply_max_button_hole(_main_hwnd: isize) {}
 
 /// Proxy for the window procedure to report WM_SETTINGCHANGE("ImmersiveColorSet").
 /// "Darken All Sites" as it was when the browser started (the setting applies at next start).
+/// (provider, custom address) the running engine was started with.
+static DNS_AT_START: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
 static FORCE_DARK_AT_START: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 static THEME_PROXY: std::sync::OnceLock<std::sync::Mutex<EventLoopProxy<AppEvent>>> = std::sync::OnceLock::new();
@@ -3992,7 +4003,7 @@ fn main() -> wry::Result<()> {
     let wv2_data_dir = BrowserStorage::app_data_dir().join("WebView2");
     let _ = fs::create_dir_all(&wv2_data_dir);
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv2_data_dir);
-    let mut web_context = WebContext::new(Some(wv2_data_dir));
+    let mut web_context = WebContext::new(Some(wv2_data_dir.clone()));
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -4002,6 +4013,8 @@ fn main() -> wry::Result<()> {
 
     let ipc_token = generate_ipc_token();
     let mut global_settings = BrowserStorage::load_global_settings();
+    secure_dns::apply(&wv2_data_dir, &global_settings.dns_provider, &global_settings.dns_custom);
+    let _ = DNS_AT_START.set((global_settings.dns_provider.clone(), global_settings.dns_custom.clone()));
     // The first layout already leaves room for the tab rail (the chrome UI confirms it later).
     if global_settings.vertical_tabs {
         VTABS_W.store(if global_settings.vertical_tabs_open { 232 } else { 48 }, Ordering::Relaxed);
@@ -4354,6 +4367,7 @@ fn main() -> wry::Result<()> {
             pw_status: passwords::global().status.lock().map(|s| s.clone()).unwrap_or_default(),
             pw_csv_pending: passwords::global().csv_pending.load(std::sync::atomic::Ordering::Relaxed),
             force_dark_active: FORCE_DARK_AT_START.load(Ordering::Relaxed),
+            dns_pending: DNS_AT_START.get().is_some_and(|(p, c)| *p != global_settings.dns_provider || (p == "custom" && *c != global_settings.dns_custom)),
             snap_native: SNAP_NATIVE.load(Ordering::Relaxed),
             perm_prompt: permission_prompt(tabs.get(active_idx).map(|t| t.id)),
             permissions: permissions::global().lock().map(|s| s.entries()).unwrap_or_default(),
@@ -5455,7 +5469,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::PageShortcut(id)) => {
                 // Run it through the toolbar's one shortcut handler; shortcuts that type into the
                 // toolbar (address bar, palette, find) need it to have keyboard focus.
-                if matches!(id, "focus-url" | "palette" | "find" | "new-tab" | "bookmark" | "history" | "bookmarks" | "tab-search") {
+                if matches!(id, "focus-url" | "palette" | "settings" | "find" | "new-tab" | "bookmark" | "history" | "bookmarks" | "tab-search") {
                     let _ = chrome_wv.focus();
                 }
                 let _ = chrome_wv.evaluate_script(&format!("window.__shunnoShortcut && window.__shunnoShortcut('{id}')"));
@@ -6236,12 +6250,13 @@ fn main() -> wry::Result<()> {
                             };
                             let claimed = val.get("url").and_then(|v| v.as_str()).unwrap_or("");
                             let match_url = if extract_host(claimed) == host { claimed.to_string() } else { tab_url.clone() };
-                            let css = blocker::global().cosmetic_css(&match_url, &take("classes"), &take("ids"));
-                            if !css.is_empty() {
-                                if let (Some(tab), Ok(arg)) = (tabs.iter().find(|t| t.id == tab_id), serde_json::to_string(&css)) {
+                            let first = val.get("first").and_then(|v| v.as_bool()).unwrap_or(false);
+                            let c = blocker::global().cosmetic(&match_url, &take("classes"), &take("ids"), first);
+                            if !c.css.is_empty() || !c.generic {
+                                if let (Some(tab), Ok(arg)) = (tabs.iter().find(|t| t.id == tab_id), serde_json::to_string(&c.css)) {
                                     let _ = tab
                                         .webview
-                                        .evaluate_script(&format!("window.__shunnoApplyCosmetic && window.__shunnoApplyCosmetic({});", arg));
+                                        .evaluate_script(&format!("window.__shunnoApplyCosmetic && window.__shunnoApplyCosmetic({}, {});", arg, c.generic));
                                 }
                             }
                         }
@@ -6420,7 +6435,7 @@ fn main() -> wry::Result<()> {
                     if cmd == "DRAWER_OPEN:extensions" {
                         ext_refresh(&chrome_wv, proxy.clone());
                     }
-                    if cmd == "DRAWER_OPEN:controls" {
+                    if cmd == "DRAWER_OPEN:settings" {
                         if let Ok(mut cs) = cached_scripts.lock() {
                             *cs = list_user_scripts(&global_settings.approved_script_hashes);
                         }
@@ -7509,6 +7524,18 @@ fn main() -> wry::Result<()> {
                             for p in &parked {
                                 apply_theme(&p.window, &p.tabs, global_settings.full_dark_mode);
                             }
+                        BrowserStorage::save_global_settings(&global_settings);
+                    }
+                } else if let Some(p) = cmd.strip_prefix("SET_DNS:") {
+                    // "custom" is chosen only together with a valid address (SET_DNS_CUSTOM).
+                    if p == "system" || secure_dns::PROVIDERS.iter().any(|(id, _)| *id == p) || (p == "custom" && !global_settings.dns_custom.is_empty()) {
+                        global_settings.dns_provider = p.to_string();
+                        BrowserStorage::save_global_settings(&global_settings);
+                    }
+                } else if let Some(t) = cmd.strip_prefix("SET_DNS_CUSTOM:") {
+                    if let Some(t) = secure_dns::valid_custom(t) {
+                        global_settings.dns_custom = t;
+                        global_settings.dns_provider = "custom".to_string();
                         BrowserStorage::save_global_settings(&global_settings);
                     }
                 } else if let Some(h) = cmd.strip_prefix("SET_AUTO_ARCHIVE:") {
