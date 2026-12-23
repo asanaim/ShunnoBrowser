@@ -527,7 +527,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     position: fixed; top: 84px; left: 12px;
     width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px);
     display: flex; flex-direction: column;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(250, 250, 252, 0.985);
     backdrop-filter: blur(22px) saturate(170%);
     border: 1px solid var(--border);
     border-radius: 16px;
@@ -542,7 +542,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #group-swatches { gap: 6px; flex-wrap: nowrap; }
   #group-swatches .swatch { width: 18px; height: 18px; flex-shrink: 0; }
   .floating-sheet.closing { animation: popoverOut var(--dur-fast) var(--ease-in) both; pointer-events: none; }
-  body.dark .floating-sheet { background: rgba(30, 30, 34, 0.92); }
+  body.dark .floating-sheet { background: rgba(30, 30, 34, 0.985); }
   /* All popovers share one width (Menu, Downloads, Library). */
   .switch {
     position: relative; width: 30px; height: 18px; flex-shrink: 0; border: none; border-radius: 9px; padding: 0; cursor: pointer;

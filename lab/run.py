@@ -78,10 +78,17 @@ def ui(p):
 EXTRA=''
 with sync_playwright() as p:
     print(subprocess.run(r'reg query HKLM\SOFTWARE\Policies\Microsoft /s & reg query HKCU\SOFTWARE\Policies\Microsoft /s & systeminfo | findstr /B /C:"Domain"',shell=True,capture_output=True,text=True).stdout[:3000])
-    U='https://127.0.0.1:8443/dns-query'; from urllib.parse import quote; q=quote(U,safe='')
-    for a in((lambda:ui(p)),(lambda:dns(p,'local_state',dns_provider='custom',dns_custom=U)),(lambda:dns(p,'google',dns_provider='google')),
-      (lambda:dns(p,'flag',args=f'--enable-features=DnsOverHttps:Fallback/false/Templates/{q}')),
-      (lambda:edge(p)),(lambda:yt(p,'old',OLD)),(lambda:yt(p,'new',NEW)),(lambda:yt(p,'old2',OLD)),(lambda:yt(p,'new2',NEW))):
+    def real(prov):
+        global EXTRA; kill(); log=os.path.abspath(f'out/net_{prov}.json'); EXTRA=f' --log-net-log="{log}"'
+        start(NEW,dns_provider=prov); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,g=pages(b); t=time.time(); bar.evaluate("send('NAV:https://example.com/')"); time.sleep(7); print('REAL',prov,g.title(),g.url); b.close(); subprocess.run(['taskkill','/IM','ShunnoBrowser.exe'],capture_output=True); time.sleep(4); netlog(log); EXTRA=''
+    def ui2():
+        kill(); start(NEW); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,g=pages(b); time.sleep(2)
+        bar.evaluate("send('WIN_MAXIMIZE')"); time.sleep(2); shot('a_newtab')
+        bar.evaluate("toggleDrawer('controls',document.getElementById('btn-controls'))"); time.sleep(1.5); shot('a_menu')
+        for s in('general','privacy','dns','site','about'): bar.evaluate(f"openSettings('{s}')"); time.sleep(1.2); shot('a_'+s)
+        bar.evaluate("pickDns('cloudflare')"); bar.evaluate("openSettings('dns')"); time.sleep(1.5); shot('a_dns_pending'); print('saved',json.load(open(APP+'/global_settings.json')).get('dns_provider'))
+        bar.evaluate("closeDrawer()"); time.sleep(1); bar.evaluate("send('NAV:https://www.wikipedia.org/')"); time.sleep(6); bar.evaluate("toggleDrawer('controls',document.getElementById('btn-controls'))"); time.sleep(1.5); shot('a_menu_page'); b.close()
+    for a in(ui2,(lambda:real('cloudflare')),(lambda:real('google')),(lambda:real('quad9')),(lambda:real('adguard')),(lambda:real('opendns')),(lambda:real('cleanbrowsing')),(lambda:real('system'))):
         try: a()
         except Exception as e: print('FAILED',repr(e)[:300])
     kill()

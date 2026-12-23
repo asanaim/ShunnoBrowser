@@ -15,18 +15,15 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
       - shell: pwsh
         run: |
-          git worktree add old v2497 2>$null; if (-not (Test-Path old)) { git worktree add --detach old ec5f616 }
-          python lab/patch.py old; python lab/patch.py .
+          python lab/patch.py .
           $env:CARGO_TARGET_DIR = "$pwd\target"
-          Push-Location old; cargo build --release --locked --bin ShunnoBrowser; Pop-Location
-          copy target\release\ShunnoBrowser.exe old.exe
           cargo build --release --locked --bin ShunnoBrowser
       - shell: pwsh
         run: |
           pip install -q playwright cryptography pillow
           New-Item -ItemType Directory out | Out-Null
-          copy target\release\ShunnoBrowser.exe out\new.exe; copy old.exe out\old.exe
-          Set-DisplayResolution -Width 1600 -Height 900 -Force -ErrorAction SilentlyContinue
+          copy target\release\ShunnoBrowser.exe out\new.exe
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
           python -u -W ignore lab/run.py 2>&1 | Tee-Object out/log.txt
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
