@@ -151,7 +151,11 @@ def drag(x,y,dx,dy):
     for k in range(1,21): U.SetCursorPos(int(x+dx*k/20),int(y+dy*k/20)); time.sleep(.012)
     U.mouse_event(4,0,0,0,0); time.sleep(.2)
 with sync_playwright() as p:
-    shunno('','ui_c'); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,_=pages(b)
+    shunno('','ui_c'); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar=None
+    for _ in range(30):
+        bar=pages(b)[0]
+        if bar: break
+        time.sleep(1)
     w=shunno_wins(); print('windows',w); h=w[0][0]
     U.ShowWindow(h,9); time.sleep(1); U.SetWindowPos(h,0,200,80,1300,820,0x40); U.SetForegroundWindow(h); time.sleep(1); print('window',rect(h))
     bar.evaluate('u=>send("NAV:"+u)','https://example.com/'); time.sleep(5); shot('c_plain')
