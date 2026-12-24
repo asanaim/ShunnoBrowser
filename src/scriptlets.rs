@@ -445,13 +445,31 @@ pub fn all_source() -> String {
 
 /// Wraps the engine's scriptlet code for one page: it runs only in the top frame of `host`, so a
 /// script registered for one navigation never acts on another site (registration is asynchronous).
+///
+/// uBlock Origin's scriptlets read an object named `scriptletGlobals` that the browser must declare
+/// (as Brave does). Without it every request-blocking scriptlet (prevent-xhr, prevent-fetch) and the
+/// first scriptlet of each page stop with a ReferenceError that adblock-rust's try/catch hides.
+pub const SCRIPTLET_GLOBALS: &str = r#"const scriptletGlobals = (() => {
+const own = ["has", "get", "set"];
+return new Proxy(new Map(), {
+get(t, p) { return own.includes(p) ? Map.prototype[p].bind(t) : t.get(p); },
+set(t, p, v) { if (!own.includes(p)) t.set(p, v); return true; }
+});
+})();
+let deAmpEnabled = false;"#;
+
+/// See assets/js/stream_replace.js.
+const STREAM_REPLACE_JS: &str = include_str!("../assets/js/stream_replace.js");
+
 pub fn page_script(host: &str, injected: &str) -> Option<String> {
     if injected.trim().is_empty() || host.is_empty() {
         return None;
     }
     let host_js = serde_json::to_string(host).ok()?;
+    // Only over uBlock Origin's own implementation, whose helpers it uses.
+    let faster = if injected.contains("function replaceFetchResponseFn(") && injected.contains("function trustedReplaceFetchResponse(") { STREAM_REPLACE_JS } else { "" };
     Some(format!(
-        "(function(){{try{{if(window.top!==window||location.hostname!=={host_js})return;}}catch(e){{return;}}\n{injected}\n}})();"
+        "(function(){{try{{if(window.top!==window||location.hostname!=={host_js})return;}}catch(e){{return;}}\n{SCRIPTLET_GLOBALS}\n{injected}\n{faster}\n}})();"
     ))
 }
 

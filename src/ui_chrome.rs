@@ -527,7 +527,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     position: fixed; top: 84px; left: 12px;
     width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px);
     display: flex; flex-direction: column;
-    background: rgba(255, 255, 255, 0.92);
+    background: rgba(250, 250, 252, 0.985);
     backdrop-filter: blur(22px) saturate(170%);
     border: 1px solid var(--border);
     border-radius: 16px;
@@ -542,16 +542,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #group-swatches { gap: 6px; flex-wrap: nowrap; }
   #group-swatches .swatch { width: 18px; height: 18px; flex-shrink: 0; }
   .floating-sheet.closing { animation: popoverOut var(--dur-fast) var(--ease-in) both; pointer-events: none; }
-  body.dark .floating-sheet { background: rgba(30, 30, 34, 0.92); }
+  body.dark .floating-sheet { background: rgba(30, 30, 34, 0.985); }
   /* All popovers share one width (Menu, Downloads, Library). */
-  /* Settings rows: one column, hairline separators, iOS switches. */
-  .sheet-scroll .grid-toggles { grid-template-columns: 1fr 1fr; column-gap: 14px; row-gap: 0; }
-  .sheet-scroll .toggle-tile {
-    background: transparent; border-radius: 0; padding: 5px 0; gap: 6px;
-    font-weight: 500; font-size: 11.5px; border-bottom: 1px solid var(--border);
-  }
-  .sheet-scroll .toggle-tile:nth-last-child(-n+2):nth-child(odd),
-  .sheet-scroll .toggle-tile:last-child { border-bottom: none; }
   .switch {
     position: relative; width: 30px; height: 18px; flex-shrink: 0; border: none; border-radius: 9px; padding: 0; cursor: pointer;
     background: rgba(120, 120, 128, 0.32); transition: background 0.22s var(--ease-fluid);
@@ -587,23 +579,18 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .pw-offer .t b { font-weight: 600; }
   .pw-offer .save { border: none; background: var(--blue); color: #fff; border-radius: 11px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
   .perm-offer .deny { border: none; background: rgba(118,118,128,.16); color: var(--text); border-radius: 11px; padding: 3px 10px; font-size: 12px; font-weight: 600; cursor: pointer; }
-  .cb-pick { width: 100%; display: flex; align-items: center; justify-content: center; gap: 7px; height: 32px; border: none; border-radius: 9px;
-    background: var(--blue-soft); color: var(--blue); font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
-  .cb-pick:hover { filter: brightness(1.05); }
-  .cb-pick:active { transform: scale(0.98); }
   /* Press feedback everywhere: a small give under the pointer, released on the same curve. */
-  .text-btn, .fav-tile, .lib-row, .ctx-row, .dl-row, .cb-pick, .ext-stores button { transition-property: transform, background, color, opacity; transition-duration: var(--dur-fast); transition-timing-function: var(--ease-fluid); }
+  .text-btn, .fav-tile, .lib-row, .ctx-row, .dl-row, .ext-stores button { transition-property: transform, background, color, opacity; transition-duration: var(--dur-fast); transition-timing-function: var(--ease-fluid); }
   .text-btn:active, .fav-tile:active, .lib-row:active, .ctx-row:active, .ext-stores button:active { transform: scale(0.97); }
   @keyframes noticeIn { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
   .cb-notice, #menu-note, #ext-notice, .perm-offer, #dup-banner { animation: noticeIn 0.3s var(--ease-fluid); }
   .cb-notice { margin-top: 8px; padding: 7px 10px; border-radius: 9px; font-size: 11.5px; line-height: 1.4; background: rgba(118,118,128,.1); word-break: break-word; }
-  .cb-h { font-size: 12px; font-weight: 600; margin: 12px 2px 6px; }
   .cb-user { width: 100%; box-sizing: border-box; min-height: 110px; max-height: 220px; resize: vertical; border: none; border-radius: 10px; padding: 8px 10px;
     font: 11.5px/1.5 ui-monospace, Consolas, monospace; background: var(--input-bg); color: var(--text); outline: none; }
   .cb-user:focus { box-shadow: 0 0 0 3px var(--blue-soft); }
-  .perm-site, .cb-site { font-size: 12px; font-weight: 600; padding: 8px 10px 2px; display: flex; align-items: center; justify-content: space-between; }
-  .perm-row, .cb-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12px; }
-  .perm-row .lbl, .cb-row .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .perm-site { font-size: 12px; font-weight: 600; padding: 8px 10px 2px; display: flex; align-items: center; justify-content: space-between; }
+  .perm-row { display: flex; align-items: center; gap: 8px; padding: 5px 10px; font-size: 12px; }
+  .perm-row .lbl { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .perm-seg { display: inline-flex; background: rgba(118,118,128,.14); border-radius: 8px; padding: 2px; }
   .perm-seg button { border: none; background: transparent; color: var(--text-dim, inherit); font-size: 11px; padding: 2px 9px; border-radius: 6px; cursor: pointer; }
   .perm-seg button.on { background: var(--surface, #fff); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,.12); font-weight: 600; }
@@ -636,8 +623,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .switch > i { transition: transform 0.32s var(--ease-spring), width 0.2s var(--ease-fluid); }
   .switch:active > i { width: 18px; }
   .switch.on:active > i { transform: translateX(8px); }
-  .sheet-scroll .toggle-tile:active { transform: scale(0.985); }
-  .sheet-scroll .toggle-tile { transition: transform 0.16s var(--ease-spring); }
   /* Segmented controls: one thumb slides to the chosen segment (UISegmentedControl). */
   .segmented, .seg { position: relative; }
   .seg > .seg-thumb { border-radius: 6px; }
@@ -649,12 +634,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .has-thumb > button.on, body.dark .has-thumb.has-thumb > button.on { background: transparent; box-shadow: none; }
   .seg-instant > .seg-thumb { transition: none; }
   .segmented button:active, .seg button:active { transform: scale(0.96); }
-  /* Disclosure (Keyboard shortcuts): the content opens with its height, the arrow turns. */
-  .menu-keys::details-content { block-size: 0; overflow: hidden; opacity: 0;
-    transition: block-size 0.3s var(--ease-fluid), opacity 0.24s var(--ease-fluid), content-visibility 0.3s allow-discrete; }
-  .menu-keys[open]::details-content { block-size: auto; opacity: 1; }
-  .menu-keys summary::after { content: "›"; display: inline-block; margin-left: 6px; color: var(--muted); transition: transform 0.28s var(--ease-spring); }
-  .menu-keys[open] summary::after { transform: rotate(90deg); }
   .sheet-scroll .card {
     background: rgba(118, 118, 128, 0.07); border: none; border-radius: 12px; padding: 11px 12px; margin-bottom: 8px;
   }
@@ -731,18 +710,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .card:last-child { margin-bottom: 0; }
   .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 6px; flex-wrap: wrap; }
-  /* Controls menu: title and button(s) share one row; a long site name is cut with an ellipsis. */
-  #panel-controls .card-header, #panel-controls .sheet-head { flex-wrap: nowrap; }
-  #panel-controls .card-header > .card-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #panel-controls .card-header > .pill-btn, #panel-controls .card-header > div, #panel-controls .sheet-head > div { flex: 0 0 auto; }
   .card-title { font-size: 13px; font-weight: 700; }
-  .grid-toggles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
-  .toggle-tile {
-    display: flex; justify-content: space-between; align-items: center; gap: 4px;
-    padding: 7px 9px; border-radius: 10px; background: var(--input-bg); font-size: 11.5px; font-weight: 600;
-    min-width: 0;
-  }
-  .toggle-tile span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill-btn {
     border: none; border-radius: 9px; padding: 5px 10px; font-size: 11.5px; font-weight: 600; cursor: pointer;
     transition: background 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring);
@@ -756,9 +724,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .pill-red { background: rgba(255,59,48,0.16); color: var(--red); }
 
   .input-row { display: flex; gap: 6px; margin-bottom: 8px; flex-wrap: wrap; }
-  #panel-controls .input-row { flex-wrap: nowrap; }
-  #panel-controls .input-row > .text-box { flex: 1 1 0; min-width: 0; }
-  #panel-controls .input-row > .pill-btn { flex: 0 0 auto; }
   .text-box {
     flex: 1; min-width: 110px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border);
     background: var(--input-bg); color: var(--text); font-size: 12.5px; outline: none; user-select: text;
@@ -915,16 +880,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #ask-scrim.anchored #ask-card { position: absolute; transform-origin: var(--caret-x, 300px) 0; }
   #ask-scrim.anchored #ask-card::before { content: ""; position: absolute; top: -6px; left: var(--caret-left, 300px); width: 12px; height: 12px;
     background: var(--glass); border-left: 1px solid var(--border); border-top: 1px solid var(--border); transform: rotate(45deg); border-radius: 3px 0 0 0; }
-  .menu-sec { font-size: 10.5px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); margin: 12px 2px 6px; }
-  .menu-row.c4 { grid-template-columns: repeat(4, 1fr); }
-  .menu-row.c2 { grid-template-columns: repeat(2, 1fr); }
-  .menu-keys { margin-top: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
-  .menu-keys summary { cursor: pointer; font-size: 11.5px; font-weight: 500; list-style: none; }
-  .menu-keys summary::-webkit-details-marker { display: none; }
-  .menu-keys .meta { line-height: 1.55; margin-top: 4px; }
-  /* Equal columns: every button the same width, labels centred, so the groups line up in a tidy grid. */
-  .menu-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .menu-row .pill-btn { min-height: 30px; padding: 5px 4px; text-align: center; line-height: 1.2; display: flex; align-items: center; justify-content: center; gap: 4px; }
   #ask-card.alert { width: 280px; text-align: center; padding: 20px 16px 16px; border-radius: 16px; }
   /* Alerts zoom down into place, as iOS alerts do; popovers keep their drop from the button. */
   #ask-scrim:not(.anchored) #ask-card.alert { transform: scale(1.1); }
@@ -959,6 +914,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .lib-search { height: 28px; border-radius: 8px; border: 1px solid transparent; background: var(--input-bg); color: var(--text);
     padding: 0 10px; font-size: 12.5px; outline: none; user-select: text; }
   .lib-search:focus { border-color: var(--blue); box-shadow: 0 0 0 3px var(--blue-soft); background: var(--surface-solid); }
+  .floating-sheet[data-panel="bookmarks"] .sheet-scroll { padding: 12px; }
   .lib-body { max-height: min(420px, calc(100vh - 230px)); overflow-y: auto; margin: 0 -4px; padding: 0 4px; }
   .lib-folder { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px; border-radius: 7px; cursor: pointer;
     font-size: 12.5px; font-weight: 600; color: var(--text); }
@@ -1007,8 +963,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .fav-tile:hover .fav-x { opacity: 1; }
   .fav-x:hover { color: var(--red); }
   /* Vertical tabs (Chrome's "Show tabs to the side"): a rail down the left edge under the toolbar.
-     Icons only (48 px) or with titles (232 px). Its width (--vr-w) is set frame by frame by script,
-     together with the window's page edge (VTABS_W), so rail and page move as one. Icons keep their
+     Icons only (48 px) or with titles (232 px). Its width (--vr-w) changes with one CSS transition;
+     the window's page edge (VTABS_W) moves once, at the start, so pages lay out once. Icons keep their
      place at every width (centred in the 48 px rail); titles fade in and out and are clipped.
      Resting the pointer on the icon rail widens it over the page without moving the page. */
   #vtab-rail { display: none; }
@@ -1019,12 +975,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     transition: box-shadow var(--vt-dur) var(--ease-fluid);
   }
   /* Opening, closing and hover widening: one CSS transition on the browser's curve. */
-  body.vtabs { --vt-dur: 0.13s; }
-  body.vtabs:is(.vt-peeking, .vt-anim) #vtab-rail { transition: width var(--vt-dur) var(--ease-fluid), box-shadow var(--vt-dur) var(--ease-fluid); }
-  body.vtabs.vt-anim .home-canvas { transition: margin-left var(--vt-dur) var(--ease-fluid); }
-  /* While the rail narrows, the page edge follows a frame behind: the strip it uncovers is painted
-     in the page colour instead of showing through. */
-  body.vtabs.vt-closing::before { content: ""; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0; width: 232px; background: var(--bg); z-index: 18; pointer-events: none; }
+  /* Most of the way in the first third, then it settles: quick to answer, soft to land. */
+  body.vtabs { --vt-dur: 0.2s; --vt-ease: cubic-bezier(0.16, 1, 0.3, 1); }
+  body.vtabs:is(.vt-peeking, .vt-anim) #vtab-rail { transition: width var(--vt-dur) var(--vt-ease), box-shadow var(--vt-dur) var(--vt-ease); }
+  body.vtabs.vt-anim .home-canvas { transition: margin-left var(--vt-dur) var(--vt-ease); }
+  /* The page takes its new place at once; while the rail grows into the strip the page has left,
+     that strip is painted in the page colour. */
+  body.vtabs.vt-opening::before { content: ""; position: fixed; left: 0; top: var(--shell-h, 82px); bottom: 0; width: 232px; background: var(--bg); z-index: 18; pointer-events: none; }
   body.vtabs.vt-peek #vtab-rail { width: 232px; box-shadow: 8px 0 28px rgba(0, 0, 0, 0.16); }
   body.fullscreen #vtab-rail { display: none !important; }
   body.vtabs .tab-bar { display: none; }
@@ -1039,20 +996,22 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .vt-head .brand-emblem svg { width: 24px; height: 24px; }
   #vt-scroll { flex: 1 1 auto; min-height: 0; position: relative; overflow-x: hidden; overflow-y: auto; overscroll-behavior-y: contain;
     scrollbar-width: thin; padding-bottom: 8px; }
-  .vt-row { display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; flex-shrink: 0; padding: 0 0 0 10px; box-sizing: border-box;
-    border: none; border-radius: 9px; background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; overflow: hidden;
-    transition: background 0.16s ease, transform 0.16s var(--ease-fluid); }
-  .vt-row:hover { background: rgba(128, 128, 128, 0.14); }
+  /* New Tab and New Private Tab: filled bars as wide as the rail with the sign in the middle
+     (Chrome's vertical tabs); in the icon rail the same bars are square. */
+  .vt-row { display: flex; align-items: center; justify-content: center; width: 100%; height: 32px; flex-shrink: 0; padding: 0; box-sizing: border-box;
+    border: none; border-radius: 10px; background: var(--blue-soft); color: var(--text); cursor: pointer; overflow: hidden;
+    transition: background 0.16s var(--ease-fluid), transform 0.2s var(--ease-spring); }
+  .vt-row:hover { background: color-mix(in srgb, var(--blue) 26%, transparent); }
   .vt-row:active { transform: scale(0.97); }
-  .vt-row svg { flex: 0 0 16px; }
-  .vt-foot { display: flex; flex-direction: column; gap: 2px; margin-top: 2px; }
+  .vt-row svg { flex: 0 0 auto; }
+  .vt-foot { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
   #vtab-rail #tabs-container { flex: none !important; flex-direction: column; align-items: stretch; gap: 2px; height: auto; min-height: 0;
     overflow: visible; -webkit-mask-image: none; mask-image: none; transition: none; }
   #vtab-rail .tab { flex: 0 0 auto !important; width: 100%; max-width: none !important; min-width: 0 !important; height: 34px;
     padding: 0 6px 0 10px !important; gap: 10px; justify-content: flex-start; }
   #vtab-rail .tab::before { display: none; }
   #vtab-rail .tab.pinned .tab-title { display: block; }
-  #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { transition: opacity var(--vt-dur) var(--ease-fluid); }
+  #vtab-rail :is(.tab-title, .tab-close, .tab-audio) { transition: opacity var(--vt-dur) var(--ease-fluid); }
   #vtab-rail .tab.is-new { animation: vtabEnter 0.24s var(--ease-fluid); }
   @keyframes vtabEnter { from { height: 0; opacity: 0; } }
   #vtab-rail .tab.closing { height: 0 !important; max-width: none !important; opacity: 0; margin: 0 !important;
@@ -1061,13 +1020,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #vtab-rail .tab.drag-over-right { box-shadow: inset 0 -2px 0 var(--blue); }
   #vtab-rail .tg-chip { max-width: none; width: 100%; box-sizing: border-box; height: 26px; flex-shrink: 0; }
   /* Icons only: titles faded out (still laid out, so nothing jumps), close buttons not clickable. */
-  body.vtabs:not(.vt-wide):not(.vt-peek) #vtab-rail :is(.tab-title, .vt-label, .tab-close, .tab-audio) { opacity: 0; pointer-events: none; }
+  body.vtabs:not(.vt-wide):not(.vt-peek) #vtab-rail :is(.tab-title, .tab-close, .tab-audio) { opacity: 0; pointer-events: none; }
   .floating-sheet.from-side .sheet-caret { display: none; }
   /* Scroll edges (every scrolling menu and list): content never runs into the edge. A panel's
      title row stays at the top over a blurred backdrop, with a hairline once content passes under
      it (as Apple's navigation bars do); elsewhere the content fades out over 22 px at an edge
      that has more to scroll. Classes set by refreshScrollEdges(). */
-  .sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll { overscroll-behavior-y: contain; }
+  .sheet-scroll, .st-body, .lib-body, .ts-list, .palette-list, #vt-scroll { overscroll-behavior-y: contain; }
   .sheet-scroll > div > .sheet-head:first-child {
     position: sticky; top: -14px; z-index: 3; margin: -14px -14px 8px; padding: 12px 16px 8px;
     background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(20px) saturate(170%);
@@ -1075,20 +1034,103 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   body.dark .sheet-scroll > div > .sheet-head:first-child { background: rgba(30, 30, 34, 0.9); }
   .sheet-scroll.edge-t > div > .sheet-head:first-child { box-shadow: 0 1px 0 var(--border); }
-  :is(.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-b:not(.edge-t),
+  :is(.sheet-scroll, .st-body, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-b:not(.edge-t),
   :is(.sheet-scroll.has-head, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-b.edge-t.has-head {
     -webkit-mask-image: linear-gradient(to top, transparent 0, #000 22px); mask-image: linear-gradient(to top, transparent 0, #000 22px);
   }
-  :is(.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-t:not(.edge-b):not(.has-head) {
+  :is(.sheet-scroll, .st-body, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-t:not(.edge-b):not(.has-head) {
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px); mask-image: linear-gradient(to bottom, transparent 0, #000 22px);
   }
-  :is(.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-t.edge-b:not(.has-head) {
+  :is(.sheet-scroll, .st-body, .lib-body, .ts-list, .palette-list, #vt-scroll).edge-t.edge-b:not(.has-head) {
     -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
     mask-image: linear-gradient(to bottom, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%);
   }
+  /* Everything that opens also closes softly: entry from @starting-style, exit while display is
+     held (transition-behavior: allow-discrete). */
+  .palette-backdrop, .engine-menu { opacity: 0; transition: opacity 0.14s var(--ease-fluid), transform 0.2s var(--ease-fluid), display 0.14s allow-discrete; }
+  .palette-backdrop.open, .engine-menu.open { opacity: 1; }
+  @starting-style { .palette-backdrop.open, .engine-menu.open { opacity: 0; } }
+  .palette-box { transform: scale(0.97) translateY(-8px); transition: transform 0.26s var(--ease-fluid); }
+  .palette-backdrop.open .palette-box { transform: none; }
+  @starting-style { .palette-backdrop.open .palette-box { transform: scale(0.95) translateY(-12px); } }
+  .engine-menu { transform-origin: 20px 0; scale: 0.96; transition-property: opacity, scale, display; transition-duration: 0.14s, 0.2s, 0.14s; }
+  .engine-menu.open { scale: 1; }
+  @starting-style { .engine-menu.open { scale: 0.94; } }
+  .overlay-backdrop { transition: background 0.24s var(--ease-fluid); }
+  @starting-style { .overlay-backdrop.dim { background: rgba(0,0,0,0); } }
+  .overlay-backdrop:has(> .closing) { background: rgba(0,0,0,0); }
+  .palette-item { transition: background 0.14s var(--ease-fluid), color 0.14s var(--ease-fluid); }
+  .sn, .mi { transition: background 0.16s var(--ease-fluid), color 0.16s var(--ease-fluid); }
+  .sn .ic, .mi .ic { transition: transform 0.24s var(--ease-spring); } .sn:active .ic, .mi:active .ic { transform: scale(0.88); }
+  #dns-custom-row, #dns-error, #dns-pending, #force-dark-note { animation: noticeIn 0.3s var(--ease-fluid); }
+  .sh { font-size: 11px; font-weight: 600; color: var(--muted); margin: 2px 12px 6px; }
+  .sg:has(+ .cb-notice) { margin-bottom: 14px; }
+  .sg .cb-user { min-height: 130px; }
+  .sb:disabled { opacity: 0.4; cursor: default; }
+  /* Menu and Settings: grouped inset lists with tinted icon tiles, as on iOS and macOS. */
+  .gl { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; display: block; }
+  .ic { width: 22px; height: 22px; border-radius: 6px; display: grid; place-items: center; color: #fff; flex: 0 0 auto; }
+  .c-blue { background: #0A84FF; } .c-indigo { background: #5E5CE6; } .c-gray { background: #8E8E93; } .c-orange { background: #FF9500; }
+  .c-green { background: #34C759; } .c-red { background: #FF3B30; } .c-teal { background: #30A0B8; } .c-pink { background: #FF2D70; }
+  .floating-sheet[data-panel="controls"] { width: 288px; }
+  .floating-sheet[data-panel="controls"] .sheet-scroll { padding: 10px; }
+  .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
+  .tile { border: none; border-radius: 11px; background: rgba(118,118,128,0.10); color: var(--text); height: 50px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 500; cursor: pointer; transition: background 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring); }
+  .tile .gl { width: 18px; height: 18px; color: var(--blue); }
+  .tile:hover { background: rgba(118,118,128,0.18); } .tile:active { transform: scale(0.95); }
+  .tile.on { background: var(--blue); color: #fff; } .tile.on .gl { color: #fff; }
+  .mgroup { background: rgba(118,118,128,0.08); border-radius: 11px; overflow: hidden; margin-bottom: 8px; }
+  .mgroup:last-child { margin-bottom: 0; }
+  body.dark .mgroup, body.dark .tile:not(.on) { background: rgba(255,255,255,0.07); }
+  .mi { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: none; background: transparent; color: var(--text);
+    font-size: 13px; text-align: left; cursor: pointer; position: relative; }
+  .mi + .mi::before, .sr + .sr::before { content: ""; position: absolute; top: 0; right: 0; left: 42px; height: 1px; background: var(--border); }
+  .mi:hover { background: rgba(118,118,128,0.12); } .mi:active { background: rgba(118,118,128,0.22); }
+  .mi-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mi-k { color: var(--muted); font-size: 11.5px; flex: 0 0 auto; }
+  .floating-sheet[data-panel="settings"] { width: min(760px, calc(100vw - 24px)); height: min(580px, calc(100vh - 70px)); max-height: none; background: var(--bg); overflow: hidden; }
+  body.dark .floating-sheet[data-panel="settings"] { background: #1C1C1E; }
+  .floating-sheet[data-panel="settings"] .sheet-scroll { padding: 0; overflow: hidden; }
+  .floating-sheet[data-panel="settings"] .sheet-caret { display: none; }
+  .overlay-backdrop.dim { background: rgba(0,0,0,0.18); }
+  #panel-settings { height: 100%; }
+  .st { display: flex; height: 100%; }
+  .st-nav { flex: 0 0 186px; padding: 14px 10px; overflow-y: auto; background: rgba(118,118,128,0.09); border-right: 1px solid var(--border); }
+  .sn { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 8px; margin-bottom: 1px; border: none; border-radius: 8px;
+    background: transparent; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
+  .sn:hover { background: rgba(118,118,128,0.12); } .sn.on { background: var(--blue); color: #fff; }
+  .st-body { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 18px 22px 22px; }
+  .ss { display: none; max-width: 560px; margin: 0 auto; } .ss.on { display: block; }
+  .ss h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin: 0 2px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sg { background: var(--surface); border-radius: 11px; margin-bottom: 14px; box-shadow: 0 0 0 0.5px var(--border); }
+  .sg:empty { display: none; }
+  body.dark .sg { background: #2C2C2E; }
+  .sr { position: relative; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 7px 12px; }
+  .sr + .sr::before { left: 12px; }
+  .sr-t { flex: 1 1 auto; min-width: 0; }
+  .sr-t b { display: block; font-size: 13px; font-weight: 400; overflow: hidden; text-overflow: ellipsis; }
+  .sr-t i { display: block; font-size: 11px; font-style: normal; color: var(--muted); margin-top: 1px; overflow: hidden; text-overflow: ellipsis; }
+  .sr .switch { width: 36px; height: 22px; border-radius: 11px; } .sr .switch > i { width: 18px; height: 18px; } .sr .switch.on { background: var(--green); }
+  .sr .switch.on > i { transform: translateX(14px); } .sr .switch:active > i { width: 21px; } .sr .switch.on:active > i { transform: translateX(11px); }
+  .sb { border: none; border-radius: 7px; padding: 5px 12px; font-size: 12px; font-weight: 500; background: rgba(118,118,128,0.14); color: var(--text); cursor: pointer; flex: 0 0 auto; white-space: nowrap;
+    transition: background 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring); }
+  .sb:hover { background: rgba(118,118,128,0.24); } .sb:active { transform: scale(0.96); } .sb.red { color: var(--red); } .sb.pri { background: var(--blue); color: #fff; }
+  .sr kbd { font: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; }
+  .sfoot { font-size: 11px; line-height: 1.45; color: var(--muted); margin: -6px 12px 14px; }
+  .dg { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
+  .dc { border: none; border-radius: 11px; padding: 10px 12px; text-align: left; background: var(--surface); color: var(--text); cursor: pointer; box-shadow: 0 0 0 0.5px var(--border);
+    transition: box-shadow 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring); }
+  body.dark .dc { background: #2C2C2E; }
+  .dc b { display: block; font-size: 13px; font-weight: 600; } .dc i { font-size: 11px; font-style: normal; color: var(--muted); }
+  .dc.on { box-shadow: 0 0 0 2px var(--blue); } .dc:active { transform: scale(0.98); }
+  .about { text-align: center; padding: 14px 0 20px; } .about-n { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+  :is(.mi, .tile, .sn, .sb, .dc, .switch):focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+  @media (max-width: 620px) { .st-nav { flex-basis: 50px; padding: 12px 8px; } .sn { padding: 0 6px; } .sn > span:last-child { display: none; } .st-body { padding: 16px 14px; } }
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.2 2"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></symbol><symbol id="i-brush" viewBox="0 0 24 24"><path d="M19.5 4.5c-4 1-8 4.6-9.6 8l1.6 1.6c3.4-1.6 7-5.6 8-9.6z"/><path d="M9 13.6c-2.4.1-3 2.2-3.2 4.8 2.9.2 5-.6 5-3z"/></symbol><symbol id="i-tabs" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17M10 5v4.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.2c0 4.3-2.9 7.5-7 9.3-4.1-1.8-7-5-7-9.3V6z"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.3 3.6 8.5S14.6 18.1 12 20.5c-2.6-2.4-3.6-5.3-3.6-8.5S9.4 5.9 12 3.5z"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.8L12 15.3l4.5-4.5M5 19.5h14"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6"/><path d="M15.3 15.3L20 20"/></symbol><symbol id="i-page" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.2h.01M10.4 10.2h.01M13.8 10.2h.01M17 10.2h.01M8.5 14h7"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11.2v5M12 7.9h.01"/></symbol><symbol id="i-win" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9h17"/></symbol><symbol id="i-little" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><rect x="11.5" y="11.5" width="6.5" height="5" rx="1.2"/></symbol><symbol id="i-cmd" viewBox="0 0 24 24"><path d="M9 9h6v6H9zM9 9H7a2 2 0 1 1 2-2zM15 9V7a2 2 0 1 1 2 2zM15 15h2a2 2 0 1 1-2 2zM9 15v2a2 2 0 1 1-2-2z"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.8 4 5.3v13c3-.5 6-.3 8 1.2 2-1.5 5-1.7 8-1.2v-13c-3-.5-6-.3-8 1.2zM12 6.5v13"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4"/><path d="M11 12.6L19.5 4.5M16 8l2.5 2.5"/></symbol><symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9.5 6a2 2 0 1 1 4 0v1h4.5v4.5h-1a2 2 0 1 0 0 4h1V20H6V7h3.5z"/></symbol><symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="12" height="10" rx="2.5"/><path d="M15 11l6-3.2v8.4L15 13z"/></symbol><symbol id="i-speed" viewBox="0 0 24 24"><path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-4.5"/></symbol><symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor"/></symbol><symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M12 5v14"/></symbol></svg>
 
   <div class="chrome-shell">
     <!-- 1. Borderless Tab Strip (No redundant top title bar!) -->
@@ -1118,8 +1160,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     <!-- 2. Firefox-Inspired Compact Centered Address + Search Bar -->
     <div class="nav-bar">
       <div class="nav-group left">
-        <!-- Safari: the sidebar (bookmarks, history) button leads the toolbar, then Back / Forward. -->
-        <button class="tb" id="btn-library" onclick="toggleDrawer('bookmarks', this)" title="Bookmarks and History"><svg viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.75" y="2.25" width="16.5" height="13.5" rx="3"/><path d="M7.25 2.5v13"/><path d="M3.9 5.6h1.6M3.9 8.1h1.6M3.9 10.6h1.6" stroke-linecap="round"/></svg></button>
+        <!-- The open book of Safari on iPhone and iPad: one panel with Bookmarks and History. -->
+        <button class="tb" id="btn-library" onclick="openBookmarks('bookmarks', this)" title="Bookmarks and History"><svg viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M11 4C9.1 2.6 6.3 2.2 2.500 2.700v11.800c3.800-.5 6.600-.1 8.500 1.300 1.900-1.400 4.700-1.800 8.500-1.300V2.700C15.700 2.200 12.900 2.600 11 4zM11 4v11.800"/></svg></button>
         <button class="tb" onclick="send('BACK')" title="Back">
           <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11.2 3.6L5.8 9l5.4 5.4"/></svg>
         </button>
@@ -1175,11 +1217,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     </div>
     <div id="vt-scroll">
     <div class="vt-foot" id="vt-foot">
-      <button class="vt-row" onclick="openNewTab()" title="New Tab (Ctrl+T)">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg><span class="vt-label">New Tab</span>
+      <button class="vt-row" onclick="openNewTab()" title="New Tab (Ctrl+T)" aria-label="New Tab">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
       </button>
-      <button class="vt-row" onclick="send('NEW_INCOGNITO')" title="New Private Tab">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg><span class="vt-label">New Private Tab</span>
+      <button class="vt-row" onclick="send('NEW_INCOGNITO')" title="New Private Tab" aria-label="New Private Tab">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg>
       </button>
     </div>
     </div>
@@ -1250,102 +1292,159 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <div class="sheet-caret"></div>
       <div class="sheet-scroll">
 
-      <!-- Panel A: Controls & Settings -->
+      <!-- Panel A: the menu -->
       <div id="panel-controls" style="display:none">
-        <div class="sheet-head">
-          <h3>Controls</h3>
-          <div style="display:flex;gap:5px;align-items:center;">
-            <span class="meta" id="version-badge" style="font-weight:700;">v1.5.0</span>
-            <button class="pill-btn pill-soft" id="btn-update" style="display:none;"></button>
-            <button class="pill-btn pill-red" onclick="closeDrawer()">✕</button>
-          </div>
+        <div class="tiles">
+          <button class="tile" id="menu-speed-btn" onclick="cycleSpeed()" title="Video &amp; Audio Playback Speed"><svg class="gl"><use href="#i-speed"/></svg><span id="menu-speed-t">1.0×</span></button>
+          <button class="tile" onclick="send('TRIGGER_PIP'); closeDrawer();" title="Picture in Picture"><svg class="gl"><use href="#i-pip"/></svg><span>PiP</span></button>
+          <button class="tile" id="btn-split-toggle" onclick="send('TOGGLE_SPLIT_VIEW');" title="View 2 tabs side by side"><svg class="gl"><use href="#i-split"/></svg><span id="menu-split-t">Split</span></button>
+          <button class="tile" onclick="closeDrawer(); send('PRINT_TO_PDF');" title="Save current page as PDF"><svg class="gl"><use href="#i-page"/></svg><span>PDF</span></button>
         </div>
-        <div class="card">
-
-          <div class="menu-sec">This page</div>
-          <div class="menu-row c4">
-            <button class="pill-btn pill-blue" id="menu-speed-btn" onclick="cycleSpeed()" title="Video &amp; Audio Playback Speed">⏩ 1.0×</button>
-            <button class="pill-btn pill-soft" onclick="send('TRIGGER_PIP'); closeDrawer();" title="Picture in Picture">📺 PiP</button>
-            <button class="pill-btn pill-soft" id="btn-split-toggle" onclick="send('TOGGLE_SPLIT_VIEW');" title="View 2 tabs side-by-side">◫ Split</button>
-            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('PRINT_TO_PDF');" title="Save current page as PDF (or Ctrl+P)">📄 PDF</button>
-          </div>
-
-          <div class="menu-sec">Your data</div>
-          <div class="menu-row">
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('bookmarks')" title="Bookmarks and History (Ctrl+H)">⭐ Library</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('passwords', document.getElementById('btn-controls'))" title="Saved passwords">🔑 Passwords</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('extensions', document.getElementById('btn-controls'))" title="Add and manage browser extensions">🧩 Extensions</button>
-          </div>
-
-          <div class="menu-sec">Privacy</div>
-          <div class="menu-row c2">
-            <button class="pill-btn pill-soft" id="btn-update-filters" onclick="toggleDrawer('blocker', document.getElementById('btn-controls'))" title="Filter lists, My Filters and the element picker">🛡️ Blocker</button>
-            <button class="pill-btn pill-soft" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))" title="Camera, microphone, location and more, per site (site permissions)">🔐 Site Permissions</button>
-          </div>
-
-          <div class="menu-sec">Windows</div>
-          <div class="menu-row">
-            <button class="pill-btn pill-soft" onclick="send('NEW_WINDOW'); closeDrawer()" title="New Window (Ctrl+N)">🪟 New</button>
-            <button class="pill-btn pill-soft" onclick="closeDrawer(); send('LITTLE_OPEN');" title="Little Shunno: a small quick window (Ctrl+Alt+N from anywhere)">🪟 Little</button>
-            <button class="pill-btn pill-soft" onclick="closeDrawer(); openPalette();" title="Command Palette (Ctrl+K)">⌘ Palette</button>
-          </div>
-
-          <div class="menu-sec">Appearance</div>
-          <div class="segmented" id="theme-seg" style="margin:0 0 2px;">
-            <button data-mode="system" onclick="setThemeMode('system')">System</button>
-            <button data-mode="light" onclick="setThemeMode('light')">Light</button>
-            <button data-mode="dark" onclick="setThemeMode('dark')">Dark</button>
-          </div>
-
-          <div class="menu-sec">Settings</div>
-          <div class="menu-row c2" style="margin-bottom:6px;">
-            <button class="pill-btn pill-soft" onclick="send('SET_DEFAULT_BROWSER')" title="Make Shunno the browser for links from other apps">⭐ Set as Default</button>
-            <button class="pill-btn pill-soft" id="btn-reset-settings" onclick="askConfirm('Reset all settings?', 'Every setting returns to its default: switches, appearance, search engines, download options, site settings and zoom, and filter list choices. Bookmarks, history, passwords, cookies, downloads, extensions and home shortcuts are kept.', 'Reset').then(ok => { if (ok) send('RESET_SETTINGS'); })" title="Reset all settings to defaults">↺ Reset Settings</button>
-          </div>
-          <div class="grid-toggles" id="global-toggles-grid"></div>
-          <div class="meta" id="menu-note" style="display:none;margin-top:4px;"></div>
-          <div class="meta" id="force-dark-note" style="display:none;margin-top:2px;">Darken All Sites applies after you restart Shunno.</div>
-          <div class="toggle-tile" style="border-top:1px solid var(--border);border-bottom:none;margin-top:0;" title="Unpinned tabs you have not looked at for this long close by themselves (Arc-style). Reopen with Ctrl+Shift+T or from History. Pinned, playing and private tabs are kept.">
-            <span>🗄️ Close unused tabs after</span>
-            <select class="select-box" id="auto-archive-select" style="padding:3px 6px;font-size:11.5px;" onchange="send('SET_AUTO_ARCHIVE:' + this.value)">
-              <option value="0">Never</option>
-              <option value="12">12 hours</option>
-              <option value="24">1 day</option>
-              <option value="168">7 days</option>
-            </select>
-          </div>
-          <details id="menu-keys" class="menu-keys">
-            <summary>⌨ Keyboard shortcuts</summary>
-            <div class="meta">Full screen F11<br>Zoom Ctrl + / − / 0<br>Find Ctrl+F<br>Reader F9<br>Save page Ctrl+S<br>Sleep background tabs Ctrl+Shift+S<br>Little window Ctrl+Alt+N<br>History Ctrl+H<br>Bookmarks Ctrl+Shift+O<br>Search tabs Ctrl+Shift+A<br>Bookmarks bar Ctrl+Shift+B<br>Screenshot Win+Shift+S</div>
-          </details>
+        <div class="mgroup">
+            <button class="mi" onclick="send('NEW_WINDOW'); closeDrawer()"><span class="ic c-blue"><svg class="gl"><use href="#i-win"/></svg></span><span class="mi-t">New Window</span><span class="mi-k">Ctrl+N</span></button>
+            <button class="mi" onclick="closeDrawer(); send('LITTLE_OPEN');" title="A small quick window, from any app"><span class="ic c-indigo"><svg class="gl"><use href="#i-little"/></svg></span><span class="mi-t">Little Window</span><span class="mi-k">Ctrl+Alt+N</span></button>
+            <button class="mi" onclick="closeDrawer(); openPalette();"><span class="ic c-gray"><svg class="gl"><use href="#i-cmd"/></svg></span><span class="mi-t">Command Palette</span><span class="mi-k">Ctrl+K</span></button>
         </div>
-
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title" id="site-domain-title">🌐 Site Controls</span>
-            <button class="pill-btn pill-orange" id="btn-clear-site-data" onclick="send('CLEAR_SITE_DATA')" title="Clear cookies, localStorage, sessionStorage & cache for this site">🧹 Clear Site Data</button>
-          </div>
-          <div class="grid-toggles" id="site-toggles-grid"></div>
+        <div class="mgroup">
+            <button class="mi" onclick="openBookmarks('bookmarks')"><span class="ic c-blue"><svg class="gl"><use href="#i-book"/></svg></span><span class="mi-t">Bookmarks</span><span class="mi-k">Ctrl+Shift+O</span></button>
+            <button class="mi" onclick="openBookmarks('history')"><span class="ic c-orange"><svg class="gl"><use href="#i-clock"/></svg></span><span class="mi-t">History</span><span class="mi-k">Ctrl+H</span></button>
+            <button class="mi" onclick="toggleDrawer('passwords', document.getElementById('btn-controls'))"><span class="ic c-gray"><svg class="gl"><use href="#i-key"/></svg></span><span class="mi-t">Passwords</span></button>
+            <button class="mi" onclick="toggleDrawer('extensions', document.getElementById('btn-controls'))"><span class="ic c-green"><svg class="gl"><use href="#i-puzzle"/></svg></span><span class="mi-t">Extensions</span></button>
         </div>
-
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">📜 UserScripts (Explicit Approval)</span>
-            <button class="pill-btn pill-soft" onclick="send('OPEN_SCRIPTS_FOLDER')">📂 Folder</button>
-          </div>
-          <div id="userscripts-list"></div>
+        <div class="mgroup">
+            <button class="mi" id="btn-update-filters" onclick="openSettings('blocker')"><span class="ic c-red"><svg class="gl"><use href="#i-shield"/></svg></span><span class="mi-t">Content Blocker</span><span class="mi-k"><span id="menu-blocked"></span></span></button>
+            <button class="mi" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))"><span class="ic c-teal"><svg class="gl"><use href="#i-cam"/></svg></span><span class="mi-t">Site Permissions</span></button>
+            <button class="mi" onclick="openSettings('site')"><span class="ic c-blue"><svg class="gl"><use href="#i-globe"/></svg></span><span class="mi-t"><span id="menu-site-t">This Site</span></span></button>
         </div>
+        <div class="mgroup">
+            <button class="mi" onclick="openSettings('general')"><span class="ic c-gray"><svg class="gl"><use href="#i-gear"/></svg></span><span class="mi-t">Settings</span><span class="mi-k">Ctrl+,</span></button>
+            <button class="mi" id="menu-update" onclick="runUpdate()"><span class="ic c-green"><svg class="gl"><use href="#i-down"/></svg></span><span class="mi-t"><span id="menu-update-t"></span></span></button>
+        </div>
+      </div>
 
-        <div class="card">
-          <div class="card-header">
-            <span class="card-title">🔎 Search Engines</span>
+      <!-- Panel A2: Settings (sidebar and grouped lists, as in macOS System Settings) -->
+      <div id="panel-settings" style="display:none">
+        <div class="st">
+          <nav class="st-nav" aria-label="Settings sections">
+            <button class="sn" data-s="general" onclick="openSettings('general')" title="General"><span class="ic c-gray"><svg class="gl"><use href="#i-gear"/></svg></span><span>General</span></button>
+            <button class="sn" data-s="appearance" onclick="openSettings('appearance')" title="Appearance"><span class="ic c-pink"><svg class="gl"><use href="#i-brush"/></svg></span><span>Appearance</span></button>
+            <button class="sn" data-s="tabs" onclick="openSettings('tabs')" title="Tabs"><span class="ic c-blue"><svg class="gl"><use href="#i-tabs"/></svg></span><span>Tabs</span></button>
+            <button class="sn" data-s="privacy" onclick="openSettings('privacy')" title="Privacy"><span class="ic c-gray"><svg class="gl"><use href="#i-lock"/></svg></span><span>Privacy</span></button>
+            <button class="sn" data-s="blocker" onclick="openSettings('blocker')" title="Content Blocker"><span class="ic c-red"><svg class="gl"><use href="#i-shield"/></svg></span><span>Content Blocker</span></button>
+            <button class="sn" data-s="dns" onclick="openSettings('dns')" title="DNS"><span class="ic c-indigo"><svg class="gl"><use href="#i-globe"/></svg></span><span>DNS</span></button>
+            <button class="sn" data-s="downloads" onclick="openSettings('downloads')" title="Downloads"><span class="ic c-green"><svg class="gl"><use href="#i-down"/></svg></span><span>Downloads</span></button>
+            <button class="sn" data-s="search" onclick="openSettings('search')" title="Search"><span class="ic c-gray"><svg class="gl"><use href="#i-search"/></svg></span><span>Search</span></button>
+            <button class="sn" data-s="site" onclick="openSettings('site')" title="This Site"><span class="ic c-orange"><svg class="gl"><use href="#i-page"/></svg></span><span>This Site</span></button>
+            <button class="sn" data-s="scripts" onclick="openSettings('scripts')" title="User Scripts"><span class="ic c-teal"><svg class="gl"><use href="#i-code"/></svg></span><span>User Scripts</span></button>
+            <button class="sn" data-s="keys" onclick="openSettings('keys')" title="Shortcuts"><span class="ic c-gray"><svg class="gl"><use href="#i-keys"/></svg></span><span>Shortcuts</span></button>
+            <button class="sn" data-s="about" onclick="openSettings('about')" title="About"><span class="ic c-blue"><svg class="gl"><use href="#i-info"/></svg></span><span>About</span></button>
+          </nav>
+          <div class="st-body">
+            <section class="ss" id="ss-general"><h2>General</h2>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Default browser</b><i>Links from other apps open in Shunno</i></div><button class="sb" onclick="send('SET_DEFAULT_BROWSER')">Set as Default</button></div>
+              </div>
+              <div class="sg" id="sg-general"></div>
+              <div class="sfoot" id="menu-note" style="display:none"></div>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Reset settings</b><i>Bookmarks, history and passwords are kept</i></div><button class="sb red" id="btn-reset-settings" onclick="askConfirm('Reset all settings?', 'Every setting returns to its default: switches, appearance, DNS, search engines, download options, site settings and zoom, and filter list choices. Bookmarks, history, passwords, cookies, downloads, extensions and home shortcuts are kept.', 'Reset').then(ok => { if (ok) send('RESET_SETTINGS'); })">Reset…</button></div>
+              </div>
+            </section>
+            <section class="ss" id="ss-appearance"><h2>Appearance</h2>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Theme</b></div><div class="segmented" id="theme-seg" style="margin:0;width:230px"><button data-mode="system" onclick="setThemeMode('system')">System</button><button data-mode="light" onclick="setThemeMode('light')">Light</button><button data-mode="dark" onclick="setThemeMode('dark')">Dark</button></div></div>
+              </div>
+              <div class="sg" id="sg-appearance"></div>
+              <div class="sfoot" id="force-dark-note" style="display:none">Darken all sites applies after you restart Shunno.</div>
+            </section>
+            <section class="ss" id="ss-tabs"><h2>Tabs</h2>
+              <div class="sg" id="sg-tabs"></div>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
+              </div>
+            </section>
+            <section class="ss" id="ss-privacy"><h2>Privacy</h2>
+              <div class="sg" id="sg-privacy"></div>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Site Permissions</b><i>Camera, microphone, location</i></div><button class="sb" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))">Open</button></div>
+              </div>
+            </section>
+            <section class="ss" id="ss-blocker"><h2>Content Blocker</h2>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Filter lists</b><i id="cb-status"></i></div><button class="sb" id="cb-update" onclick="send('UPDATE_FILTERS')">Update Now</button></div>
+              <div class="sr"><div class="sr-t"><b>Hide something on this page</b><i>Point at it, then click</i></div><button class="sb" onclick="startPicker()">Choose…</button></div>
+              </div>
+              <div class="sfoot cb-notice" id="cb-notice" style="display:none"></div>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Update lists automatically</b></div><button class="switch" id="cb-auto" role="switch" aria-label="Update lists automatically" onclick="this.classList.toggle('on'); send('FILTER_AUTO:' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>
+              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
+              </div>
+              <div id="cb-lists"></div>
+              <div class="sh">My rules <span id="cb-user-count"></span></div>
+              <div class="sg">
+              <div class="sr"><textarea class="cb-user" id="cb-user" spellcheck="false" wrap="off" aria-label="My rules"
+                placeholder="One rule per line, in Adblock Plus / uBlock syntax:&#10;||ads.example.com^&#10;example.com##.promo-banner&#10;@@||cdn.example.com^$script" oninput="cbUserDirty(true)"></textarea></div>
+              <div class="sr"><button class="sb" onclick="send('FILTERS_IMPORT')" title="Add rules from a .txt file">Import…</button><button class="sb" onclick="send('FILTERS_EXPORT')" title="Save my rules to a .txt file">Export…</button><span style="flex:1"></span>
+                <button class="sb" id="cb-revert" onclick="send('FILTERS_USER_GET')" disabled>Revert</button><button class="sb pri" id="cb-save" onclick="cbSaveUser()" disabled>Save</button></div>
+              </div>
+              <div class="sfoot">Rules apply to pages loaded after saving. To switch the blocker off for one site, open the menu there and choose the site's name.</div>
+            </section>
+            <section class="ss" id="ss-dns"><h2>DNS</h2>
+              <div class="dg" id="dns-grid"></div>
+              <div class="sg" id="dns-custom-row" style="display:none"><div class="sr"><input class="text-box" id="dns-custom-input" placeholder="https://example.com/dns-query" spellcheck="false" onkeydown="if(event.key==='Enter') setCustomDns()" /><button class="sb" onclick="setCustomDns()">Use</button></div></div>
+              <div class="sfoot" id="dns-error" style="display:none;color:var(--red)">Enter one https:// address.</div>
+              <div class="sfoot" id="dns-pending" style="display:none;color:var(--blue)">Applies after you restart Shunno.</div>
+              <div class="sfoot">Pages look up addresses over an encrypted connection to the server you choose. If that server cannot be reached, pages do not load: choose System to go back. Shunno's own downloads and list updates still use Windows DNS. The engine ignores this choice on PCs managed by an organisation.</div>
+            </section>
+            <section class="ss" id="ss-downloads"><h2>Downloads</h2>
+              <div class="sg" id="sg-downloads"></div>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>More options</b><i>Folder, speed limit, connections</i></div><button class="sb" onclick="toggleDrawer('downloads', document.getElementById('btn-downloads'))">Open Downloads</button></div>
+              </div>
+            </section>
+            <section class="ss" id="ss-search"><h2>Search</h2>
+              <div class="sg" id="search-engines-list"></div>
+              <div class="sg"><div class="sr"><input class="text-box" id="new-se-name" placeholder="Name" style="flex:0 1 110px;min-width:70px" /><input class="text-box" id="new-se-url" placeholder="https://example.com/?q=%s" /><button class="sb" onclick="addSearchEngine()">Add</button></div></div>
+            </section>
+            <section class="ss" id="ss-site"><h2><span id="site-domain-title">This Site</span></h2>
+              <div class="sg" id="site-toggles-grid"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Cookies and site data</b><i>You will be signed out of this site</i></div><button class="sb red" id="btn-clear-site-data" onclick="send('CLEAR_SITE_DATA')">Clear</button></div></div>
+            </section>
+            <section class="ss" id="ss-scripts"><h2>User Scripts</h2>
+              <div class="sg" id="userscripts-list"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Scripts folder</b><i>A script runs only after you approve it</i></div><button class="sb" onclick="send('OPEN_SCRIPTS_FOLDER')">Open</button></div></div>
+            </section>
+            <section class="ss" id="ss-keys"><h2>Shortcuts</h2>
+              <div class="sg" id="menu-keys">
+              <div class="sr"><div class="sr-t"><b>New tab</b></div><kbd>Ctrl+T</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Close tab</b></div><kbd>Ctrl+W</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Reopen closed tab</b></div><kbd>Ctrl+Shift+T</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Next / previous tab</b></div><kbd>Ctrl+Tab / Ctrl+Shift+Tab</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Search tabs</b></div><kbd>Ctrl+Shift+A</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Address bar</b></div><kbd>Ctrl+L</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Find in page</b></div><kbd>Ctrl+F</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Reader</b></div><kbd>F9</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Full screen</b></div><kbd>F11</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Zoom</b></div><kbd>Ctrl + / − / 0</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Save page</b></div><kbd>Ctrl+S</kbd></div>
+              <div class="sr"><div class="sr-t"><b>New window</b></div><kbd>Ctrl+N</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Little window</b></div><kbd>Ctrl+Alt+N</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Command palette</b></div><kbd>Ctrl+K</kbd></div>
+              <div class="sr"><div class="sr-t"><b>History</b></div><kbd>Ctrl+H</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Bookmarks</b></div><kbd>Ctrl+Shift+O</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Bookmark this page</b></div><kbd>Ctrl+D</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Bookmarks bar</b></div><kbd>Ctrl+Shift+B</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Downloads</b></div><kbd>Ctrl+J</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Sleep background tabs</b></div><kbd>Ctrl+Shift+S</kbd></div>
+              <div class="sr"><div class="sr-t"><b>Settings</b></div><kbd>Ctrl+,</kbd></div>
+              </div>
+            </section>
+            <section class="ss" id="ss-about"><h2>About</h2>
+              <div class="about"><div class="about-n">Shunno Browser</div><div class="meta" id="version-badge"></div></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Updates</b><i id="update-label"></i></div><button class="sb" id="btn-update"></button></div></div>
+              <div class="sg" id="sg-about"></div>
+            </section>
           </div>
-          <div class="input-row">
-            <input class="text-box" id="new-se-name" placeholder="Name" style="max-width:84px;" />
-            <input class="text-box" id="new-se-url" placeholder="https://example.com/?q=%s" />
-            <button class="pill-btn pill-blue" onclick="addSearchEngine()">Add</button>
-          </div>
-          <div id="search-engines-list"></div>
         </div>
       </div>
 
@@ -1465,46 +1564,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           oninput="groupSaveSoon()" onkeydown="if (event.key === 'Enter') { groupSaveNow(); closeDrawer(); }" />
         <div class="swatches" id="group-swatches" style="margin-bottom:6px;"></div>
         <div id="groupmenu-body"></div>
-      </div>
-
-      <div id="panel-blocker" style="display:none">
-        <div class="sheet-head"><h3>Content Blocker</h3>
-          <button class="text-btn" id="cb-update" onclick="send('UPDATE_FILTERS')" title="Download the chosen lists again now">Update Now</button>
-        </div>
-        <div class="meta" id="cb-status" style="margin:-2px 2px 8px;line-height:1.4;"></div>
-        <button class="cb-pick" onclick="startPicker()" title="Point at something on the page to hide it (also in the page's right click menu)">
-          <svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l4.2 10 1.5-4.3L13 7.2z"/><path d="M9.2 9.2l3.3 3.3"/></svg>
-          <span>Hide an Element on This Page</span>
-        </button>
-        <div class="cb-notice" id="cb-notice" style="display:none"></div>
-        <div class="cb-h">Filter Lists</div>
-        <div class="dl-group" id="cb-lists"></div>
-        <div class="dl-group" style="margin-top:8px;">
-          <div class="cb-row"><span class="lbl">Update lists automatically</span>
-            <button class="switch" id="cb-auto" role="switch" aria-label="Update lists automatically" onclick="this.classList.toggle('on'); send('FILTER_AUTO:' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>
-          <div class="cb-row" id="cb-interval-row"><span class="lbl">Check for updates every</span>
-            <select class="select-box" id="cb-interval" style="padding:3px 6px;font-size:11.5px;" onchange="send('FILTER_INTERVAL:' + this.value)">
-              <option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option>
-            </select></div>
-        </div>
-        <div class="cb-h" style="display:flex;align-items:center;justify-content:space-between;">
-          <span>My Filters <span class="meta" id="cb-user-count" style="font-weight:500;"></span></span>
-          <span style="display:flex;gap:2px;">
-            <button class="text-btn" onclick="send('FILTERS_IMPORT')" title="Add rules from a .txt file">Import</button>
-            <button class="text-btn" onclick="send('FILTERS_EXPORT')" title="Save My Filters to a .txt file">Export</button>
-          </span>
-        </div>
-        <textarea class="cb-user" id="cb-user" spellcheck="false" wrap="off"
-          placeholder="One rule per line, in Adblock Plus / uBlock syntax:&#10;||ads.example.com^&#10;example.com##.promo-banner&#10;@@||cdn.example.com^$script"
-          oninput="cbUserDirty(true)"></textarea>
-        <div style="display:flex;gap:6px;justify-content:flex-end;margin-top:6px;">
-          <button class="pill-btn pill-soft" id="cb-revert" onclick="send('FILTERS_USER_GET')" disabled>Revert</button>
-          <button class="pill-btn" id="cb-save" style="background:var(--blue);color:#fff;" onclick="cbSaveUser()" disabled>Save</button>
-        </div>
-        <div class="meta" style="margin-top:8px;line-height:1.45;">
-          Lines starting with ! are comments. Rules apply to pages loaded after saving.
-          Turn the blocker off for one site with Ad Blocker in Site Controls.
-        </div>
       </div>
 
       <div id="panel-permissions" style="display:none">
@@ -1725,6 +1784,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const q = document.getElementById('lib-search'); q.value = '';
     q.placeholder = v === 'history' ? 'Search History' : 'Search Bookmarks';
     renderLibrary();
+  }
+  function openBookmarks(view, btn) {
+    const open = activeDrawer === 'bookmarks';
+    if (open && (btn || libView === view)) { closeDrawer(); return; }
+    if (!open) toggleDrawer('bookmarks', document.getElementById('btn-library'));
+    setLibView(view);
   }
   function toggleLibFolder(f) { libOpenFolders.has(f) ? libOpenFolders.delete(f) : libOpenFolders.add(f); renderLibrary(); }
   function libRow(url, title, sub, actions) {
@@ -2133,6 +2198,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const r = anchor.getBoundingClientRect();
     const vw = window.innerWidth, vh = window.innerHeight;
     const w = Math.min(sheet.offsetWidth || 430, vw - 24);
+    // Settings is a window of its own: centred, not hung from a button.
+    if (activeDrawer === 'settings') {
+      sheet.classList.remove('from-side');
+      sheet.style.left = Math.round((vw - w) / 2) + 'px';
+      sheet.style.top = Math.max(12, Math.round((vh - sheet.offsetHeight) / 2.6)) + 'px';
+      sheet.style.maxHeight = '';
+      sheet.style.transformOrigin = '50% 30%';
+      return;
+    }
     const isMenu = activeDrawer === 'tabmenu' || activeDrawer === 'groupmenu';
     // Opened from the vertical tab rail: beside the rail, level with what was clicked.
     const rail = document.getElementById('vtab-rail');
@@ -2182,14 +2256,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     activeDrawer = name;
     if (name === 'bookmarks') renderLibrary();
     if (name === 'tabsearch') openTabSearch();
-    if (name === 'blocker') { cbUserDirty(false); send('FILTERS_USER_GET'); if (lastState) renderBlocker(lastState); }
 
     sheet.dataset.panel = name;
 
-    ['controls', 'find', 'tabsearch', 'streams', 'bookmarks', 'downloads', 'passwords', 'permissions', 'tabmenu', 'groupmenu', 'extensions', 'blocker'].forEach(p => {
+    ['controls', 'settings', 'find', 'tabsearch', 'streams', 'bookmarks', 'downloads', 'passwords', 'permissions', 'tabmenu', 'groupmenu', 'extensions'].forEach(p => {
       document.getElementById('panel-' + p).style.display = (p === name) ? 'block' : 'none';
     });
 
+    drawer.classList.toggle('dim', name === 'settings');
     drawer.classList.add('open');
     // A panel opens at its top, not where the previous panel was scrolled to (set once shown:
     // a hidden element keeps no scroll position).
@@ -2212,6 +2286,69 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       sheet.style.animation = '';
     }
     send('DRAWER_OPEN:' + name);
+  }
+
+  // Settings: one section at a time, chosen in the sidebar.
+  function openSettings(section) {
+    const was = activeDrawer === 'settings' ? document.querySelector('.ss.on') : null;
+    if (!was) toggleDrawer('settings', document.getElementById('btn-controls'));
+    if (section === 'blocker' && !(was && was.id === 'ss-blocker')) { cbUserDirty(false); send('FILTERS_USER_GET'); if (lastState) renderBlocker(lastState); }
+    const now = document.getElementById('ss-' + section);
+    if (was && was !== now) {
+      const down = !!(was.compareDocumentPosition(now) & Node.DOCUMENT_POSITION_FOLLOWING);
+      motionCascade(now.children, { from: 'translateY(' + (down ? 14 : -14) + 'px)', step: 16, duration: 280 });
+    }
+    document.querySelectorAll('.ss').forEach(x => x.classList.toggle('on', x.id === 'ss-' + section));
+    document.querySelectorAll('.sn').forEach(x => { const on = x.dataset.s === section; x.classList.toggle('on', on); x.setAttribute('aria-current', on ? 'page' : 'false'); });
+    const body = document.querySelector('.st-body');
+    if (body) body.scrollTop = 0;
+    refreshScrollEdges();
+  }
+  // Rows of switches. Built once; later states only flip the switches, so their animation is not cut off.
+  function switchRows(id, cmd, items) {
+    const box = document.getElementById(id);
+    const key = items.map(x => x[0]).join();
+    if (box.dataset.k !== key) {
+      box.dataset.k = key;
+      box.innerHTML = items.map(([k, t, d]) => `<div class="sr"><div class="sr-t"><b>${t}</b>${d ? `<i>${d}</i>` : ''}</div><button class="switch" role="switch" data-key="${k}" aria-label="${t}" onclick="this.classList.toggle('on'); send('${cmd}:${k}')"><i></i></button></div>`).join('');
+    }
+    items.forEach(([k, , , v]) => {
+      const b = box.querySelector(`[data-key="${k}"]`);
+      b.classList.toggle('on', !!v);
+      b.setAttribute('aria-checked', v ? 'true' : 'false');
+    });
+  }
+  const DNS_CHOICES = [['system', 'System', 'Follows Windows'], ['cloudflare', 'Cloudflare', '1.1.1.1'], ['google', 'Google', '8.8.8.8'], ['quad9', 'Quad9', 'Blocks harmful sites'],
+    ['adguard', 'AdGuard', 'Blocks ads'], ['opendns', 'OpenDNS', 'Cisco'], ['cleanbrowsing', 'CleanBrowsing', 'Family filter'], ['custom', 'Custom', 'Your own server']];
+  let dnsCustomOpen = false;
+  function pickDns(id) {
+    dnsCustomOpen = id === 'custom';
+    document.getElementById('dns-error').style.display = 'none';
+    if (id === 'custom') {
+      renderDns(lastState);
+      document.getElementById('dns-custom-input').focus();
+    } else send('SET_DNS:' + id);
+  }
+  function setCustomDns() {
+    const v = document.getElementById('dns-custom-input').value.trim();
+    const ok = /^https:\/\/[^\s{}"\\@#]+(\{\?dns\})?$/.test(v);
+    document.getElementById('dns-error').style.display = ok ? 'none' : '';
+    if (ok) send('SET_DNS_CUSTOM:' + v);
+  }
+  function renderDns(state) {
+    const cur = state.global.dns_provider || 'system';
+    const shown = dnsCustomOpen ? 'custom' : cur;
+    const dg = document.getElementById('dns-grid');
+    if (!dg.children.length) dg.innerHTML = DNS_CHOICES.map(([id, t, d]) => `<button class="dc" data-id="${id}" onclick="pickDns('${id}')"><b>${t}</b><i>${d}</i></button>`).join('');
+    Array.from(dg.children).forEach(c => { const on = c.dataset.id === shown; c.classList.toggle('on', on); c.setAttribute('aria-pressed', String(on)); });
+    document.getElementById('dns-custom-row').style.display = shown === 'custom' ? '' : 'none';
+    const inp = document.getElementById('dns-custom-input');
+    if (document.activeElement !== inp && !inp.value) inp.value = state.global.dns_custom || '';
+    document.getElementById('dns-pending').style.display = state.dns_pending ? '' : 'none';
+  }
+  function runUpdate() {
+    const k = (lastState && lastState.update_kind) || '';
+    send(k === 'ready' ? 'RESTART_FOR_UPDATE' : k === 'available' ? 'OPEN_RELEASES' : 'CHECK_UPDATES');
   }
 
   function closeDrawer() {
@@ -2314,7 +2451,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function cycleSpeed() {
     const idx = (speeds.indexOf(currentSpeed) + 1) % speeds.length;
     currentSpeed = speeds[idx];
-    document.getElementById('menu-speed-btn').textContent = '⏩ ' + currentSpeed + '×';
+    document.getElementById('menu-speed-t').textContent = currentSpeed + '×';
     send('SET_PLAYBACK_SPEED:' + currentSpeed);
   }
 
@@ -2861,7 +2998,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const el = document.getElementById('cmd-palette');
     if (el && el.classList.contains('open')) {
       el.classList.remove('open');
-      send('PALETTE:0');
+      setTimeout(() => { if (!el.classList.contains('open')) send('PALETTE:0'); }, reduceMotion() ? 0 : 150);
     }
   };
 
@@ -2879,11 +3016,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       { kind: 'Action', title: 'Capture Page Screenshot (PNG)', run: () => send('CAPTURE_SCREENSHOT') },
       { kind: 'Action', title: 'Duplicate Current Tab', run: () => send('DUPLICATE_TAB') },
       { kind: 'Action', title: 'New Window (Ctrl+N)', run: () => send('NEW_WINDOW') },
+      { kind: 'Action', title: 'Settings (Ctrl+,)', run: () => openSettings('general') },
+      { kind: 'Action', title: 'Encrypted DNS', run: () => openSettings('dns') },
       { kind: 'Action', title: 'Extensions', run: () => toggleDrawer('extensions') },
       { kind: 'Action', title: 'Move Current Tab to New Window', run: () => send('MOVE_TAB_NEW_WINDOW:' + (st ? st.active_tab : 0)) },
       { kind: 'Action', title: 'Add Current Tab to New Group', run: () => send('TAB_GROUP_NEW:' + (st ? st.active_tab : 0)) },
       { kind: 'Action', title: 'Site Permissions (camera, microphone, location)', run: () => toggleDrawer('permissions') },
-      { kind: 'Action', title: 'Content Blocker (filter lists, My Filters)', run: () => toggleDrawer('blocker') },
+      { kind: 'Action', title: 'Content Blocker (filter lists, My Filters)', run: () => openSettings('blocker') },
       { kind: 'Action', title: 'Hide an Element on This Page', run: () => startPicker() },
       { kind: 'Action', title: 'Export Download History to CSV (with SHA-256)', run: () => send('EXPORT_DL_CSV') },
       { kind: 'Action', title: 'Sleep Inactive Background Tabs (Save RAM)', run: () => send('SLEEP_INACTIVE_TABS') },
@@ -3000,9 +3139,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   // Target width: 232 with titles (only when the window is at least 640 px wide), else 48; 0 = off.
   function vtWidth() { return vtOn ? (document.body.classList.contains('vt-open') && window.innerWidth >= 640 ? 232 : 48) : 0; }
-  // Rail width and the window's page edge move together, one step per frame (Chrome animates its
-  // side panel the same way). The window accepts any width from 0 to 400.
-  let vtCurW = 0, vtAnim = 0, vtAnimating = false;
+  // The rail glides in CSS; the window's page edge is set once, when the change starts. Moving the
+  // edge every frame made the page lay out again each time, and the rail waited for it.
+  let vtCurW = 0, vtRun = 0, vtAnimating = false;
   function vtSet(w) {
     vtCurW = w;
     document.body.style.setProperty('--vr-w', w + 'px');
@@ -3011,40 +3150,31 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   function vtReport(animate) {
     const target = vtWidth();
-    cancelAnimationFrame(vtAnim);
+    vtRun++;
     const from = vtCurW;
     const body = document.body;
     const still = !animate || from === target || !vtOn || window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (still) {
       vtAnimating = false;
-      body.classList.remove('vt-anim', 'vt-closing');
+      body.classList.remove('vt-anim', 'vt-opening');
       vtSet(target);
       return;
     }
-    // The rail animates in CSS (smooth however busy the window is); each frame the window's page
-    // edge is moved to the width the rail has actually reached. The toolbar view keeps the widest
-    // strip while it runs.
     vtAnimating = true;
-    const rail = document.getElementById('vtab-rail');
-    const wide = Math.max(from, target);
-    send('VTABS_OVER:' + wide);
+    // The toolbar view keeps the wide strip while the rail moves over it.
+    send('VTABS_OVER:' + Math.max(from, target));
     body.classList.add('vt-anim');
-    body.classList.toggle('vt-closing', target < from);
-    vtCurW = target;
-    body.style.setProperty('--vr-w', target + 'px');
-    body.classList.toggle('vt-wide', target > 140);
-    const t0 = performance.now();
-    const step = (now) => {
-      const w = Math.round(rail.getBoundingClientRect().width);
-      if (w !== vtSentW) { vtSentW = w; send('VTABS_W:' + w); }
-      if (now - t0 < 180 && w !== target) { vtAnim = requestAnimationFrame(step); return; }
-      if (vtSentW !== target) { vtSentW = target; send('VTABS_W:' + target); }
+    body.classList.toggle('vt-opening', target > from);
+    void document.getElementById('vtab-rail').offsetWidth;
+    vtSet(target);
+    const run = ++vtRun;
+    setTimeout(() => {
+      if (run !== vtRun) return;
       vtAnimating = false;
-      body.classList.remove('vt-anim', 'vt-closing');
+      body.classList.remove('vt-anim', 'vt-opening');
       send('VTABS_OVER:0');
       revealActiveTab(true);
-    };
-    vtAnim = requestAnimationFrame(step);
+    }, 210);
   }
   window.addEventListener('resize', () => { if (vtOn && vtWidth() !== vtCurW) vtReport(false); });
   function applyVerticalTabs(st) {
@@ -3064,7 +3194,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           parent.insertBefore(el, next && next.parentNode === parent ? next : null);
         }
       }
-      if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; document.body.classList.remove("vt-anim", "vt-closing"); vtSet(0); }
+      if (!on) { vtRun++; vtAnimating = false; document.body.classList.remove("vt-anim", "vt-opening"); vtSet(0); }
       document.body.classList.toggle('vtabs', on);
       document.getElementById('tabs-container').style.flexBasis = '';
       requestAnimationFrame(() => { markNarrowTabs(); updateTabFades(); revealActiveTab(false); reportMaxButton(); if (activeDrawer) positionSheet(); });
@@ -3073,7 +3203,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     vtTogglePending = false;
     const tg = document.getElementById('vt-toggle');
     if (tg) tg.title = document.body.classList.contains('vt-open') ? 'Collapse tabs' : 'Expand tabs';
-    if (!on) { cancelAnimationFrame(vtAnim); vtAnimating = false; document.body.classList.remove("vt-anim", "vt-closing"); vtSet(0); }
+    if (!on) { vtRun++; vtAnimating = false; document.body.classList.remove("vt-anim", "vt-opening"); vtSet(0); }
     else if (!vtAnimating && vtWidth() !== vtCurW) vtReport(true);
   }
   let vtTogglePending = false;
@@ -3087,14 +3217,18 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   // The icon rail widens over the page while the pointer rests on it (the page does not move).
   let vtPeekTimer = null, vtPeekOff = null;
   function vtPeekEnd(now) {
+    const waiting = vtPeekTimer !== null;
     clearTimeout(vtPeekTimer); vtPeekTimer = null;
-    if (!document.body.classList.contains('vt-peek')) return;
+    if (!document.body.classList.contains('vt-peek')) {
+      if (waiting) { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }
+      return;
+    }
     clearTimeout(vtPeekOff);
     if (now) { document.body.classList.remove('vt-peek', 'vt-peeking'); send('VTABS_OVER:0'); return; }
     document.body.classList.add('vt-peeking');
     document.body.classList.remove('vt-peek');
-    // The window keeps the wide strip until the rail has narrowed (0.13 s).
-    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 150);
+    // The window keeps the wide strip until the rail has narrowed (0.2 s).
+    vtPeekOff = setTimeout(() => { document.body.classList.remove('vt-peeking'); send('VTABS_OVER:0'); }, 210);
   }
   (function vtabRailInput() {
     const start = () => {
@@ -3104,13 +3238,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       rail.addEventListener('mouseenter', () => {
         if (!vtOn || vtWidth() === 232 || document.body.classList.contains('vt-peek')) return;
         clearTimeout(vtPeekOff); clearTimeout(vtPeekTimer);
+        // The window makes room at once; the rail follows as soon as the pointer clearly stays.
+        send('VTABS_OVER:232');
+        document.body.classList.add('vt-peeking');
         vtPeekTimer = setTimeout(() => {
           vtPeekTimer = null;
           if (!vtOn || vtWidth() === 232) return;
-          send('VTABS_OVER:232');
-          document.body.classList.add('vt-peeking');
-          requestAnimationFrame(() => document.body.classList.add('vt-peek'));
-        }, 150);
+          document.body.classList.add('vt-peek');
+        }, 45);
       });
       rail.addEventListener('mouseleave', () => {
         if (activeDrawer === 'tabmenu' || activeDrawer === 'groupmenu' || activeDrawer === 'tabsearch') { clearTimeout(vtPeekTimer); return; }
@@ -3127,7 +3262,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
   // Scroll edges: marks each scrolling menu or list with edge-t / edge-b (more content above /
   // below) and has-head (its visible panel has a pinned title row). CSS draws the hairline or fade.
-  const SCROLL_EDGE_SEL = '.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll';
+  const SCROLL_EDGE_SEL = '.sheet-scroll, .st-body, .lib-body, .ts-list, .palette-list, #vt-scroll';
   function scrollEdges(el) {
     const max = el.scrollHeight - el.clientHeight;
     el.classList.toggle('edge-t', max > 1 && el.scrollTop > 1);
@@ -3281,10 +3416,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     list.innerHTML = CB_GROUPS.map(g => {
       const rows = f.lists.filter(l => l.group === g);
       if (!rows.length) return '';
-      return `<div class="cb-site"><span>${escapeHtml(g)}</span></div>` + rows.map(l => `
-        <div class="cb-row" data-k="${escapeHtml(l.id)}"><span class="lbl" title="${escapeHtml(l.name)}">${escapeHtml(l.name)}${l.on && l.included_in ? ' <span class="meta">(in ' + escapeHtml(l.included_in) + ')</span>' : (l.on && !l.have ? ' <span class="meta">(downloading)</span>' : '')}</span>
+      return `<div class="sh">${escapeHtml(g)}</div><div class="sg">` + rows.map(l => {
+        const note = l.on && l.included_in ? 'Contained in ' + l.included_in : (l.on && !l.have ? 'Downloading\u2026' : '');
+        return `<div class="sr" data-k="${escapeHtml(l.id)}"><div class="sr-t"><b>${escapeHtml(l.name)}</b>${note ? `<i>${escapeHtml(note)}</i>` : ''}</div>
           <button class="switch ${l.on ? 'on' : ''}" role="switch" aria-checked="${l.on}" aria-label="${escapeHtml(l.name)}"
-            data-id="${escapeHtml(l.id)}" onclick="this.classList.toggle('on'); send('FILTER_LIST:' + this.dataset.id + '|' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>`).join('');
+            data-id="${escapeHtml(l.id)}" onclick="this.classList.toggle('on'); send('FILTER_LIST:' + this.dataset.id + '|' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>`;
+      }).join('') + '</div>';
     }).join('');
   }
   let cbDirty = false;
@@ -3455,6 +3592,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       case 'prev-tab': send('PREV_TAB'); break;
       case 'focus-url': { const u = document.getElementById('url-input'); u.focus(); u.select(); break; }
       case 'palette': openPalette(); break;
+      case 'settings': openSettings('general'); break;
       case 'find': toggleDrawer('find', document.getElementById('btn-controls')); setTimeout(() => document.getElementById('find-input').focus(), 50); break;
       case 'downloads': toggleDrawer('downloads', document.getElementById('btn-downloads')); break;
       case 'reader': send('READER_MODE'); break;
@@ -3576,14 +3714,22 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
 
   window.renderChromeState = function(state) {
+    // Bookmarks and history come only when they changed; otherwise the ones here still hold.
+    if (!state.bookmarks || !state.history) {
+      const known = !!lastState && !lastState.__partial;
+      if (!known) send('STATE_FULL');
+      state.bookmarks = known ? lastState.bookmarks : [];
+      state.history = known ? lastState.history : [];
+      state.__partial = !known;
+    }
     lastState = state;
     window.__shunnoLastState = state;
     window.__shunnoSplitTabIdx = (typeof state.split_tab === 'number') ? state.split_tab : -1;
     const spBtn = document.getElementById('btn-split-toggle');
     if (spBtn) {
       const splitOn = window.__shunnoSplitTabIdx >= 0;
-      spBtn.className = 'pill-btn ' + (splitOn ? 'pill-blue' : 'pill-soft');
-      spBtn.textContent = splitOn ? '◫ Split: ON' : '◫ Split';
+      spBtn.classList.toggle('on', splitOn);
+      spBtn.setAttribute('aria-pressed', String(splitOn));
     }
     const wantDark = !!state.global.full_dark_mode;
     if (document.body.classList.contains('dark') !== wantDark) applyTheme(wantDark);
@@ -3598,21 +3744,16 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     setTimeout(reportMaxButton, 450);
 
     document.getElementById('version-badge').textContent = state.version || '';
-    const upBtn = document.getElementById('btn-update');
-    if (upBtn) {
+    {
       const k = state.update_kind || '';
-      upBtn.title = state.update_label || '';
-      if (k === 'ready') {
-        upBtn.style.display = ''; upBtn.className = 'pill-btn pill-green';
-        upBtn.textContent = '⬆ Restart to update'; upBtn.onclick = () => send('RESTART_FOR_UPDATE');
-      } else if (k === 'available') {
-        upBtn.style.display = ''; upBtn.className = 'pill-btn pill-blue';
-        upBtn.textContent = '⬆ Update available'; upBtn.onclick = () => send('OPEN_RELEASES');
-      } else {
-        upBtn.style.display = ''; upBtn.className = 'pill-btn pill-soft';
-        upBtn.textContent = k === 'uptodate' ? '✓ Up to date' : (k === 'failed' ? '⟳ Check again' : '⟳ Check for updates');
-        upBtn.onclick = () => send('CHECK_UPDATES');
-      }
+      const due = k === 'ready' || k === 'available';
+      const upBtn = document.getElementById('btn-update');
+      upBtn.textContent = k === 'ready' ? 'Restart to Update' : k === 'available' ? 'Get Update' : 'Check Now';
+      upBtn.className = due ? 'sb pri' : 'sb';
+      upBtn.onclick = runUpdate;
+      document.getElementById('update-label').textContent = state.update_label || (k === 'uptodate' ? 'Up to date' : k === 'failed' ? 'The last check failed' : '');
+      document.getElementById('menu-update').style.display = due ? '' : 'none';
+      document.getElementById('menu-update-t').textContent = k === 'ready' ? 'Restart to Update' : 'Update Available';
     }
     if (state.is_fullscreen) {
       document.body.classList.add('fullscreen');
@@ -3721,7 +3862,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       seBtn.title = 'Search Engine: ' + activeSe.name;
       seMenu.innerHTML = state.global.search_engines.map((se, i) => `
         <button class="engine-opt ${i === state.global.active_search_engine ? 'active' : ''}"
-                onclick="send('SET_SEARCH_ENGINE:${i}'); document.getElementById('engine-menu').classList.remove('open');">
+                onclick="send('SET_SEARCH_ENGINE:${i}'); closeEngineMenu();">
           ${getEngineLogoSvg(se.name)}
           <span>${escapeHtml(se.name)}</span>
         </button>
@@ -3792,83 +3933,66 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         `).join('');
 
 
-    const globalItems = [
-      ['force_dark_pages', '🌑 Darken All Sites', state.global.force_dark_pages],
-      ['download_takeover', '⚡ Accelerate Downloads', state.global.download_takeover],
-      ['little_for_links', '🪟 Links in Little Window', state.global.little_for_links],
-      ['bg_audio', '🎧 Background Play', state.global.background_media_play],
-      ['auto_pip', '📺 Auto-PiP on Blur', state.global.auto_pip_on_blur],
-      ['auto_clean', '🧹 Tidy on Start', state.global.auto_clean_completed],
-      ['strip_tracking', '✂️ Strip Trackers', state.global.strip_tracking_params],
-      ['block_popups', '🚫 Block Pop-Ups', state.global.block_popups],
-      ['https_only', '🔒 HTTPS Only', state.global.https_only],
-      ['auto_update', '⬆️ Auto Update', state.global.auto_update],
-      ['save_passwords', '🔑 Save Passwords', state.global.save_passwords],
-      ['strict_tracking', '🛡️ Strict Tracking', state.global.strict_tracking],
-      ['peek_links', '👁️ Shift-Click Peek', state.global.peek_links],
-      ['favorites_bar', '★ Bookmarks Bar', state.global.show_favorites_bar],
-      ['vertical_tabs', '▥ Vertical Tabs', state.global.vertical_tabs]
-    ];
+    const g = state.global;
+    switchRows('sg-general', 'TOGGLE_GLOBAL', [
+      ['bg_audio', 'Keep playing in the background', 'Sound continues when you switch tabs', g.background_media_play],
+      ['auto_pip', 'Automatic Picture in Picture', 'When you leave a tab with a playing video', g.auto_pip_on_blur],
+      ['little_for_links', 'Open links in the Little Window', 'Links from other apps', g.little_for_links]]);
+    switchRows('sg-appearance', 'TOGGLE_GLOBAL', [
+      ['favorites_bar', 'Bookmarks bar', '', g.show_favorites_bar],
+      ['vertical_tabs', 'Vertical tabs', 'Tabs in a bar on the left', g.vertical_tabs],
+      ['force_dark_pages', 'Darken all sites', 'Also sites without a dark theme', g.force_dark_pages]]);
+    switchRows('sg-tabs', 'TOGGLE_GLOBAL', [
+      ['peek_links', 'Peek at links', 'Shift+click opens a preview', g.peek_links]]);
+    switchRows('sg-privacy', 'TOGGLE_GLOBAL', [
+      ['https_only', 'HTTPS only', 'Warns before opening an unencrypted site', g.https_only],
+      ['strict_tracking', 'Strict tracking protection', 'May break some sites', g.strict_tracking],
+      ['strip_tracking', 'Remove tracking from links', '', g.strip_tracking_params],
+      ['block_popups', 'Block pop-ups', '', g.block_popups],
+      ['save_passwords', 'Offer to save passwords', 'Stored encrypted on this PC', g.save_passwords]]);
+    switchRows('sg-downloads', 'TOGGLE_GLOBAL', [
+      ['download_takeover', 'Faster downloads', 'Several connections per file', g.download_takeover],
+      ['auto_clean', 'Clear finished at start', 'Files stay on disk', g.auto_clean_completed]]);
+    switchRows('sg-about', 'TOGGLE_GLOBAL', [
+      ['auto_update', 'Update automatically', 'Signed updates, checked daily', g.auto_update]]);
+    renderDns(state);
     const mode = state.global.theme_mode || 'system';
     document.querySelectorAll('#theme-seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
     const mn = document.getElementById('menu-note');
     mn.textContent = state.menu_note || '';
     mn.style.display = state.menu_note ? '' : 'none';
     document.getElementById('force-dark-note').style.display = (!!state.global.force_dark_pages !== !!state.force_dark_active) ? '' : 'none';
-    document.getElementById('global-toggles-grid').innerHTML = globalItems.map(([key, label, val]) => `
-      <div class="toggle-tile">
-        <span>${label}</span>
-        <button class="switch ${val ? 'on' : ''}" role="switch" aria-checked="${val ? 'true' : 'false'}" aria-label="${label}" onclick="this.classList.toggle('on'); send('TOGGLE_GLOBAL:${key}')"><i></i></button>
-      </div>
-    `).join('');
-
+    const host = /^https?:/.test(state.active_url || '') ? state.active_host || '' : '';
+    document.getElementById('menu-site-t').closest('.mi').style.display = host ? '' : 'none';
+    document.querySelector('.sn[data-s="site"]').style.display = host ? '' : 'none';
     const siteTitle = document.getElementById('site-domain-title');
-    siteTitle.textContent = `🌐 ${state.active_host || 'Site Controls'} (${state.blocked_count} blocked)`;
+    siteTitle.textContent = host || 'This Site';
     siteTitle.title = 'Blocking: ' + (state.adblock_status || 'built-in list');
-    const flBtn = document.getElementById('btn-update-filters');
-    if (flBtn) flBtn.title = 'Filter lists: ' + (state.adblock_status || 'built-in list');
-    const siteItems = [
-      ['adblock', '🛡️ Ad Blocker', state.site.adblock],
-      ['sponsorblock', '🎬 YT Ad Clean', state.site.sponsorblock],
-      ['js_enabled', '⚙️ JavaScript', state.site.js_enabled],
-      ['images_enabled', '🖼️ Images', state.site.images_enabled],
-      ['mobile_ua', '📱 Mobile Site', state.site.mobile_ua],
-      ['auto_reject_cookies', '🍪 Reject Cookies', state.site.auto_reject_cookies],
-      ['fp_protect', '🫥 Fingerprint Shield', state.site.fp_protect]
-    ];
-    document.getElementById('site-toggles-grid').innerHTML = siteItems.map(([key, label, val]) => `
-      <div class="toggle-tile">
-        <span>${label}</span>
-        <button class="switch ${val ? 'on' : ''}" role="switch" aria-checked="${val ? 'true' : 'false'}" aria-label="${label}" onclick="this.classList.toggle('on'); send('TOGGLE_SITE:${key}')"><i></i></button>
-      </div>
-    `).join('');
+    document.getElementById('menu-site-t').textContent = host || 'This Site';
+    document.getElementById('menu-blocked').textContent = state.blocked_count ? state.blocked_count + ' blocked' : '';
+    document.getElementById('btn-update-filters').title = 'Filter lists: ' + (state.adblock_status || 'built-in list');
+    switchRows('site-toggles-grid', 'TOGGLE_SITE', [
+      ['adblock', 'Block ads and trackers', '', state.site.adblock],
+      ['sponsorblock', 'Skip YouTube ads', '', state.site.sponsorblock],
+      ['auto_reject_cookies', 'Reject cookie banners', '', state.site.auto_reject_cookies],
+      ['fp_protect', 'Fingerprint shield', '', state.site.fp_protect],
+      ['js_enabled', 'JavaScript', '', state.site.js_enabled],
+      ['images_enabled', 'Images', '', state.site.images_enabled],
+      ['mobile_ua', 'Request mobile site', '', state.site.mobile_ua]]);
 
     document.getElementById('userscripts-list').innerHTML = (!state.userscripts || state.userscripts.length === 0)
-      ? '<div class="meta">No .js scripts in %LOCALAPPDATA%\\ShunnoBrowser\\scripts\\</div>'
+      ? '<div class="sr"><div class="sr-t"><b>No scripts</b><i>Put .js files in the scripts folder</i></div></div>'
       : state.userscripts.map(us => `
-          <div class="list-row">
-            <div style="overflow:hidden;">
-              <div style="font-size:12px;font-weight:600;">${escapeHtml(us.file_name)}</div>
-              <div class="meta">@match ${escapeHtml(us.match_pattern)} • SHA: ${us.sha256.slice(0, 10)}...</div>
-            </div>
-            <button class="pill-btn ${us.approved ? 'pill-green' : 'pill-soft'}" onclick="send('TOGGLE_SCRIPT:${us.sha256}')">
-              ${us.approved ? 'Approved' : 'Approve'}
-            </button>
-          </div>
-        `).join('');
+          <div class="sr">
+            <div class="sr-t"><b>${escapeHtml(us.file_name)}</b><i>${escapeHtml(us.match_pattern)}, SHA ${us.sha256.slice(0, 10)}</i></div>
+            <button class="sb ${us.approved ? '' : 'pri'}" onclick="send('TOGGLE_SCRIPT:${us.sha256}')">${us.approved ? 'Approved' : 'Approve'}</button>
+          </div>`).join('');
 
     document.getElementById('search-engines-list').innerHTML = (state.global.search_engines || []).map((se, i) => `
-      <div class="list-row se-row">
-        <div class="se-txt" title="${escapeHtml(se.query_url)}">
-          <span style="font-size:12px;font-weight:600;">${escapeHtml(se.name)}</span>
-          <span class="meta" style="margin-left:6px;">${escapeHtml(se.query_url)}</span>
-        </div>
-        <div style="display:flex;gap:5px;flex-shrink:0;">
-          <button class="pill-btn ${i === state.global.active_search_engine ? 'pill-blue' : 'pill-soft'}" onclick="send('SET_SEARCH_ENGINE:${i}')">
-            ${i === state.global.active_search_engine ? 'Active' : 'Use'}
-          </button>
-          ${state.global.search_engines.length > 1 ? `<button class="pill-btn pill-red" onclick="send('DEL_SEARCH_ENGINE:${i}')">✕</button>` : ''}
-        </div>
+      <div class="sr se-row">
+        <div class="sr-t" title="${escapeHtml(se.query_url)}"><b>${escapeHtml(se.name)}</b><i style="white-space:nowrap">${escapeHtml(se.query_url)}</i></div>
+        <button class="sb ${i === state.global.active_search_engine ? 'pri' : ''}" onclick="send('SET_SEARCH_ENGINE:${i}')">${i === state.global.active_search_engine ? 'Default' : 'Use'}</button>
+        ${state.global.search_engines.length > 1 ? `<button class="sb red" aria-label="Remove ${escapeHtml(se.name)}" onclick="send('DEL_SEARCH_ENGINE:${i}')">Remove</button>` : ''}
       </div>
     `).join('');
 
@@ -3901,13 +4025,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
     const clearSiteBtn = document.getElementById('btn-clear-site-data');
     if (clearSiteBtn) {
-      if (state.site_data_cleared) {
-        clearSiteBtn.textContent = '✓ Cleared';
-        clearSiteBtn.className = 'pill-btn pill-green';
-      } else {
-        clearSiteBtn.textContent = '🧹 Clear Site Data';
-        clearSiteBtn.className = 'pill-btn pill-orange';
-      }
+      clearSiteBtn.textContent = state.site_data_cleared ? 'Cleared' : 'Clear';
     }
 
     renderDownloadsList(state);
@@ -3934,6 +4052,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     return `<span style="display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;border-radius:50%;background:var(--blue);color:#fff;font-size:9px;font-weight:800;">${letter}</span>`;
   }
 
+  function closeEngineMenu() {
+    const menu = document.getElementById('engine-menu');
+    menu.classList.remove('open');
+    setTimeout(() => { if (!menu.classList.contains('open')) send('ENGINE_MENU:0'); }, reduceMotion() ? 0 : 150);
+  }
   function toggleEngineMenu(e) {
     e.stopPropagation();
     const menu = document.getElementById('engine-menu');
@@ -3946,15 +4069,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       menu.classList.add('open');
       send('ENGINE_MENU:1');
     } else {
-      menu.classList.remove('open');
-      send('ENGINE_MENU:0');
+      closeEngineMenu();
     }
   }
   document.addEventListener('click', () => {
     const menu = document.getElementById('engine-menu');
     if (menu && menu.classList.contains('open')) {
-      menu.classList.remove('open');
-      send('ENGINE_MENU:0');
+      closeEngineMenu();
     }
   });
 
@@ -3992,9 +4113,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     } else if (e.ctrlKey && e.shiftKey && !e.altKey && (e.key.toLowerCase() === 'o' || e.key.toLowerCase() === 'a')) {
       e.preventDefault();
       if (!e.repeat) runShortcut(e.key.toLowerCase() === 'o' ? 'bookmarks' : 'tab-search');
-    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page', h: 'history' })[e.key.toLowerCase()]) {
+    } else if (e.ctrlKey && !e.shiftKey && !e.altKey && ({ t: 'new-tab', n: 'new-window', k: 'palette', ',': 'settings', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page', h: 'history' })[e.key.toLowerCase()]) {
       e.preventDefault();
-      if (!e.repeat) runShortcut(({ t: 'new-tab', n: 'new-window', k: 'palette', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page', h: 'history' })[e.key.toLowerCase()]);
+      if (!e.repeat) runShortcut(({ t: 'new-tab', n: 'new-window', k: 'palette', ',': 'settings', w: 'close-tab', l: 'focus-url', f: 'find', j: 'downloads', d: 'bookmark', s: 'save-page', h: 'history' })[e.key.toLowerCase()]);
     } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
       const k = e.key.toLowerCase();
       if (k === 'r') { e.preventDefault(); send('RELOAD'); }

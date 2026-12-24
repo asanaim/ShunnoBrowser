@@ -10,6 +10,8 @@ mod userscripts;
 mod downloader;
 #[path = "../src/https_guard.rs"]
 mod https_guard;
+#[path = "../src/secure_dns.rs"]
+mod secure_dns;
 #[path = "../src/scriptlets.rs"]
 mod scriptlets;
 #[path = "../src/blocker.rs"]
@@ -254,10 +256,11 @@ fn test_adblock_engine_network_and_cosmetic() {
     assert!(!check("https://tracker.example/t.js", "https://tracker.example/", "script"), "first-party allowed");
     assert!(!check("https://tracker.example/consent.js", "https://site.example/", "script"), "exception honoured");
 
-    let generic = blocker::cosmetic_css_for(&engine, "https://other.example/", &["adsbygoogle".into(), "article".into()], &[]);
+    let engine = blocker::Engines { fpp: engine, rest: blocker::build_engine(&[]).0 };
+    let generic = engine.cosmetic("https://other.example/", &["adsbygoogle".into(), "article".into()], &[], true).css;
     assert!(generic.contains(".adsbygoogle{display:none !important}"));
     assert!(!generic.contains(".article"));
-    let specific = blocker::cosmetic_css_for(&engine, "https://news.example/a", &["adsbygoogle".into()], &[]);
+    let specific = engine.cosmetic("https://news.example/a", &["adsbygoogle".into()], &[], true).css;
     assert!(specific.contains(".promo-box"));
     assert!(!specific.contains(".adsbygoogle"), "site exception removes the generic rule");
 }
@@ -1063,7 +1066,8 @@ fn my_filters_are_cleaned_validated_and_compiled() {
     let (engine, _) = blocker::build_engine(&[blocker::clean_user_text(text)]);
     let req = adblock::request::Request::new("https://ads.example/x.js", "https://site.example/", "script", "GET").unwrap();
     assert!(engine.check_network_request(&req).should_block());
-    assert!(blocker::cosmetic_css_for(&engine, "https://news.example/a", &[], &[]).contains(".promo{display:none !important}"));
+    let engine = blocker::Engines { fpp: engine, rest: blocker::build_engine(&[]).0 };
+    assert!(engine.cosmetic("https://news.example/a", &[], &[], true).css.contains(".promo{display:none !important}"));
 }
 
 #[test]
@@ -1429,19 +1433,91 @@ fn arc_for_windows_profile_is_found_by_package_prefix() {
 }
 
 #[test]
-fn the_controls_menu_is_grouped() {
+fn the_menu_is_short_and_settings_has_sections() {
     let ui = include_str!("../src/ui_chrome.rs");
-    let menu = ui.split("<div id=\"panel-controls\"").nth(1).expect("controls panel").split("<!-- Panel B").next().unwrap();
-    let pos = |s: &str| menu.find(s).unwrap_or_else(|| panic!("missing {s}"));
-    // Groups in reading order; the site card holds only what acts on the site.
-    let order = [">This page</div>", ">Your data</div>", ">Privacy</div>", ">Windows</div>", ">Appearance</div>", ">Settings</div>", "id=\"menu-keys\""];
-    assert!(order.windows(2).all(|w| pos(w[0]) < pos(w[1])), "groups in reading order");
-    let site = menu.split("id=\"site-domain-title\"").nth(1).unwrap().split("id=\"site-toggles-grid\"").next().unwrap();
-    assert!(site.contains("btn-clear-site-data") && !site.contains("toggleDrawer(") && !site.contains("NEW_WINDOW"));
-    // Handlers elsewhere look these up by id.
-    for id in ["btn-split-toggle", "menu-speed-btn", "btn-update-filters", "theme-seg", "global-toggles-grid"] {
-        assert!(menu.contains(&format!("id=\"{id}\"")), "{id} kept");
+    let menu = ui.split("<div id=\"panel-controls\"").nth(1).expect("menu").split("<!-- Panel A2").next().unwrap();
+    let settings = ui.split("<div id=\"panel-settings\"").nth(1).expect("settings").split("<!-- Panel B").next().unwrap();
+    // The menu holds actions; switches live in Settings.
+    assert!(!menu.contains("TOGGLE_GLOBAL") && !menu.contains("class=\"switch"));
+    for id in ["btn-split-toggle", "menu-speed-btn", "btn-update-filters", "menu-update"] {
+        assert!(menu.contains(&format!("id=\"{id}\"")), "{id} in the menu");
     }
+    // Every sidebar entry has its section, and the other way round.
+    let nav: Vec<&str> = settings.split("data-s=\"").skip(1).map(|x| x.split('"').next().unwrap()).collect();
+    let sections: Vec<&str> = settings.split("id=\"ss-").skip(1).map(|x| x.split('"').next().unwrap()).collect();
+    assert_eq!(nav, sections);
+    assert_eq!(nav.len(), 12);
+    assert!(nav.contains(&"blocker") && !ui.contains("panel-blocker") && !ui.contains("toggleDrawer('blocker'"), "one place for the blocker");
+    // Handlers and renderers look these up by id.
+    for id in ["theme-seg", "auto-archive-select", "menu-note", "force-dark-note", "version-badge", "btn-update", "site-toggles-grid",
+        "search-engines-list", "userscripts-list", "menu-keys", "dns-grid", "btn-clear-site-data", "btn-reset-settings"] {
+        assert_eq!(settings.matches(&format!("id=\"{id}\"")).count(), 1, "{id} once in settings");
+    }
+    // Every switch key the interface sends is one the native side handles.
+    let main = include_str!("../src/main.rs");
+    let rows = ui.split("switchRows('sg-general'").nth(1).unwrap().split("renderDns(state);").next().unwrap();
+    let keys: Vec<&str> = rows.split("\n      ['").skip(1).map(|x| x.split('\'').next().unwrap()).collect();
+    assert_eq!(keys.len(), 15, "no switch lost in the redesign: {keys:?}");
+    for k in keys {
+        assert!(main.contains(&format!("\"{k}\" =>")) || main.contains(&format!("gkey == \"{k}\"")), "{k} handled");
+    }
+}
+
+#[test]
+fn encrypted_dns_settings_are_written_safely() {
+    use secure_dns::*;
+    for (id, t) in PROVIDERS {
+        assert_eq!(template(id, "").as_deref(), Some(*t));
+        assert_eq!(valid_custom(t).as_deref(), Some(*t), "{id}");
+    }
+    assert_eq!(template("system", "https://x.example/dns-query"), None);
+    assert_eq!(template("nonsense", ""), None);
+    assert_eq!(template("custom", " https://x.example/dns-query ").as_deref(), Some("https://x.example/dns-query"));
+    for bad in ["", "http://x.example/dns-query", "x.example", "https://u:p@x.example/", "https://a.example/ https://b.example/", "https://x.example/{x}", "https://x.example/\"", "https://x.example/#a"] {
+        assert_eq!(valid_custom(bad), None, "{bad}");
+    }
+    // Other values in the engine's file are kept; nothing is written when nothing changes.
+    let on = updated_local_state(Some(r#"{"os_crypt":{"k":"v"}}"#), Some("https://x.example/q")).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&on).unwrap();
+    assert_eq!(v["os_crypt"]["k"], "v");
+    assert_eq!(v["dns_over_https"], serde_json::json!({"mode": "secure", "templates": "https://x.example/q"}));
+    assert_eq!(updated_local_state(Some(&on), Some("https://x.example/q")), None);
+    let off: serde_json::Value = serde_json::from_str(&updated_local_state(Some(&on), None).unwrap()).unwrap();
+    assert!(off.get("dns_over_https").is_none() && off["os_crypt"]["k"] == "v");
+    assert_eq!(updated_local_state(Some("{}"), None), None);
+    assert_eq!(updated_local_state(Some("not json"), Some("https://x.example/q")), None, "a damaged file is left alone");
+    assert!(updated_local_state(None, Some("https://x.example/q")).is_some(), "first start");
+    // Written before the engine starts.
+    let main = include_str!("../src/main.rs");
+    assert!(main.find("secure_dns::apply(").unwrap() < main.find("with_html(ui_chrome::CHROME_HTML)").unwrap());
+    let old: GlobalSettings = serde_json::from_value({
+        let mut v = serde_json::to_value(GlobalSettings::default()).unwrap();
+        v.as_object_mut().unwrap().remove("dns_provider");
+        v.as_object_mut().unwrap().remove("dns_custom");
+        v
+    }).unwrap();
+    assert_eq!(old.dns_provider, "system", "settings from before v2.50 still load");
+}
+
+#[test]
+fn scriptlets_get_the_globals_ublock_expects() {
+    // v2.49.6 and v2.49.7: `scriptletGlobals` was missing, so request-blocking scriptlets threw.
+    let p = scriptlets::page_script("example.com", "x();").unwrap();
+    assert!(p.find("const scriptletGlobals").unwrap() < p.find("x();").unwrap());
+}
+
+#[test]
+fn page_rules_are_sent_once_and_generichide_covers_both_engines() {
+    let fpp = "example.com##.own\n##.ad-box\nother.org##.own2\n@@||other.org^$generichide".to_string();
+    let rest = "##.cookie-box".to_string();
+    let (e, _) = blocker::Engines::build(&[(fpp, true)], &[(rest, false)]);
+    let cls = vec!["ad-box".to_string(), "cookie-box".to_string()];
+    let first = e.cosmetic("https://example.com/", &[], &[], true);
+    assert!(first.css.contains(".own{") && first.generic);
+    let later = e.cosmetic("https://example.com/", &cls, &[], false);
+    assert!(later.css.contains(".ad-box{") && later.css.contains(".cookie-box{") && !later.css.contains(".own{"));
+    let off = e.cosmetic("https://other.org/", &cls, &[], false);
+    assert!(!off.generic && off.css.is_empty(), "{}", off.css);
 }
 
 #[test]
@@ -1492,22 +1568,12 @@ fn the_exe_icon_resource_is_png_frames_of_the_brand_colour() {
 }
 
 #[test]
-fn the_controls_menu_is_a_narrow_grid() {
-    let ui = include_str!("../src/ui_chrome.rs");
-    assert!(ui.contains("width: 340px; max-width: calc(100vw - 24px); max-height: calc(100vh - 100px);"), "every panel 340 px");
-    assert!(ui.contains(".menu-row { display: grid; grid-template-columns: repeat(3, 1fr);"));
-}
-
-#[test]
 fn ctrl_wheel_zoom_is_enabled_and_menu_rows_stay_on_one_line() {
     // wry's default switches WebView2 Ctrl+wheel and pinch zoom off.
     let main = include_str!("../src/main.rs");
     let tab = main.split("fn create_tab_webview(").nth(1).unwrap().split("fn ").next().unwrap();
     assert!(tab.contains(".with_hotkeys_zoom(true)"));
     assert!(main.contains("AppEvent::TabZoomChanged(tab_id, z)"), "the change is read back");
-    let ui = include_str!("../src/ui_chrome.rs");
-    assert!(ui.contains("#panel-controls .card-header, #panel-controls .sheet-head { flex-wrap: nowrap; }"));
-    assert!(ui.contains("#panel-controls .input-row { flex-wrap: nowrap; }"));
 }
 
 #[test]
@@ -1779,7 +1845,6 @@ fn cupertino_motion() {
     assert!(ui.contains(".switch:active > i { width: 18px; }"));
     assert!(ui.contains("function syncSegThumb(seg, instant)") && ui.contains("if (!seg.classList.contains('has-thumb')) seg.classList.add('has-thumb');"));
     assert!(ui.contains("#ask-scrim:not(.anchored) #ask-card.alert { transform: scale(1.1); }"));
-    assert!(ui.contains(".menu-keys::details-content"));
     assert!(ui.contains("@media (prefers-reduced-motion: reduce)"));
 }
 
@@ -1806,7 +1871,7 @@ fn panels_bars_and_library() {
     // v2.49.3, Chrome's model: "Bookmarks bar" is a folder like the others, listed first.
     assert!(lib.contains("bmFolders().filter(f => f === FAV ||") && lib.contains("escapeHtml(folderName(f))"));
     assert!(ui.contains("const folderName = (f) => f === FAV ? 'Bookmarks bar' : f;"));
-    assert!(ui.contains("['favorites_bar', '★ Bookmarks Bar', state.global.show_favorites_bar]"));
+    assert!(ui.contains("['favorites_bar', 'Bookmarks bar', '', g.show_favorites_bar]"));
     assert!(ui.contains("case 'bookmarks-bar': send('TOGGLE_GLOBAL:favorites_bar');"));
     assert!(include_str!("../src/main.rs").contains("(0x42, true) => \"bookmarks-bar\""));
     let c = include_str!("../src/crashlog.rs");
@@ -1859,7 +1924,7 @@ fn vertical_tabs_rail_is_placed_by_the_window_and_persisted() {
     // UI: the same tab elements move into the rail and back; menu entries to switch.
     assert!(ui.contains("vtMove(document.getElementById('tabs-container'), document.getElementById('vt-scroll'), document.getElementById('vt-foot'));"));
     assert!(ui.contains("'Show Tabs at the Top' : 'Show Tabs to the Side'"));
-    assert!(ui.contains("['vertical_tabs', '▥ Vertical Tabs', state.global.vertical_tabs]"));
+    assert!(ui.contains("['vertical_tabs', 'Vertical tabs', 'Tabs in a bar on the left', g.vertical_tabs]"));
 }
 
 #[test]
@@ -1951,17 +2016,16 @@ fn menus_have_scroll_edges_and_open_at_the_top() {
     // Pinned panel titles with a hairline once scrolled; fades at edges with more to scroll.
     assert!(ui.contains(".sheet-scroll > div > .sheet-head:first-child {\n    position: sticky;"));
     assert!(ui.contains(".sheet-scroll.edge-t > div > .sheet-head:first-child { box-shadow: 0 1px 0 var(--border); }"));
-    assert!(ui.contains("const SCROLL_EDGE_SEL = '.sheet-scroll, .lib-body, .ts-list, .palette-list, #vt-scroll';"));
-    // Controls has a panel title row like the other panels (so it stays pinned too).
-    assert!(ui.contains("<div id=\"panel-controls\" style=\"display:none\">\n        <div class=\"sheet-head\">\n          <h3>Controls</h3>"));
+    assert!(ui.contains("const SCROLL_EDGE_SEL = '.sheet-scroll, .st-body, .lib-body, .ts-list, .palette-list, #vt-scroll';"));
     // Reset after the panel is shown: a hidden element keeps no scroll position.
     let open = ui.find("drawer.classList.add('open');").unwrap();
     let reset = ui.find("if (newPanel) { const sc = sheet.querySelector('.sheet-scroll'); if (sc) { void sc.scrollHeight; sc.scrollTop = 0; } }").unwrap();
     assert!(reset > open);
-    // Vertical tab rail: one CSS transition on the browser's curve; the page edge follows it.
-    assert!(ui.contains("body.vtabs { --vt-dur: 0.13s; }"));
-    assert!(ui.contains("body.vtabs:is(.vt-peeking, .vt-anim) #vtab-rail { transition: width var(--vt-dur) var(--ease-fluid),"));
-    assert!(ui.contains("const w = Math.round(rail.getBoundingClientRect().width);"));
+    // Vertical tab rail: one CSS transition.
+    // The rail answers a pointer within 45 ms and the page is laid out once, at the start.
+    assert!(ui.contains("--vt-dur: 0.2s; --vt-ease: cubic-bezier(0.16, 1, 0.3, 1);") && ui.contains("        }, 45);"));
+    let report = ui.split("function vtReport(animate)").nth(1).unwrap().split("\n  }\n").next().unwrap();
+    assert!(report.contains("vtSet(target);") && !report.contains("requestAnimationFrame"));
     // Missing scriptlet resources make a download due.
     let b = include_str!("../src/blocker.rs");
     assert!(b.contains("if !settings.enabled.is_empty() && !filters_dir().join(RESOURCES_FILE).exists() {\n            return true;"));
@@ -1969,3 +2033,68 @@ fn menus_have_scroll_edges_and_open_at_the_top() {
     assert!(main.contains("if blocker::global().has_resources() {\n                    break;"), "hourly retry while missing");
 }
 
+
+#[test]
+fn page_events_share_one_toolbar_update_and_lists_are_sent_once() {
+    let main = include_str!("../src/main.rs");
+    let push = main.split("let push_chrome_state = move").nth(1).unwrap().split("let snap = ChromeSnapshot").next().unwrap();
+    assert!(push.contains("PUSH_FROM_PAGE") && push.contains("AppEvent::FlushChrome(win_key)") && push.contains("LISTS_SENT"));
+    // What the user does (toolbar commands) is never delayed.
+    let quiet = main.split("PUSH_FROM_PAGE.with(|c| {").nth(1).unwrap().split("});").next().unwrap();
+    assert!(quiet.contains("ContentIpc") && !quiet.contains("ChromeIpc") && !quiet.contains("RefreshChrome"));
+    // A toolbar that missed the lists asks for them.
+    assert!(include_str!("../src/ui_chrome.rs").contains("if (!known) send('STATE_FULL');") && main.contains("cmd == \"STATE_FULL\""));
+}
+
+#[test]
+fn youtube_requests_skip_the_window_thread_but_ad_hosts_do_not() {
+    let main = include_str!("../src/main.rs");
+    let pats = main.split("const YOUTUBE_NET_FILTERS").nth(1).unwrap().split("];").next().unwrap();
+    for host in ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com"] {
+        assert!(pats.contains(host), "{host}");
+    }
+    assert!(!pats.contains("youtube.com") && !pats.contains("googlevideo"));
+    // The user's own rules may name anything: then every request is checked.
+    let f = main.split("fn for_page(uri: &str) -> NetFilters").nth(1).unwrap().split("fn patterns").next().unwrap();
+    assert!(f.contains("user_rules_text()") && f.contains("!pol.images_enabled"));
+    // New filters are added before the old ones go, and a cancelled navigation restores them.
+    let set = main.split("fn set_net_filters(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(set.find("AddWebResourceRequestedFilter").unwrap() < set.find("RemoveWebResourceRequestedFilter").unwrap());
+    assert_eq!(main.matches("set_net_filters(&").count(), 3);
+}
+
+#[test]
+fn only_our_own_unused_filter_files_are_deleted() {
+    let used = ["brave-default"];
+    for gone in ["list-easylist.txt", "engine-adblock-0.13.dat"] {
+        assert!(blocker::is_unused_file(gone, &used), "{gone}");
+    }
+    for kept in ["list-brave-default.txt", "engine-adblock-0.13-v2.dat", "resources.json", "user.txt", "settings.json", "engine.key", "notes.txt", "list-easylist.txt.bak"] {
+        assert!(!blocker::is_unused_file(kept, &used), "{kept}");
+    }
+}
+
+#[test]
+fn deeply_nested_messages_from_a_page_are_refused_not_fatal() {
+    // RUSTSEC-2026-0650 (serde_json before 1.0.157). Pages send JSON to the browser.
+    for n in [200usize, 100_000] {
+        assert!(serde_json::from_str::<serde_json::Value>(&"[".repeat(n)).is_err());
+        assert!(serde_json::from_str::<serde_json::Value>(&"{\"a\":".repeat(n)).is_err());
+    }
+    let lock = include_str!("../Cargo.lock");
+    let v = lock.split("name = \"serde_json\"\nversion = \"").nth(1).unwrap().split('"').next().unwrap();
+    let patch: u32 = v.rsplit('.').next().unwrap().parse().unwrap();
+    assert!(v.starts_with("1.0.") && patch >= 157, "{v}");
+}
+
+#[test]
+fn plain_text_fetch_rules_are_replaced_while_streaming() {
+    let js = include_str!("../assets/js/stream_replace.js");
+    let ubo = "function replaceFetchResponseFn(){}\nfunction trustedReplaceFetchResponse(...a){replaceFetchResponseFn(true,...a)}\ntrustedReplaceFetchResponse('\"adSlots\"','\"no_ads\"','player?')";
+    let p = scriptlets::page_script("www.youtube.com", ubo).unwrap();
+    // After uBlock's declaration: the later one of the same name is the one that runs.
+    assert!(p.rfind("function trustedReplaceFetchResponse(").unwrap() > p.find("replaceFetchResponseFn(true,...a)").unwrap());
+    assert!(p.contains("new TransformStream(") && js.contains("return replaceFetchResponseFn(true, ...args);"));
+    // Without uBlock's helpers it is left out.
+    assert!(!scriptlets::page_script("example.com", "x();").unwrap().contains("TransformStream"));
+}

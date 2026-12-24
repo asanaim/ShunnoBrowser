@@ -1388,7 +1388,16 @@
   // invalid selector from a filter list cannot disable the others.
   if (ADBLOCK_ON && window.top === window) {
     let cosmeticSheet = null;
-    fixedFn('__shunnoApplyCosmetic', function(css) {
+    let genericOff = false;
+    let cosmeticTimer = null;
+    const cosmeticObserver = new MutationObserver(() => {
+      if (cosmeticTimer) return;
+      cosmeticTimer = setTimeout(() => { cosmeticTimer = null; collectAndSend(document); }, 800);
+    });
+    // `generic` false: the lists switch generic hiding off here (YouTube), so the page's classes are
+    // not collected any more; on YouTube that scan ran all through the start of a video.
+    fixedFn('__shunnoApplyCosmetic', function(css, generic) {
+      if (generic === false && !genericOff) { genericOff = true; cosmeticObserver.disconnect(); }
       if (typeof css !== 'string' || !css) return;
       try {
         if (!cosmeticSheet) {
@@ -1408,6 +1417,7 @@
     const sentClasses = new Set();
     const sentIds = new Set();
     function collectAndSend(rootEl) {
+      if (genericOff) return;
       const classes = [];
       const ids = [];
       const scope = rootEl && rootEl.querySelectorAll ? rootEl : document;
@@ -1425,15 +1435,10 @@
       }
     }
     // Page-specific rules as early as possible, generic class/id rules once the DOM exists.
-    postSecure('COSMETIC:' + safeJson({ url: location.href, classes: [], ids: [] }));
-    let cosmeticTimer = null;
-    const cosmeticObserver = new MutationObserver(() => {
-      if (cosmeticTimer) return;
-      cosmeticTimer = setTimeout(() => { cosmeticTimer = null; collectAndSend(document); }, 800);
-    });
+    postSecure('COSMETIC:' + safeJson({ url: location.href, classes: [], ids: [], first: true }));
     const startCosmetic = () => {
       collectAndSend(document);
-      if (document.body) cosmeticObserver.observe(document.body, { childList: true, subtree: true });
+      if (document.body && !genericOff) cosmeticObserver.observe(document.body, { childList: true, subtree: true });
     };
     if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', startCosmetic, { once: true });
     else startCosmetic();
@@ -1462,7 +1467,9 @@
       const pick = [];
       document.querySelectorAll(known).forEach(b => pick.push(b));
       document.querySelectorAll('button, [role="button"]').forEach(b => {
-        const text = (b.getAttribute('aria-label') || b.textContent || '').trim().replace(/\s+/g, ' ');
+        const raw = b.getAttribute('aria-label') || b.textContent || '';
+        if (raw.length > 120) return;
+        const text = raw.trim().replace(/\s+/g, ' ');
         if (!label.test(text)) return;
         for (let el = b.parentElement, depth = 0; el && depth < 8; el = el.parentElement, depth++) {
           if (banner.test((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : ''))) { pick.push(b); return; }
@@ -1471,24 +1478,32 @@
       pick.forEach(b => { if (!clickedConsent.has(b)) { clickedConsent.add(b); b.click(); } });
     }
 
-    let domScheduled = false;
-    function runCleanPass() {
-      domScheduled = false;
-      skipYtAdImmediately();
-      if (REJECT_COOKIES_ON) rejectCookieBanners();
-    }
-
+    // Two jobs, each only as often as it needs. The consent check reads every button on the page, so
+    // it runs at most every 600 ms, and only for the first 20 s, when banners appear (it used to run
+    // on every frame in which anything changed, for as long as the page was open). The YouTube ad
+    // check watches the player itself (skipYtAdImmediately); here it only has to find the player.
+    const consentUntil = performance.now() + 20000;
+    let consentTimer = null;
+    let playerScheduled = false;
     const observer = new MutationObserver(() => {
-      if (!domScheduled) {
-        domScheduled = true;
-        requestAnimationFrame(runCleanPass);
+      if (isYouTube && !playerScheduled) {
+        playerScheduled = true;
+        requestAnimationFrame(() => { playerScheduled = false; skipYtAdImmediately(); });
+      }
+      if (REJECT_COOKIES_ON && !consentTimer) {
+        if (performance.now() < consentUntil) {
+          consentTimer = setTimeout(() => { consentTimer = null; rejectCookieBanners(); }, 600);
+        } else if (!isYouTube) {
+          observer.disconnect();
+        }
       }
     });
 
     const startObserver = () => {
       if (document.body) {
-        observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] });
-        runCleanPass();
+        if (isYouTube || REJECT_COOKIES_ON) observer.observe(document.body, { childList: true, subtree: true });
+        skipYtAdImmediately();
+        if (REJECT_COOKIES_ON) { rejectCookieBanners(); setTimeout(rejectCookieBanners, 3000); }
       }
     };
     if (document.body) startObserver();

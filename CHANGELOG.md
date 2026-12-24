@@ -1,3 +1,35 @@
+## v2.51.0
+
+### Changed
+- YouTube starts videos sooner:
+  - The rule that renames YouTube's ad fields no longer holds a reply back until its last byte (uBlock Origin's version does, in Brave too). It replaces the text while the reply streams in (assets/js/stream_replace.js). Same rule, same result.
+  - YouTube's own requests and the video no longer pass through Shunno's window thread. Only the ad and tracking hosts its pages call do. With any rule of your own in Content Blocker, every request is checked as before.
+  - One page load made the toolbar rebuild about eleven times, 5 to 15 ms each, while the page's requests waited. Page events now share one update; bookmarks and history are sent only when they changed.
+- Content Blocker is a section of Settings, in the same style.
+- "Library" is gone (Safari has none). The toolbar button is Safari's open book from iPhone and iPad and opens Bookmarks and History; the menu has a row for each.
+- Vertical tabs: New Tab and New Private Tab are filled bars as wide as the bar. The bar opens 45 ms after the pointer rests on it (was 150 ms) and is almost fully open 100 ms later. The page moves once, at the start, instead of on every frame.
+- Command palette, search engine menu, settings sections and the dimmed background now fade and slide both in and out. Windows' "reduce motion" setting still turns this off.
+- Filter lists that are switched off, and caches of older versions, are deleted from disk.
+
+### Security
+- serde_json 1.0.157 (RUSTSEC-2026-0650: a web page could crash the browser with deeply nested data), curve25519-dalek 5.1.0 and zip 9. `cargo audit` reports no known vulnerability.
+
+## v2.50.0
+
+### Added
+- Encrypted DNS (Settings, DNS): Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing or your own https server, without fallback to unencrypted DNS. System stays the default. Applies after a restart and to web pages only.
+- Settings (Ctrl+,): a window with a sidebar and grouped lists. It holds every switch that was in the Controls popover, and all shortcuts.
+
+### Changed
+- The menu is a short list of actions. Per-site switches are under the site's name.
+- README rewritten: it still described the YouTube code that v2.49.6 switched off.
+
+### Fixed
+- Filter list scriptlets that block requests (`prevent-xhr`, `prevent-fetch`) stopped with an error on every site, because the `scriptletGlobals` object uBlock Origin expects was never defined. On YouTube one of the 35 rules was affected: the one that holds back a playback check (`/api/stats/atr`).
+- The cookie banner check read every button on the page on each frame in which anything changed, for as long as the page was open. It now runs at most every 0.6 s during the first 20 s.
+- Element hiding rules of a page were added again with every page update, and the page's classes were collected even where the lists switch generic hiding off (YouTube). On a test page with YouTube's rules, Shunno's own script time fell from 230 to 330 ms to 40 to 55 ms over 5 seconds.
+- Filter rules limited to a request method (`$method=`) saw every request as GET.
+
 ## v2.49.7
 
 ### Changed
