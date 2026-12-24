@@ -176,7 +176,7 @@ pub fn interstitial_html(http_url: &str, allow_link: &str) -> String {
 <style>
   body {{ font: 15px/1.55 -apple-system, "Segoe UI", system-ui, sans-serif; background:#F5F5F7; color:#1D1D1F;
          display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }}
-  .card {{ max-width:520px; background:#fff; border-radius:18px; padding:32px 34px; box-shadow:0 10px 34px rgba(0,0,0,.08); }}
+  .card {{ max-width:520px; background:#fff; border-radius:16px; padding:32px 34px; box-shadow:0 10px 34px rgba(0,0,0,.08); }}
   h1 {{ font-size:21px; margin:0 0 10px; }}
   p {{ margin:0 0 14px; color:#3a3a3c; }}
   code {{ background:#F2F2F7; padding:2px 6px; border-radius:6px; word-break:break-all; }}

@@ -16,6 +16,7 @@ mod secure_dns;
 mod state;
 mod ui_chrome;
 mod userscripts;
+mod window_shape;
 
 use downloader::{DownloadTask, EnqueueOutcome, NativeDownloadEngine, StreamProbeResult};
 use rand::Rng;
@@ -3027,6 +3028,8 @@ fn set_frame_theme(window: &Window, dark: bool) {
             let _ = InvalidateRect(HWND(window.hwnd() as isize), None, true);
         }
     }
+    let h = HWND(window.hwnd() as isize);
+    window_shape::set_colors(h, None, Some(c), is_fullscreen_hwnd(h.0));
 }
 #[cfg(not(windows))]
 fn set_frame_theme(_window: &Window, _dark: bool) {}
@@ -3419,7 +3422,7 @@ fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_COLOR, ICoreWebView2Controller2};
     use windows::core::Interface;
     use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND};
+    use windows::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
     use windows::Win32::UI::WindowsAndMessaging::{
         CallWindowProcW, CreateIconFromResourceEx, GetClientRect, GetWindowLongW, GetWindowRect, IsZoomed, SendMessageW,
         SetClassLongPtrW, SetWindowLongPtrW, SetWindowLongW, SetWindowPos, GCLP_HICON,
@@ -3439,8 +3442,8 @@ fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
 
     unsafe {
 
-        // 0. Native Windows 11 Rounded Corners (DWMWCP_ROUND)
-        let corner_pref = DWMWCP_ROUND;
+        // 0. Windows 11 rounds at 8 px only; window_shape.rs gives the window its 16 px corners.
+        let corner_pref = DWMWCP_DONOTROUND;
         let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_WINDOW_CORNER_PREFERENCE,
@@ -3529,6 +3532,18 @@ fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
             lparam: LPARAM,
         ) -> LRESULT {
             match msg {
+                0x0047 /* WM_WINDOWPOSCHANGED */ => window_shape::update(hwnd, is_fullscreen_hwnd(hwnd.0)),
+                0x0113 /* WM_TIMER */ if wparam.0 == window_shape::TIMER => {
+                    window_shape::timer(hwnd, is_fullscreen_hwnd(hwnd.0));
+                    return LRESULT(0);
+                }
+                0x0002 /* WM_DESTROY */ => window_shape::detach(hwnd),
+                // A window with a region has no frame from the desktop compositor, so Windows would
+                // draw the old grey caption and border over ours.
+                0x0085 /* WM_NCPAINT */ | 0x00AE | 0x00AF /* draw caption, draw frame */ if window_shape::is_cut(hwnd) => return LRESULT(0),
+                0x0086 /* WM_NCACTIVATE */ => {
+                    window_shape::set_active(hwnd, wparam.0 != 0, is_fullscreen_hwnd(hwnd.0));
+                }
                 // Paint the grip strips in the theme colour (the window class has no background brush).
                 0x0014 /* WM_ERASEBKGND */ => return LRESULT(1),
                 0x004A /* WM_COPYDATA */ => {
@@ -3703,15 +3718,19 @@ fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
                     let mut rc = RECT::default();
                     if GetWindowRect(hwnd, &mut rc).is_ok() {
                         let border = 8;
+                        // The strips beside the arcs belong to the corner: its tip is cut away.
+                        let near = if window_shape::is_cut(hwnd) { 28 } else { border };
+                        let (near_l, near_r) = (x < rc.left + near, x > rc.right - near);
+                        let (near_t, near_b) = (y < rc.top + near, y > rc.bottom - near);
                         let on_left = x >= rc.left && x < rc.left + border;
                         let on_right = x <= rc.right && x > rc.right - border;
                         let on_top = y >= rc.top && y < rc.top + border;
                         let on_bottom = y <= rc.bottom && y > rc.bottom - border;
 
-                        if on_top && on_left { return LRESULT(HTTOPLEFT as isize); }
-                        if on_top && on_right { return LRESULT(HTTOPRIGHT as isize); }
-                        if on_bottom && on_left { return LRESULT(HTBOTTOMLEFT as isize); }
-                        if on_bottom && on_right { return LRESULT(HTBOTTOMRIGHT as isize); }
+                        if (on_top && near_l) || (on_left && near_t) { return LRESULT(HTTOPLEFT as isize); }
+                        if (on_top && near_r) || (on_right && near_t) { return LRESULT(HTTOPRIGHT as isize); }
+                        if (on_bottom && near_l) || (on_left && near_b) { return LRESULT(HTBOTTOMLEFT as isize); }
+                        if (on_bottom && near_r) || (on_right && near_b) { return LRESULT(HTBOTTOMRIGHT as isize); }
                         if on_left { return LRESULT(HTLEFT as isize); }
                         if on_right { return LRESULT(HTRIGHT as isize); }
                         if on_top { return LRESULT(HTTOP as isize); }
@@ -3722,6 +3741,8 @@ fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
                 }
                 _ => {}
             }
+            // WM_NCACTIVATE with -1: note the change, but do not draw the caption (tao still sees it).
+            let lparam = if msg == 0x0086 && window_shape::is_cut(hwnd) { LPARAM(-1) } else { lparam };
             let prev_ptr = orig_wndproc_for(hwnd.0).unwrap_or_else(|| ORIG_WNDPROC.load(Ordering::Relaxed));
             if prev_ptr != 0 && prev_ptr != borderless_resize_wndproc as *const () as usize as isize {
                 let prev_fn: WNDPROC = std::mem::transmute(prev_ptr);
@@ -3740,6 +3761,7 @@ fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
                 ORIG_WNDPROC.store(prev, Ordering::Relaxed);
                 ORIG_WNDPROCS.lock().unwrap_or_else(|e| e.into_inner()).push((hwnd.0, prev));
             }
+            window_shape::attach(hwnd, FRAME_COLOR.load(Ordering::Relaxed));
         }
     }
 }
@@ -7352,6 +7374,8 @@ fn main() -> wry::Result<()> {
                             #[cfg(windows)]
                             {
                                 use tao::platform::windows::WindowExtWindows;
+                                let h = windows::Win32::Foundation::HWND(window.hwnd() as isize);
+                                window_shape::set_colors(h, colorref(f[4]), None, is_fullscreen_hwnd(h.0));
                                 if fade_ms > 0 {
                                     unsafe {
                                         let _ = windows::Win32::UI::WindowsAndMessaging::SetTimer(

@@ -159,12 +159,39 @@ with sync_playwright() as p:
     w=shunno_wins(); print('windows',w); h=w[0][0]
     U.ShowWindow(h,9); time.sleep(1); U.SetWindowPos(h,0,200,80,1300,820,0x40); U.SetForegroundWindow(h); time.sleep(1); print('window',rect(h))
     bar.evaluate('u=>send("NAV:"+u)','https://example.com/'); time.sleep(5); shot('c_plain')
-    bar.evaluate("openSettings('passwords')"); time.sleep(1); shot('c_settings')
-    def box(): return bar.evaluate("(()=>{const r=document.getElementById('floating-sheet').getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)})()")
-    print('radius',bar.evaluate("[getComputedStyle(document.getElementById('floating-sheet')).borderRadius,devicePixelRatio,innerWidth,innerHeight,screenX,screenY]"))
-    wx,wy,_,_=rect(h); x,y,_,_=box(); print('start',box())
-    drag(wx+3+x+400,wy+y+20,150,90); print('moved +150,+90 with the real mouse',box()); shot('c_moved')
-    x,y,_,_=box(); drag(wx+3+x+400,wy+y+20,900,-600); print('to the top right',box()); shot('c_topright')
-    bar.evaluate("openSettings('downloads')"); shot('c_downloads')
-    bar.evaluate("send('SET_DEFAULT_THREADS:8')"); time.sleep(1); print('saved threads',json.load(open(APP+'/global_settings.json'))['default_threads'])
-    bar.evaluate("openSettings('permissions')"); shot('c_perm'); bar.keyboard.press('Escape'); time.sleep(.5); print('closed',bar.evaluate('activeDrawer')); kill()
+    def halo():
+        out=[]
+        @ctypes.WINFUNCTYPE(ctypes.c_bool,W.HWND,W.LPARAM)
+        def cb(q,l):
+            b=ctypes.create_unicode_buffer(60); U.GetClassNameW(q,b,60)
+            if b.value=='ShunnoWindowShadow': out.append((rect(q),bool(U.IsWindowVisible(q)),U.GetWindow(h,2)==q))
+            return True
+        U.EnumWindows(cb,0); return out
+    G=ctypes.windll.gdi32
+    def rgn():
+        a=G.CreateRectRgn(0,0,0,0); return U.GetWindowRgn(h,a)
+    print('normal',halo(),'region',rgn())
+    bar.evaluate("openSettings('general')"); shot('c_settings'); bar.keyboard.press('Escape'); time.sleep(.4)
+    bar.evaluate("toggleDrawer('controls',document.getElementById('btn-controls'))"); shot('c_menu'); bar.keyboard.press('Escape'); time.sleep(.4)
+    t=[]
+    for k in range(60):
+        a=time.perf_counter(); U.SetWindowPos(h,0,200,80,1300+k*4,820+k*2,0x14); t.append((time.perf_counter()-a)*1e3)
+    t.sort(); print('one resize step ms: median',round(t[30],1),'p95',round(t[57],1)); time.sleep(1); shot('c_bigger'); print('after resize',rect(h),halo())
+    t=[]
+    for k in range(60):
+        a=time.perf_counter(); U.SetWindowPos(h,0,200+k*3,80+k,0,0,0x15); t.append((time.perf_counter()-a)*1e3)
+    t.sort(); print('one move step ms: median',round(t[30],1),'p95',round(t[57],1),rect(h),halo())
+    U.ShowWindow(h,3); time.sleep(1.5); shot('c_max'); print('maximized',halo(),'region',rgn())
+    U.ShowWindow(h,9); time.sleep(1.5); print('restored',rect(h),halo(),'region',rgn())
+    U.ShowWindow(h,6); time.sleep(1); shot('c_min'); print('minimized',halo()); U.ShowWindow(h,9); time.sleep(1.5); print('back',halo(),'region',rgn())
+    U.SetForegroundWindow(h); time.sleep(.5)
+    U.keybd_event(0x5B,0,0,0); U.keybd_event(0x25,0,0,0); U.keybd_event(0x25,0,2,0); U.keybd_event(0x5B,0,2,0); time.sleep(2); shot('c_snap'); print('snapped',rect(h),halo(),'region',rgn())
+    U.keybd_event(0x1B,0,0,0); U.keybd_event(0x1B,0,2,0); U.ShowWindow(h,9); U.SetWindowPos(h,0,200,80,1300,820,0x40); time.sleep(1.5)
+    bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('full screen',rect(h),halo(),'region',rgn()); shot('c_full'); bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('left',rect(h),halo(),'region',rgn())
+    bar.evaluate("send('TOGGLE_GLOBAL:full_dark')"); time.sleep(2); shot('c_dark')
+    bar.evaluate("send('TOGGLE_GLOBAL:vertical_tabs')"); time.sleep(1.5); shot('c_dark_tabs')
+    x,y,w1,h1=rect(h); drag(x+w1-5,y+h1-3,-120,-90); print('resized by the corner',rect(h)); drag(x+500,y+16,80,60); time.sleep(1); print('moved',rect(h),halo()); shot('c_end')
+    bar.evaluate("send('NEW_WINDOW')"); time.sleep(5); print('two windows',len(shunno_wins()),halo()); shot('c_two')
+    for q,_ in shunno_wins():
+        if q!=h: U.PostMessageW(q,0x10,0,0)
+    time.sleep(2); print('one closed',halo()); kill()

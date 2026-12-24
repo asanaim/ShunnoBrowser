@@ -1029,7 +1029,7 @@
         background: rgba(20, 20, 24, 0.97);
         color: #fff;
         border: 1px solid rgba(255, 255, 255, 0.25);
-        border-radius: 12px;
+        border-radius: 16px;
         padding: 10px;
         font-family: system-ui, "Segoe UI", sans-serif;
         font-size: 12px;
@@ -1954,7 +1954,7 @@
       // Constructable stylesheet: not blocked by a page's style-src CSP, unlike a <style> element.
       const PICKER_CSS = `
         .box{position:fixed;pointer-events:none;border:2px solid #0A84FF;background:rgba(10,132,255,.16);border-radius:3px;transition:all .08s ease-out;display:none}
-        .panel{position:fixed;right:16px;bottom:16px;width:340px;box-sizing:border-box;padding:12px;border-radius:14px;cursor:default;
+        .panel{position:fixed;right:16px;bottom:16px;width:340px;box-sizing:border-box;padding:12px;border-radius:16px;cursor:default;
           font:12.5px/1.4 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#1d1d1f;background:rgba(250,250,252,.92);
           backdrop-filter:blur(24px) saturate(180%);box-shadow:0 12px 40px rgba(0,0,0,.28),0 0 0 .5px rgba(0,0,0,.12)}
         @media (prefers-color-scheme: dark){.panel{color:#f5f5f7;background:rgba(40,40,44,.9);box-shadow:0 12px 40px rgba(0,0,0,.5),0 0 0 .5px rgba(255,255,255,.12)}
