@@ -132,18 +132,35 @@ def find(*g):
     for x in g:
         h=glob.glob(x)
         if h: return h[0]
+import ctypes
+from ctypes import wintypes as W
+U=ctypes.windll.user32; U.SetProcessDPIAware()
+def rect(h):
+    r=W.RECT(); U.GetWindowRect(h,ctypes.byref(r)); return r.left,r.top,r.right-r.left,r.bottom-r.top
+def shunno_wins():
+    out=[]
+    @ctypes.WINFUNCTYPE(ctypes.c_bool,W.HWND,W.LPARAM)
+    def cb(h,l):
+        b=ctypes.create_unicode_buffer(200); U.GetWindowTextW(h,b,200); q=rect(h)
+        if U.IsWindowVisible(h) and 'hunno' in b.value and q[2]>300: out.append((h,b.value))
+        return True
+    U.EnumWindows(cb,0); return out
+def shot(n): time.sleep(.6); ImageGrab.grab().save(f'out/{n}.png')
+def drag(x,y,dx,dy):
+    U.SetCursorPos(int(x),int(y)); time.sleep(.1); U.mouse_event(2,0,0,0,0)
+    for k in range(1,21): U.SetCursorPos(int(x+dx*k/20),int(y+dy*k/20)); time.sleep(.012)
+    U.mouse_event(4,0,0,0,0); time.sleep(.2)
 with sync_playwright() as p:
-    shunno('','ui_x')
-    for i in range(90):
-        if os.path.exists(APP+'/filters/resources.json') and glob.glob(APP+'/filters/engine-*'): break
-        time.sleep(1)
-    time.sleep(12); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,_=pages(b)
-    def test(url,label):
-        if url: bar.evaluate('u=>send("NAV:"+u)',url); time.sleep(6)
-        bar2,g=pages(b); got=[]; g.on('response',lambda x: got.append((x.url[8:60],x.status))); g.on('requestfailed',lambda x: got.append((x.url[8:60],str(x.failure)[:40])))
-        for u in('https://googleads.g.doubleclick.net/pagead/id','https://cdn.taboola.com/libtrc/x/loader.js','https://www.googletagmanager.com/gtag/js?id=G-1','https://example.org/ok.txt'):
-            g.evaluate('u=>{fetch(u,{mode:"no-cors"}).catch(()=>0)}',u)
-        time.sleep(3); print(label,g.evaluate('location.href')[:44],[x for x in got if any(k in x[0] for k in('doubleclick','taboola','tagmanager','example.org'))])
-    test('http://bench.test:8088/','1 before YouTube'); test(YT,'2 on YouTube'); test('http://bench.test:8088/?b','3 after YouTube'); test(YT+'&t=4','4 YouTube again')
-    bar.evaluate("send('BACK')"); time.sleep(5); test(None,'5 back from YouTube')
-    kill()
+    shunno('','ui_c'); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,_=pages(b)
+    w=shunno_wins(); print('windows',w); h=w[0][0]
+    U.ShowWindow(h,9); time.sleep(1); U.SetWindowPos(h,0,200,80,1300,820,0x40); U.SetForegroundWindow(h); time.sleep(1); print('window',rect(h))
+    bar.evaluate('u=>send("NAV:"+u)','https://example.com/'); time.sleep(5); shot('c_plain')
+    bar.evaluate("openSettings('passwords')"); time.sleep(1); shot('c_settings')
+    def box(): return bar.evaluate("(()=>{const r=document.getElementById('floating-sheet').getBoundingClientRect();return [r.x,r.y,r.width,r.height].map(Math.round)})()")
+    print('radius',bar.evaluate("[getComputedStyle(document.getElementById('floating-sheet')).borderRadius,devicePixelRatio,innerWidth,innerHeight,screenX,screenY]"))
+    wx,wy,_,_=rect(h); x,y,_,_=box(); print('start',box())
+    drag(wx+3+x+400,wy+y+20,150,90); print('moved +150,+90 with the real mouse',box()); shot('c_moved')
+    x,y,_,_=box(); drag(wx+3+x+400,wy+y+20,900,-600); print('to the top right',box()); shot('c_topright')
+    bar.evaluate("openSettings('downloads')"); shot('c_downloads')
+    bar.evaluate("send('SET_DEFAULT_THREADS:8')"); time.sleep(1); print('saved threads',json.load(open(APP+'/global_settings.json'))['default_threads'])
+    bar.evaluate("openSettings('permissions')"); shot('c_perm'); bar.keyboard.press('Escape'); time.sleep(.5); print('closed',bar.evaluate('activeDrawer')); kill()

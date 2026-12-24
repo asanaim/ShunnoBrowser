@@ -15,6 +15,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     --green: #30D158;
     --green-soft: rgba(48, 209, 88, 0.14);
     --orange: #FF9F0A;
+    --win-r: 8px; /* the corner Windows 11 gives every window; Settings uses the same */
     --red: #FF3B30;
     --text: #1D1D1F;
     --muted: #6E6E73;
@@ -93,7 +94,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .tab-bar {
     display: flex; align-items: center; gap: 6px; padding: 5px 8px 4px 10px;
     background: var(--tab-bg); height: 36px; overflow: hidden;
-    border-top-left-radius: 12px; border-top-right-radius: 12px;
+    border-top-left-radius: var(--win-r); border-top-right-radius: var(--win-r);
   }
 
   /* Chrome/Safari-inspired Compass-Ring Logo */
@@ -1089,21 +1090,29 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .mi:hover { background: rgba(118,118,128,0.12); } .mi:active { background: rgba(118,118,128,0.22); }
   .mi-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mi-k { color: var(--muted); font-size: 11.5px; flex: 0 0 auto; }
-  .floating-sheet[data-panel="settings"] { width: min(760px, calc(100vw - 24px)); height: min(580px, calc(100vh - 70px)); max-height: none; background: var(--bg); overflow: hidden; }
+  .floating-sheet[data-panel="settings"] { width: min(760px, calc(100vw - 24px)); height: min(580px, calc(100vh - 70px)); max-height: none; background: var(--bg); backdrop-filter: none; overflow: hidden; border-radius: var(--win-r); }
   body.dark .floating-sheet[data-panel="settings"] { background: #1C1C1E; }
-  .floating-sheet[data-panel="settings"] .sheet-scroll { padding: 0; overflow: hidden; }
+  .floating-sheet[data-panel="settings"] .sheet-scroll { padding: 0; overflow: hidden; border-radius: 0; }
   .floating-sheet[data-panel="settings"] .sheet-caret { display: none; }
   .overlay-backdrop.dim { background: rgba(0,0,0,0.18); }
   #panel-settings { height: 100%; }
   .st { display: flex; height: 100%; }
   .st-nav { flex: 0 0 186px; padding: 14px 10px; overflow-y: auto; background: rgba(118,118,128,0.09); border-right: 1px solid var(--border); }
-  .sn { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 8px; margin-bottom: 1px; border: none; border-radius: 8px;
+  .sn { display: flex; align-items: center; gap: 9px; width: 100%; height: 32px; padding: 0 8px; margin-bottom: 1px; border: none; border-radius: 6px;
     background: transparent; color: var(--text); font-size: 13px; text-align: left; cursor: pointer; }
   .sn:hover { background: rgba(118,118,128,0.12); } .sn.on { background: var(--blue); color: #fff; }
-  .st-body { flex: 1 1 auto; min-width: 0; overflow-y: auto; padding: 18px 22px 22px; }
+  .st-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  .st-bar { flex: 0 0 46px; padding: 0 24px; line-height: 46px; font-size: 15px; font-weight: 700; letter-spacing: -0.01em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; touch-action: none; }
+  .st-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 4px 22px 22px; }
   .ss { display: none; max-width: 560px; margin: 0 auto; } .ss.on { display: block; }
-  .ss h2 { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; margin: 0 2px 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .sg { background: var(--surface); border-radius: 11px; margin-bottom: 14px; box-shadow: 0 0 0 0.5px var(--border); }
+  .ss h2 { display: none; } /* shown in .st-bar, which stays while the section scrolls */
+  .ss .dl-group { background: var(--surface); border-radius: var(--win-r); box-shadow: 0 0 0 0.5px var(--border); margin-bottom: 14px; }
+  body.dark .ss .dl-group { background: #2C2C2E; }
+  #pw-search { width: 100%; margin-bottom: 10px; } #pw-status:empty { display: none; }
+  #dl-when { display: none; align-items: center; gap: 10px; margin-top: 8px; }
+  .card:has(#dl-url-input:not(:placeholder-shown)) #dl-when { display: flex; animation: noticeIn 0.24s var(--ease-fluid); }
+  #dl-when .select-box { flex: 0 0 auto; }
+  .sg { background: var(--surface); border-radius: var(--win-r); margin-bottom: 14px; box-shadow: 0 0 0 0.5px var(--border); }
   .sg:empty { display: none; }
   body.dark .sg { background: #2C2C2E; }
   .sr { position: relative; display: flex; align-items: center; gap: 12px; min-height: 42px; padding: 7px 12px; }
@@ -1119,14 +1128,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .sr kbd { font: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .sfoot { font-size: 11px; line-height: 1.45; color: var(--muted); margin: -6px 12px 14px; }
   .dg { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
-  .dc { border: none; border-radius: 11px; padding: 10px 12px; text-align: left; background: var(--surface); color: var(--text); cursor: pointer; box-shadow: 0 0 0 0.5px var(--border);
+  .dc { border: none; border-radius: var(--win-r); padding: 10px 12px; text-align: left; background: var(--surface); color: var(--text); cursor: pointer; box-shadow: 0 0 0 0.5px var(--border);
     transition: box-shadow 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring); }
   body.dark .dc { background: #2C2C2E; }
   .dc b { display: block; font-size: 13px; font-weight: 600; } .dc i { font-size: 11px; font-style: normal; color: var(--muted); }
   .dc.on { box-shadow: 0 0 0 2px var(--blue); } .dc:active { transform: scale(0.98); }
   .about { text-align: center; padding: 14px 0 20px; } .about-n { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
   :is(.mi, .tile, .sn, .sb, .dc, .switch):focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
-  @media (max-width: 620px) { .st-nav { flex-basis: 50px; padding: 12px 8px; } .sn { padding: 0 6px; } .sn > span:last-child { display: none; } .st-body { padding: 16px 14px; } }
+  @media (max-width: 620px) { .st-nav { flex-basis: 50px; padding: 12px 8px; } .sn { padding: 0 6px; } .sn > span:last-child { display: none; } .st-body { padding: 4px 14px 16px; } .st-bar { padding: 0 16px; } }
 </style>
 </head>
 <body>
@@ -1287,7 +1296,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   </div>
 
   <!-- 5. Translucent Frosted-Glass Floating Overlay (Floats over live webpage!) -->
-  <div class="overlay-backdrop" id="drawer" onclick="if(event.target===this) closeDrawer()">
+  <div class="overlay-backdrop" id="drawer" onpointerdown="this.__down = event.target" onclick="if(event.target===this && this.__down===this) closeDrawer()">
     <div class="floating-sheet" id="floating-sheet">
       <div class="sheet-caret"></div>
       <div class="sheet-scroll">
@@ -1308,12 +1317,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         <div class="mgroup">
             <button class="mi" onclick="openBookmarks('bookmarks')"><span class="ic c-blue"><svg class="gl"><use href="#i-book"/></svg></span><span class="mi-t">Bookmarks</span><span class="mi-k">Ctrl+Shift+O</span></button>
             <button class="mi" onclick="openBookmarks('history')"><span class="ic c-orange"><svg class="gl"><use href="#i-clock"/></svg></span><span class="mi-t">History</span><span class="mi-k">Ctrl+H</span></button>
-            <button class="mi" onclick="toggleDrawer('passwords', document.getElementById('btn-controls'))"><span class="ic c-gray"><svg class="gl"><use href="#i-key"/></svg></span><span class="mi-t">Passwords</span></button>
             <button class="mi" onclick="toggleDrawer('extensions', document.getElementById('btn-controls'))"><span class="ic c-green"><svg class="gl"><use href="#i-puzzle"/></svg></span><span class="mi-t">Extensions</span></button>
         </div>
         <div class="mgroup">
             <button class="mi" id="btn-update-filters" onclick="openSettings('blocker')"><span class="ic c-red"><svg class="gl"><use href="#i-shield"/></svg></span><span class="mi-t">Content Blocker</span><span class="mi-k"><span id="menu-blocked"></span></span></button>
-            <button class="mi" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))"><span class="ic c-teal"><svg class="gl"><use href="#i-cam"/></svg></span><span class="mi-t">Site Permissions</span></button>
             <button class="mi" onclick="openSettings('site')"><span class="ic c-blue"><svg class="gl"><use href="#i-globe"/></svg></span><span class="mi-t"><span id="menu-site-t">This Site</span></span></button>
         </div>
         <div class="mgroup">
@@ -1330,6 +1337,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="sn" data-s="appearance" onclick="openSettings('appearance')" title="Appearance"><span class="ic c-pink"><svg class="gl"><use href="#i-brush"/></svg></span><span>Appearance</span></button>
             <button class="sn" data-s="tabs" onclick="openSettings('tabs')" title="Tabs"><span class="ic c-blue"><svg class="gl"><use href="#i-tabs"/></svg></span><span>Tabs</span></button>
             <button class="sn" data-s="privacy" onclick="openSettings('privacy')" title="Privacy"><span class="ic c-gray"><svg class="gl"><use href="#i-lock"/></svg></span><span>Privacy</span></button>
+            <button class="sn" data-s="passwords" onclick="openSettings('passwords')" title="Passwords"><span class="ic c-gray"><svg class="gl"><use href="#i-key"/></svg></span><span>Passwords</span></button>
+            <button class="sn" data-s="permissions" onclick="openSettings('permissions')" title="Site Permissions"><span class="ic c-teal"><svg class="gl"><use href="#i-cam"/></svg></span><span>Site Permissions</span></button>
             <button class="sn" data-s="blocker" onclick="openSettings('blocker')" title="Content Blocker"><span class="ic c-red"><svg class="gl"><use href="#i-shield"/></svg></span><span>Content Blocker</span></button>
             <button class="sn" data-s="dns" onclick="openSettings('dns')" title="DNS"><span class="ic c-indigo"><svg class="gl"><use href="#i-globe"/></svg></span><span>DNS</span></button>
             <button class="sn" data-s="downloads" onclick="openSettings('downloads')" title="Downloads"><span class="ic c-green"><svg class="gl"><use href="#i-down"/></svg></span><span>Downloads</span></button>
@@ -1339,6 +1348,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="sn" data-s="keys" onclick="openSettings('keys')" title="Shortcuts"><span class="ic c-gray"><svg class="gl"><use href="#i-keys"/></svg></span><span>Shortcuts</span></button>
             <button class="sn" data-s="about" onclick="openSettings('about')" title="About"><span class="ic c-blue"><svg class="gl"><use href="#i-info"/></svg></span><span>About</span></button>
           </nav>
+          <div class="st-main">
+          <div class="st-bar" id="st-bar"></div>
           <div class="st-body">
             <section class="ss" id="ss-general"><h2>General</h2>
               <div class="sg">
@@ -1365,9 +1376,24 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             </section>
             <section class="ss" id="ss-privacy"><h2>Privacy</h2>
               <div class="sg" id="sg-privacy"></div>
+            </section>
+            <section class="ss" id="ss-passwords"><h2>Passwords</h2>
+              <div class="sg" id="sg-passwords"></div>
               <div class="sg">
-              <div class="sr"><div class="sr-t"><b>Site Permissions</b><i>Camera, microphone, location</i></div><button class="sb" onclick="toggleDrawer('permissions', document.getElementById('btn-controls'))">Open</button></div>
+              <div class="sr"><div class="sr-t"><b>Import from another browser</b><i>A CSV from Chrome, Edge, Brave, Firefox, Opera, Vivaldi or Bitwarden</i></div><button class="sb" onclick="send('PW_IMPORT')">Import…</button></div>
               </div>
+              <div class="sfoot" id="pw-status"></div>
+              <button class="sb red" id="pw-del-csv" style="display:none;margin:-4px 12px 14px;" onclick="send('PW_DELETE_CSV')">Delete the imported CSV file</button>
+              <input class="text-box" id="pw-search" placeholder="Search sites and usernames" oninput="renderPasswords(lastState)" />
+              <div id="pw-list"></div>
+              <div class="sfoot">Stored only on this PC, encrypted with your Windows account. Showing or copying a password asks for Windows Hello.</div>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Old built-in passwords</b><i>Kept by the saver used before v2.17. Your Shunno passwords stay.</i></div><button class="sb red" onclick="askConfirm('Clear old passwords?', 'Delete passwords kept by the old built-in saver (before v2.17)? Your Shunno passwords are not affected.', 'Delete').then(ok => { if (ok) send('CLEAR_PASSWORDS'); })">Clear…</button></div>
+              </div>
+            </section>
+            <section class="ss" id="ss-permissions"><h2>Site Permissions</h2>
+              <div id="perm-list"></div>
+              <div class="sfoot">Sites ask in the toolbar the first time. Your answer is kept per site. Private tabs ask every time and remember nothing. Peek asks here too; the Little Window asks in its own bar.</div>
             </section>
             <section class="ss" id="ss-blocker"><h2>Content Blocker</h2>
               <div class="sg">
@@ -1398,9 +1424,22 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             </section>
             <section class="ss" id="ss-downloads"><h2>Downloads</h2>
               <div class="sg" id="sg-downloads"></div>
+              <div class="sh">Save to</div>
+              <div class="sg"><div class="sr"><input class="text-box" id="custom-dl-dir-input" placeholder="Downloads\ShunnoBrowser" aria-label="Download folder" onkeydown="if(event.key==='Enter') applyCustomDlDir()" /><button class="sb" onclick="applyCustomDlDir()">Set</button><button class="sb" onclick="send('SET_DOWNLOAD_DIR:'); document.getElementById('custom-dl-dir-input').value='';" title="Back to Downloads\ShunnoBrowser">Reset</button></div></div>
               <div class="sg">
-              <div class="sr"><div class="sr-t"><b>More options</b><i>Folder, speed limit, connections</i></div><button class="sb" onclick="toggleDrawer('downloads', document.getElementById('btn-downloads'))">Open Downloads</button></div>
+              <div class="sr"><div class="sr-t"><b>Connections per file</b></div><select class="select-box" id="dl-threads-select" aria-label="Connections per file" onchange="send('SET_DEFAULT_THREADS:' + this.value)"><option value="1">1</option><option value="4">4</option><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Files at once</b><i>The others wait in the list</i></div><select class="select-box" id="max-conc-select" aria-label="Files at once" onchange="send('SET_MAX_CONCURRENT:' + this.value)"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Speed limit</b></div><select class="select-box" id="speed-limit-select" aria-label="Speed limit" onchange="send('SET_SPEED_LIMIT:' + this.value)"><option value="0">None</option><option value="10485760">10 MB/s</option><option value="5242880">5 MB/s</option><option value="2097152">2 MB/s</option><option value="524288">512 KB/s</option></select></div>
+              <div class="sr"><div class="sr-t"><b>When all downloads finish</b></div><select class="select-box" id="on-complete-select" aria-label="When all downloads finish" onchange="send('SET_ON_COMPLETE:' + this.value)"><option value="NONE">Do nothing</option><option value="OPEN_FOLDER">Open the folder</option><option value="EXIT_APP">Close Shunno</option></select></div>
               </div>
+              <div class="sh">Tools</div>
+              <div class="sg">
+              <div class="sr"><div class="sr-t"><b>FFmpeg</b><i>Joins video and sound. Installs itself when a video needs it.</i></div><button class="sb" id="btn-ffmpeg-setup" onclick="send('INSTALL_FFMPEG')" title="ffmpeg.exe, SHA-256 verified">Install</button></div>
+              <div class="sr"><div class="sr-t"><b>yt-dlp</b><i>YouTube and streaming sites. Installs itself when needed.</i></div><button class="sb" id="btn-ytdlp-setup" onclick="send('INSTALL_YTDLP')" title="yt-dlp.exe, SHA-256 verified">Install</button></div>
+              <div class="sr"><div class="sr-t"><b>Export the list</b><i>CSV with SHA-256 checksums</i></div><button class="sb" onclick="send('EXPORT_DL_CSV')">Export</button></div>
+              </div>
+              <div class="sh">Join a separate video and sound link (DASH)</div>
+              <div class="sg"><div class="sr"><input class="text-box" id="mux-video-input" placeholder="Video link" /><input class="text-box" id="mux-audio-input" placeholder="Sound link" /><button class="sb" onclick="startDashMux()">Merge</button></div></div>
             </section>
             <section class="ss" id="ss-search"><h2>Search</h2>
               <div class="sg" id="search-engines-list"></div>
@@ -1444,6 +1483,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div class="sg"><div class="sr"><div class="sr-t"><b>Updates</b><i id="update-label"></i></div><button class="sb" id="btn-update"></button></div></div>
               <div class="sg" id="sg-about"></div>
             </section>
+          </div>
           </div>
         </div>
       </div>
@@ -1496,7 +1536,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="pill-btn pill-soft" onclick="send('IMPORT_TXT_BOOKMARKS')">Import</button>
           </div>
           <div class="meta" id="import-status" style="margin-top:6px;"></div>
-          <div class="meta" style="margin-top:6px;">Passwords: export them as CSV from the other browser's password settings; then use Import… in the Passwords panel.</div>
+          <div class="meta" style="margin-top:6px;">Passwords: export them as CSV from the other browser's password settings; then use Settings, Passwords, Import….</div>
         </div>
         <!-- Safari sidebar: Bookmarks / History, search, folders that open and close. -->
         <div class="lib">
@@ -1509,23 +1549,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           <input class="lib-search" id="lib-search" placeholder="Search" spellcheck="false" oninput="renderLibrary()">
           <div class="lib-body" id="lib-body"></div>
           <div class="lib-foot" id="lib-foot"></div>
-        </div>
-      </div>
-
-      <div id="panel-passwords" style="display:none">
-        <div class="sheet-head">
-          <h3>Passwords</h3>
-          <div style="display:flex;gap:4px;align-items:center;">
-            <button class="text-btn" onclick="send('PW_IMPORT')" title="Import a CSV exported from Chrome, Edge, Brave, Firefox, Opera, Vivaldi or Bitwarden">Import…</button>
-          </div>
-        </div>
-        <input class="text-box" id="pw-search" placeholder="Search sites and usernames" style="width:100%;margin-bottom:8px;" oninput="renderPasswords(lastState)" />
-        <div id="pw-list"></div>
-        <div class="meta" id="pw-status" style="margin-top:8px;"></div>
-        <button class="pill-btn pill-red" id="pw-del-csv" style="display:none;margin-top:6px;" onclick="send('PW_DELETE_CSV')">Delete the imported CSV file</button>
-        <div class="meta" style="margin-top:8px;line-height:1.45;">
-          Stored only on this PC, encrypted with your Windows account. Showing or copying a password asks for Windows Hello.
-          <a href="#" onclick="event.preventDefault(); askConfirm('Clear old passwords?', 'Delete passwords kept by the old built-in saver (before v2.17)? Your Shunno passwords are not affected.', 'Delete').then(ok => { if (ok) send('CLEAR_PASSWORDS'); });" style="color:var(--blue);">Clear old built-in passwords</a>
         </div>
       </div>
 
@@ -1566,15 +1589,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         <div id="groupmenu-body"></div>
       </div>
 
-      <div id="panel-permissions" style="display:none">
-        <div class="sheet-head"><h3>Site Permissions</h3></div>
-        <div id="perm-list"></div>
-        <div class="meta" style="margin-top:8px;line-height:1.45;">
-          Sites ask in the toolbar the first time. Your answer is kept per site. Private tabs ask every time and remember nothing.
-          Peek asks here too; Little Shunno asks in its own bar.
-        </div>
-      </div>
-
       <div id="panel-downloads" style="display:none">
         <div class="sheet-head">
           <h3>Downloads <span class="meta" id="dl-live-speed" style="font-weight:500;letter-spacing:0;"></span></h3>
@@ -1582,7 +1596,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <button class="text-btn" onclick="send('CLEAR_FINISHED_DL')" title="Remove finished and failed items from this list. Files stay on disk.">Clear</button>
             <button class="icon-btn" onclick="triggerGrabPage()" title="Find downloadable files and videos on this page"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg></button>
             <button class="icon-btn" onclick="send('OPEN_DOWNLOADS_FOLDER')" title="Open downloads folder"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M1.8 4.2a1.2 1.2 0 0 1 1.2-1.2h3l1.5 1.6h5.5a1.2 1.2 0 0 1 1.2 1.2v6.2a1.2 1.2 0 0 1-1.2 1.2H3a1.2 1.2 0 0 1-1.2-1.2z"/></svg></button>
-            <button class="icon-btn" id="btn-dl-settings" onclick="toggleDlSettings()" title="Download settings"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.6"/><circle cx="5.5" cy="11.5" r="1.6"/></svg></button>
+            <button class="icon-btn" id="btn-dl-settings" onclick="openSettings('downloads')" title="Download settings"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.6"/><circle cx="5.5" cy="11.5" r="1.6"/></svg></button>
           </div>
         </div>
         <div class="card">
@@ -1590,58 +1604,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <input class="text-box" id="dl-url-input" placeholder="Paste a link to download" onkeydown="if (event.key === 'Enter') startManualDownload();" />
             <button class="pill-btn pill-blue" onclick="startManualDownload()">Download</button>
           </div>
-          <div id="dl-settings" style="display:none;margin-top:10px;border-top:1px solid var(--border);padding-top:10px;">
-            <div class="meta" style="margin-bottom:6px;">Batch links: <code>track_[01-12].flac</code> downloads 12 files.</div>
-            <div class="input-row">
-              <select class="select-box" id="dl-threads-select" title="Connections per file">
-                <option value="1">1 connection</option>
-                <option value="4">4 connections</option>
-                <option value="8">8 connections</option>
-                <option value="16" selected>16 connections</option>
-                <option value="32">32 connections</option>
-              </select>
-              <select class="select-box" id="dl-delay-select" title="Start time">
-                <option value="0">Start now</option>
-                <option value="60">Start in 1 min</option>
-                <option value="300">Start in 5 min</option>
-                <option value="900">Start in 15 min</option>
-              </select>
-            </div>
-            <div class="input-row">
-              <select class="select-box" id="max-conc-select" onchange="send('SET_MAX_CONCURRENT:' + this.value)" title="How many files download at once">
-                <option value="1">1 at a time</option>
-                <option value="2">2 at a time</option>
-                <option value="3" selected>3 at a time</option>
-                <option value="4">4 at a time</option>
-              </select>
-              <select class="select-box" id="speed-limit-select" onchange="send('SET_SPEED_LIMIT:' + this.value)" title="Bandwidth limit">
-                <option value="0">No speed limit</option>
-                <option value="10485760">Limit 10 MB/s</option>
-                <option value="5242880">Limit 5 MB/s</option>
-                <option value="2097152">Limit 2 MB/s</option>
-                <option value="524288">Limit 512 KB/s</option>
-              </select>
-              <select class="select-box" id="on-complete-select" onchange="send('SET_ON_COMPLETE:' + this.value)" title="When all downloads finish">
-                <option value="NONE">When done: nothing</option>
-                <option value="OPEN_FOLDER">When done: open folder</option>
-                <option value="EXIT_APP">When done: close browser</option>
-              </select>
-            </div>
-            <div class="input-row">
-              <input class="text-box" id="custom-dl-dir-input" placeholder="Save to folder (e.g. D:\Downloads)" />
-              <button class="pill-btn pill-soft" onclick="applyCustomDlDir()">Set</button>
-              <button class="pill-btn pill-soft" onclick="send('SET_DOWNLOAD_DIR:'); document.getElementById('custom-dl-dir-input').value='';" title="Back to Downloads\ShunnoBrowser">Reset</button>
-            </div>
-            <div class="input-row">
-              <button class="pill-btn pill-soft" id="btn-ffmpeg-setup" onclick="send('INSTALL_FFMPEG')" title="ffmpeg.exe, SHA-256 verified. Installs automatically when a video needs it.">🎬 FFmpeg</button>
-              <button class="pill-btn pill-soft" id="btn-ytdlp-setup" onclick="send('INSTALL_YTDLP')" title="yt-dlp.exe, SHA-256 verified. Installs automatically for YouTube and streaming sites.">▶ yt-dlp</button>
-              <button class="pill-btn pill-soft" onclick="send('EXPORT_DL_CSV')" title="Export the list with SHA-256 checksums">Export CSV</button>
-            </div>
-            <div class="input-row" style="margin-bottom:0;">
-              <input class="text-box" id="mux-video-input" placeholder="Advanced: DASH video URL" />
-              <input class="text-box" id="mux-audio-input" placeholder="DASH audio URL" />
-              <button class="pill-btn pill-soft" onclick="startDashMux()">Merge</button>
-            </div>
+          <!-- Shown once a link is typed: choices for this download only. The rest is in Settings, Downloads. -->
+          <div id="dl-when">
+            <select class="select-box" id="dl-delay-select" aria-label="Start time">
+              <option value="0">Start now</option>
+              <option value="60">Start in 1 min</option>
+              <option value="300">Start in 5 min</option>
+              <option value="900">Start in 15 min</option>
+            </select>
+            <span class="meta">Batch: <code>track_[01-12].flac</code></span>
           </div>
         </div>
 
@@ -2190,6 +2161,34 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     return document.getElementById(name === 'downloads' ? 'btn-downloads' : name === 'bookmarks' ? 'btn-library' : 'btn-controls');
   }
 
+  // Where Settings was moved to (kept until Shunno closes); null: centred.
+  const SETTINGS_EDGE = 8, SETTINGS_TOP = 42;
+  let settingsAt = null;
+  // It moves by its title bar and the empty part of its sidebar; a double-click centres it again.
+  (function settingsMove() {
+    const panel = document.getElementById('panel-settings');
+    const handle = e => e.target.id === 'st-bar' || (e.target.classList.contains('st-nav') && e.offsetX < e.target.clientWidth);
+    panel.addEventListener('pointerdown', e => {
+      if (e.button !== 0 || !handle(e)) return;
+      const sheet = document.getElementById('floating-sheet');
+      const r = { x: sheet.offsetLeft, y: sheet.offsetTop }, x0 = e.clientX, y0 = e.clientY, grip = e.target;
+      let frame = 0;
+      const move = m => {
+        settingsAt = { x: r.x + m.clientX - x0, y: r.y + m.clientY - y0 };
+        if (!frame) frame = requestAnimationFrame(() => { frame = 0; if (activeDrawer === 'settings') positionSheet(); });
+      };
+      const end = () => {
+        grip.removeEventListener('pointermove', move);
+        // Continue from where it stopped, not from beyond the edge it was pulled past.
+        if (settingsAt && activeDrawer === 'settings') { positionSheet(); settingsAt = { x: sheet.offsetLeft, y: sheet.offsetTop }; }
+      };
+      grip.setPointerCapture(e.pointerId);
+      grip.addEventListener('pointermove', move);
+      grip.addEventListener('lostpointercapture', end, { once: true });
+    });
+    panel.addEventListener('dblclick', e => { if (handle(e)) { settingsAt = null; positionSheet(); } });
+  })();
+
   // Place the popover under its anchor; the caret points at the anchor's centre.
   function positionSheet() {
     const sheet = document.getElementById('floating-sheet');
@@ -2198,11 +2197,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const r = anchor.getBoundingClientRect();
     const vw = window.innerWidth, vh = window.innerHeight;
     const w = Math.min(sheet.offsetWidth || 430, vw - 24);
-    // Settings is a window of its own: centred, not hung from a button.
+    // Settings is a window of its own: centred, then wherever it was moved to.
     if (activeDrawer === 'settings') {
       sheet.classList.remove('from-side');
-      sheet.style.left = Math.round((vw - w) / 2) + 'px';
-      sheet.style.top = Math.max(12, Math.round((vh - sheet.offsetHeight) / 2.6)) + 'px';
+      const h = sheet.offsetHeight;
+      const at = settingsAt || { x: (vw - w) / 2, y: (vh - h) / 2.6 };
+      // Whole inside the browser window, and below the tab strip: Windows draws its maximize button there.
+      sheet.style.left = Math.round(Math.max(SETTINGS_EDGE, Math.min(at.x, vw - w - SETTINGS_EDGE))) + 'px';
+      sheet.style.top = Math.round(Math.max(SETTINGS_TOP, Math.min(at.y, vh - h - SETTINGS_EDGE))) + 'px';
       sheet.style.maxHeight = '';
       sheet.style.transformOrigin = '50% 30%';
       return;
@@ -2259,7 +2261,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
     sheet.dataset.panel = name;
 
-    ['controls', 'settings', 'find', 'tabsearch', 'streams', 'bookmarks', 'downloads', 'passwords', 'permissions', 'tabmenu', 'groupmenu', 'extensions'].forEach(p => {
+    ['controls', 'settings', 'find', 'tabsearch', 'streams', 'bookmarks', 'downloads', 'tabmenu', 'groupmenu', 'extensions'].forEach(p => {
       document.getElementById('panel-' + p).style.display = (p === name) ? 'block' : 'none';
     });
 
@@ -2270,7 +2272,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (newPanel) { const sc = sheet.querySelector('.sheet-scroll'); if (sc) { void sc.scrollHeight; sc.scrollTop = 0; } }
     positionSheet();
     refreshScrollEdges();
-    if (switching && !reduceMotion()) {
+    // Settings is not a popover that resizes: it opens as a window from wherever it was asked for.
+    if (switching && name !== 'settings' && !reduceMotion()) {
       // Moving between panels in an open popover: it resizes smoothly and the new panel slides in.
       const newH = sheet.getBoundingClientRect().height;
       if (Math.abs(newH - oldH) > 1) {
@@ -2300,6 +2303,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     document.querySelectorAll('.ss').forEach(x => x.classList.toggle('on', x.id === 'ss-' + section));
     document.querySelectorAll('.sn').forEach(x => { const on = x.dataset.s === section; x.classList.toggle('on', on); x.setAttribute('aria-current', on ? 'page' : 'false'); });
+    document.getElementById('st-bar').textContent = now.querySelector('h2').textContent;
     const body = document.querySelector('.st-body');
     if (body) body.scrollTop = 0;
     refreshScrollEdges();
@@ -2461,16 +2465,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     send('SET_DOWNLOAD_DIR:' + inp.value.trim());
   }
 
-  function toggleDlSettings() {
-    const box = document.getElementById('dl-settings');
-    const btn = document.getElementById('btn-dl-settings');
-    const open = box.style.display === 'none';
-    box.style.display = open ? 'block' : 'none';
-    btn.className = 'pill-btn ' + (open ? 'pill-blue' : 'pill-soft');
-  }
+  const dlThreads = () => (lastState && lastState.global.default_threads) || 16;
   function startManualDownload() {
     const input = document.getElementById('dl-url-input');
-    const threads = document.getElementById('dl-threads-select').value;
+    const threads = dlThreads();
     const delay = document.getElementById('dl-delay-select').value;
     if (!input.value.trim()) return;
     send('ENQUEUE_SCHED:' + threads + '|' + delay + '|' + input.value.trim());
@@ -3021,7 +3019,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       { kind: 'Action', title: 'Extensions', run: () => toggleDrawer('extensions') },
       { kind: 'Action', title: 'Move Current Tab to New Window', run: () => send('MOVE_TAB_NEW_WINDOW:' + (st ? st.active_tab : 0)) },
       { kind: 'Action', title: 'Add Current Tab to New Group', run: () => send('TAB_GROUP_NEW:' + (st ? st.active_tab : 0)) },
-      { kind: 'Action', title: 'Site Permissions (camera, microphone, location)', run: () => toggleDrawer('permissions') },
+      { kind: 'Action', title: 'Site Permissions (camera, microphone, location)', run: () => openSettings('permissions') },
+      { kind: 'Action', title: 'Passwords', run: () => openSettings('passwords') },
+      { kind: 'Action', title: 'Download Settings', run: () => openSettings('downloads') },
       { kind: 'Action', title: 'Content Blocker (filter lists, My Filters)', run: () => openSettings('blocker') },
       { kind: 'Action', title: 'Hide an Element on This Page', run: () => startPicker() },
       { kind: 'Action', title: 'Export Download History to CSV (with SHA-256)', run: () => send('EXPORT_DL_CSV') },
@@ -3766,30 +3766,18 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       reopenBtn.style.display = state.has_closed_tabs ? 'inline-flex' : 'none';
     }
 
-    const ffBtn = document.getElementById('btn-ffmpeg-setup');
-    if (ffBtn) {
-      if (state.ffmpeg_available) {
-        ffBtn.textContent = '🎬 FFmpeg: Ready';
-        ffBtn.className = 'pill-btn pill-green';
-      } else if (state.ffmpeg_status) {
-        ffBtn.textContent = '🎬 ' + state.ffmpeg_status;
-      } else {
-        ffBtn.textContent = '⬇ Install FFmpeg';
-      }
-    }
-    const ytBtn = document.getElementById('btn-ytdlp-setup');
-    if (ytBtn) {
-      const ys = state.ytdlp_status || '';
-      if (ys === 'Ready' || ys === 'Installed!') {
-        ytBtn.textContent = '▶ yt-dlp: Ready';
-        ytBtn.className = 'pill-btn pill-green';
-      } else {
-        ytBtn.textContent = ys ? ('▶ ' + ys) : '▶ yt-dlp';
-        ytBtn.className = 'pill-btn pill-soft';
-      }
-    }
+    // "Installed!" is the last status an install reports.
+    const tool = (id, status, ready) => {
+      const b = document.getElementById(id);
+      b.textContent = ready ? 'Installed' : status || 'Install';
+      b.disabled = ready;
+    };
+    tool('btn-ffmpeg-setup', state.ffmpeg_status, !!state.ffmpeg_available);
+    tool('btn-ytdlp-setup', state.ytdlp_status, ['Ready', 'Installed!'].includes(state.ytdlp_status));
     const archEl = document.getElementById('auto-archive-select');
     if (archEl && document.activeElement !== archEl) archEl.value = String(state.global.auto_archive_hours || 0);
+    const thrEl = document.getElementById('dl-threads-select');
+    if (document.activeElement !== thrEl) thrEl.value = String(state.global.default_threads || 16);
     const maxConcEl = document.getElementById('max-conc-select');
     if (maxConcEl) maxConcEl.value = String(state.global.max_concurrent_downloads || 3);
     const onCompEl = document.getElementById('on-complete-select');
@@ -3928,7 +3916,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div style="font-size:12px;font-weight:600;">${escapeHtml(s.name)} <span class="pill-btn pill-green" style="padding:1px 5px;font-size:10.5px;">${escapeHtml(s.size_label)}</span></div>
               <div class="meta" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(s.url)}</div>
             </div>
-            <button class="pill-btn pill-blue" onclick="send('ENQUEUE_DL:16|${encodeAttr(s.url)}'); toggleDrawer('downloads');">⚡</button>
+            <button class="pill-btn pill-blue" onclick="send('ENQUEUE_DL:' + dlThreads() + '|${encodeAttr(s.url)}'); toggleDrawer('downloads');">⚡</button>
           </div>
         `).join('');
 
@@ -3948,8 +3936,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ['https_only', 'HTTPS only', 'Warns before opening an unencrypted site', g.https_only],
       ['strict_tracking', 'Strict tracking protection', 'May break some sites', g.strict_tracking],
       ['strip_tracking', 'Remove tracking from links', '', g.strip_tracking_params],
-      ['block_popups', 'Block pop-ups', '', g.block_popups],
-      ['save_passwords', 'Offer to save passwords', 'Stored encrypted on this PC', g.save_passwords]]);
+      ['block_popups', 'Block pop-ups', '', g.block_popups]]);
+    switchRows('sg-passwords', 'TOGGLE_GLOBAL', [
+      ['save_passwords', 'Offer to save passwords', 'Asks after you sign in to a site', g.save_passwords]]);
     switchRows('sg-downloads', 'TOGGLE_GLOBAL', [
       ['download_takeover', 'Faster downloads', 'Several connections per file', g.download_takeover],
       ['auto_clean', 'Clear finished at start', 'Files stay on disk', g.auto_clean_completed]]);
@@ -3967,6 +3956,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.querySelector('.sn[data-s="site"]').style.display = host ? '' : 'none';
     const siteTitle = document.getElementById('site-domain-title');
     siteTitle.textContent = host || 'This Site';
+    const shownSection = document.querySelector('.ss.on > h2');
+    if (shownSection) document.getElementById('st-bar').textContent = shownSection.textContent;
     siteTitle.title = 'Blocking: ' + (state.adblock_status || 'built-in list');
     document.getElementById('menu-site-t').textContent = host || 'This Site';
     document.getElementById('menu-blocked').textContent = state.blocked_count ? state.blocked_count + ' blocked' : '';
