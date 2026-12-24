@@ -185,8 +185,13 @@ with sync_playwright() as p:
     U.ShowWindow(h,9); time.sleep(1.5); print('restored',rect(h),halo(),'region',rgn())
     U.ShowWindow(h,6); time.sleep(1); shot('c_min'); print('minimized',halo()); U.ShowWindow(h,9); time.sleep(1.5); print('back',halo(),'region',rgn())
     U.SetForegroundWindow(h); time.sleep(.5)
-    print('foreground is ours',U.GetForegroundWindow()==h)
-    if U.GetForegroundWindow()!=h: q=rect(h); drag(q[0]+600,q[1]+16,1,0); print('after a click',U.GetForegroundWindow()==h)
+    def fg(n):
+        q=U.GetForegroundWindow(); b=ctypes.create_unicode_buffer(80); U.GetClassNameW(q,b,80); t=ctypes.create_unicode_buffer(80); U.GetWindowTextW(q,t,80); print(n,'ours' if q==h else (q,h,b.value,t.value))
+    fg('foreground after restore')
+    class GI(ctypes.Structure): _fields_=[('s',W.DWORD),('f',W.DWORD),('a',W.HWND),('fo',W.HWND),('c',W.HWND),('m',W.HWND),('mv',W.HWND),('ca',W.HWND),('r',W.RECT)]
+    q=rect(h); U.SetCursorPos(q[0]+700,q[1]+500); time.sleep(.2); U.mouse_event(2,0,0,0,0); U.mouse_event(4,0,0,0,0); time.sleep(.6); fg('after a click in the page')
+    U.WindowFromPoint.argtypes=[W.POINT]; hit=U.WindowFromPoint(W.POINT(q[0]+700,q[1]+500)); print('under the pointer',hit,U.GetAncestor(hit,2)==h)
+    hw=shunno_wins(); print('windows',hw)
     U.keybd_event(0x5B,0,0,0); U.keybd_event(0x25,0,0,0); U.keybd_event(0x25,0,2,0); U.keybd_event(0x5B,0,2,0); time.sleep(2); shot('c_snap'); print('snapped',rect(h),halo(),'region',rgn())
     U.keybd_event(0x1B,0,0,0); U.keybd_event(0x1B,0,2,0); U.ShowWindow(h,9); U.SetWindowPos(h,0,200,80,1300,820,0x40); time.sleep(1.5)
     bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('full screen',rect(h),halo(),'region',rgn()); shot('c_full'); bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('left',rect(h),halo(),'region',rgn())
@@ -211,3 +216,9 @@ def steps(name):
             t.sort(); print(name,'resize step ms median',round(t[30],1),'p95',round(t[57],1))
         kill()
 steps('shape'); os.environ['SHUNNO_LAB_NOSHAPE']='1'; steps('noshape'); del os.environ['SHUNNO_LAB_NOSHAPE']; steps('shape again')
+
+os.environ['SHUNNO_LAB_NOSHAPE']='1'
+with sync_playwright() as p:
+    shunno('','ui_f'); time.sleep(8); h=shunno_wins()[0][0]; fg('noshape at start'); U.ShowWindow(h,6); time.sleep(1); U.ShowWindow(h,9); time.sleep(1.5); fg('noshape after restore')
+    q=rect(h); U.SetCursorPos(q[0]+700,q[1]+500); time.sleep(.2); U.mouse_event(2,0,0,0,0); U.mouse_event(4,0,0,0,0); time.sleep(.6); fg('noshape after a click')
+    kill()

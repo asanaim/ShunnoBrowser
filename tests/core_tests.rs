@@ -2130,6 +2130,7 @@ fn window_corners_are_round_and_smooth() {
     let tw = (w + 2 * m) as usize;
     let mut px = vec![0u32; tw * (h + 2 * m) as usize];
     halo_pixels(&mut px, (0, 0, w + 2 * m, h + 2 * m), w, h, m, r, 7, 0x00FF_FFFF, 0x0000_00FF, 1.0);
+    let at = |x: i32, y: i32| px[(y + m) as usize * tw + (x + m) as usize];
     // The four strips together are the same picture as one piece, without overlap.
     let mut joined = vec![0u32; px.len()];
     let mut hit = vec![0u8; px.len()];
@@ -2143,7 +2144,9 @@ fn window_corners_are_round_and_smooth() {
         } }
     }
     assert!(joined == px && hit.iter().all(|n| *n <= 1));
-    let at = |x: i32, y: i32| px[(y + m) as usize * tw + (x + m) as usize];
+    // Straight sides are copied, not computed: mirrored left and right, and equal along the side.
+    for y in -m..h + m { for x in -m..w / 2 { assert_eq!(at(x, y), at(w - 1 - x, y), "({x}, {y})"); } }
+    assert!((r + 8..h - r).all(|y| at(-3, y) == at(-3, r + 7)) && (r..w - r).all(|x| at(x, h + 4) == at(r, h + 4)));
     let alpha = |x: i32, y: i32| at(x, y) >> 24;
     assert_eq!(at(100, 75), 0, "nothing is drawn where the browser window is");
     assert_eq!((alpha(-m, -m), alpha(w + m - 1, -m)), (0, 0), "the shadow ends before the border of its window");
