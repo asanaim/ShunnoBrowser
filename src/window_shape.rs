@@ -265,8 +265,10 @@ mod native {
         let t = std::time::Instant::now();
         update0(main, fullscreen);
         let us = t.elapsed().as_micros();
-        if us > 500 { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("out/shape.txt") { let _ = writeln!(f, "{us}"); } }
+        if us > 500 { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("out/shape.txt") { let _ = writeln!(f, "{us} {:?}", PART.with(|p| p.take())); } }
     }
+    thread_local! { static PART: std::cell::Cell<[u128;4]> = const { std::cell::Cell::new([0;4]) }; }
+    fn add(i: usize, t: std::time::Instant) { PART.with(|p| { let mut a = p.get(); a[i] += t.elapsed().as_micros(); p.set(a); }); }
     pub fn update0(main: HWND, fullscreen: bool) {
         let Some(s) = get(main) else { return };
         unsafe {
@@ -286,8 +288,9 @@ mod native {
                     put(main, |s| s.cut = cut);
                     // The system owns the region after this call.
                     // Not redrawn by it: that repaints every page view too. Only our own edge is.
+                    let t0 = std::time::Instant::now();
                     SetWindowRgn(main, if round { region(w, h, r) } else { HRGN::default() }, false);
-                    let _ = InvalidateRect(main, None, false);
+                    let _ = InvalidateRect(main, None, false); add(0, t0);
                 }
             }
             let mut cloaked = 0u32;
@@ -315,10 +318,13 @@ mod native {
             let now = Drawn { w, h, r, top: s.top, bottom: under(s.bottom, s.dim), active: s.active };
             let parts = strips(w, h, m, r);
             if now != s.drawn {
+                let t1 = std::time::Instant::now();
                 let ok = s.halo.iter().zip(parts).all(|(&halo, part)| draw(HWND(halo), &rc, part, m, drop, &now));
+                add(1, t1);
                 put(main, |s| s.drawn = if ok { now } else { Drawn::default() });
             }
             // All four in one step, directly behind the browser window.
+            let t2 = std::time::Instant::now();
             let Ok(mut batch) = BeginDeferWindowPos(4) else { return };
             for (&halo, (x, y, _, _)) in s.halo.iter().zip(parts) {
                 let flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
@@ -327,7 +333,7 @@ mod native {
                     Err(_) => return,
                 }
             }
-            let _ = EndDeferWindowPos(batch);
+            let _ = EndDeferWindowPos(batch); add(2, t2);
         }
     }
 
@@ -352,7 +358,9 @@ mod native {
             if !bits.is_null() {
                 // New DIB sections are zeroed: everything not written is transparent.
                 let px = std::slice::from_raw_parts_mut(bits as *mut u32, size.cx as usize * size.cy as usize);
+                let t3 = std::time::Instant::now();
                 halo_pixels(px, strip, d.w, d.h, m, d.r, drop, d.top, d.bottom, if d.active { 1.0 } else { 0.6 });
+                add(3, t3);
                 let old = SelectObject(mem, bmp);
                 let at = POINT { x: rc.left - m + strip.0, y: rc.top - m + strip.1 };
                 let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };

@@ -185,6 +185,8 @@ with sync_playwright() as p:
     U.ShowWindow(h,9); time.sleep(1.5); print('restored',rect(h),halo(),'region',rgn())
     U.ShowWindow(h,6); time.sleep(1); shot('c_min'); print('minimized',halo()); U.ShowWindow(h,9); time.sleep(1.5); print('back',halo(),'region',rgn())
     U.SetForegroundWindow(h); time.sleep(.5)
+    print('foreground is ours',U.GetForegroundWindow()==h)
+    if U.GetForegroundWindow()!=h: q=rect(h); drag(q[0]+600,q[1]+16,1,0); print('after a click',U.GetForegroundWindow()==h)
     U.keybd_event(0x5B,0,0,0); U.keybd_event(0x25,0,0,0); U.keybd_event(0x25,0,2,0); U.keybd_event(0x5B,0,2,0); time.sleep(2); shot('c_snap'); print('snapped',rect(h),halo(),'region',rgn())
     U.keybd_event(0x1B,0,0,0); U.keybd_event(0x1B,0,2,0); U.ShowWindow(h,9); U.SetWindowPos(h,0,200,80,1300,820,0x40); time.sleep(1.5)
     bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('full screen',rect(h),halo(),'region',rgn()); shot('c_full'); bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('left',rect(h),halo(),'region',rgn())
