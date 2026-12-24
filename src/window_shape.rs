@@ -13,6 +13,13 @@ const REACH: f64 = 30.0;
 /// The shadow is a little lower than the window, logical px.
 const DROP: f64 = 7.0;
 
+/// A COLORREF under a black layer of the given strength (0 to 255), as the page's own dimming.
+pub fn under(c: u32, dim: u8) -> u32 {
+    let k = 255 - dim as u32;
+    let ch = |s: u32| ((((c >> s) & 0xFF) * k + 127) / 255) << s;
+    ch(0) | ch(8) | ch(16)
+}
+
 /// How much of the pixel (x, y) an arc of radius r covers; (0, 0) is the window's own corner.
 pub fn coverage(x: i32, y: i32, r: i32) -> f32 {
     let (dx, dy) = (r as f32 - (x as f32 + 0.5), r as f32 - (y as f32 + 0.5));
@@ -119,6 +126,8 @@ mod native {
         active: bool,
         top: u32,
         bottom: u32,
+        /// How dark the page behind a dialog is (0 to 255); the window's edge follows it.
+        dim: u8,
     }
     thread_local! { static SHAPES: RefCell<Vec<Shape>> = const { RefCell::new(Vec::new()) }; }
     // No Win32 call is made while the list is borrowed: most of them send messages back to us.
@@ -141,7 +150,7 @@ mod native {
 
     /// Start shaping this window. `top` and `bottom`: the colours at its corners.
     pub fn attach(main: HWND, bottom: u32) {
-        if get(main).is_some() {
+        if get(main).is_some() || std::env::var_os("SHUNNO_LAB_NOSHAPE").is_some() {
             return;
         }
         unsafe {
@@ -183,6 +192,14 @@ mod native {
             s.bottom = bottom.unwrap_or(s.bottom);
         });
         update(main, fullscreen);
+    }
+    pub fn set_dim(main: HWND, dim: u8, fullscreen: bool) {
+        put(main, |s| s.dim = dim);
+        unsafe { let _ = InvalidateRect(main, None, false); }
+        update(main, fullscreen);
+    }
+    pub fn dim(main: HWND) -> u8 {
+        get(main).map_or(0, |s| s.dim)
     }
     pub fn set_active(main: HWND, active: bool, fullscreen: bool) {
         put(main, |s| s.active = active);
@@ -275,7 +292,7 @@ mod native {
                 return;
             }
             let (m, drop) = ((REACH * scale).round() as i32, (DROP * scale).round() as i32);
-            let now = Drawn { w, h, r, top: s.top, bottom: s.bottom, active: s.active };
+            let now = Drawn { w, h, r, top: s.top, bottom: under(s.bottom, s.dim), active: s.active };
             if now != s.drawn && draw(halo, &rc, m, drop, &now) {
                 put(main, |s| s.drawn = now);
             }

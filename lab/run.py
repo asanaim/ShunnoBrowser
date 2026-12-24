@@ -171,7 +171,7 @@ with sync_playwright() as p:
     def rgn():
         a=G.CreateRectRgn(0,0,0,0); return U.GetWindowRgn(h,a)
     print('normal',halo(),'region',rgn())
-    bar.evaluate("openSettings('general')"); shot('c_settings'); bar.keyboard.press('Escape'); time.sleep(.4)
+    bar.evaluate("openSettings('general')"); time.sleep(.6); shot('c_settings'); bar.keyboard.press('Escape'); time.sleep(.4)
     bar.evaluate("toggleDrawer('controls',document.getElementById('btn-controls'))"); shot('c_menu'); bar.keyboard.press('Escape'); time.sleep(.4)
     t=[]
     for k in range(60):
@@ -190,8 +190,22 @@ with sync_playwright() as p:
     bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('full screen',rect(h),halo(),'region',rgn()); shot('c_full'); bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('left',rect(h),halo(),'region',rgn())
     bar.evaluate("send('TOGGLE_GLOBAL:full_dark')"); time.sleep(2); shot('c_dark')
     bar.evaluate("send('TOGGLE_GLOBAL:vertical_tabs')"); time.sleep(1.5); shot('c_dark_tabs')
-    x,y,w1,h1=rect(h); drag(x+w1-5,y+h1-3,-120,-90); print('resized by the corner',rect(h)); drag(x+500,y+16,80,60); time.sleep(1); print('moved',rect(h),halo()); shot('c_end')
+    x,y,w1,h1=rect(h); drag(x+w1-22,y+h1-2,-120,-90); print('resized by the corner',rect(h)); drag(x+500,y+16,80,60); time.sleep(1); print('moved',rect(h),halo()); shot('c_end')
     bar.evaluate("send('NEW_WINDOW')"); time.sleep(5); print('two windows',len(shunno_wins()),halo()); shot('c_two')
     for q,_ in shunno_wins():
         if q!=h: U.PostMessageW(q,0x10,0,0)
     time.sleep(2); print('one closed',halo()); kill()
+
+def steps(name):
+    with sync_playwright() as p:
+        shunno('','ui_'+name); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222')
+        for _ in range(30):
+            if pages(b)[0]: break
+            time.sleep(1)
+        h=shunno_wins()[0][0]; U.ShowWindow(h,9); time.sleep(1); U.SetWindowPos(h,0,200,80,1300,820,0x40); time.sleep(2); pages(b)[0].evaluate('u=>send("NAV:"+u)','https://example.com/'); time.sleep(5)
+        for rnd in(1,2):
+            t=[]
+            for k in range(60): a=time.perf_counter(); U.SetWindowPos(h,0,200,80,1300+k*4,820+k*2,0x14); t.append((time.perf_counter()-a)*1e3); time.sleep(.02)
+            t.sort(); print(name,'resize step ms median',round(t[30],1),'p95',round(t[57],1))
+        kill()
+steps('shape'); os.environ['SHUNNO_LAB_NOSHAPE']='1'; steps('noshape'); del os.environ['SHUNNO_LAB_NOSHAPE']; steps('shape again')

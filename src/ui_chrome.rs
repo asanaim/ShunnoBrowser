@@ -2020,13 +2020,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (!snapNative || maxBtnFade) return;
     sendMaxButton(maxButtonColors());
   }
-  function sendMaxButton(cols, fadeMs) {
+  function sendMaxButton(cols0, fadeMs) {
     const b = document.getElementById('btn-max');
-    if (!b || !cols) return;
+    if (!b || !cols0) return;
+    const cols = cols0.map(c => c.map(v => v * (1 - windowDim)));
     const r = b.getBoundingClientRect();
     const d = window.devicePixelRatio || 1;
     const msg = `MAXBTN:${r.left * d}|${r.top * d}|${r.width * d}|${r.height * d}|${hex(cols[0])}|${hex(cols[1])}|${hex(cols[2])}|${7 * d}|${10 * d}`;
-    lastMaxCols = cols;
+    lastMaxCols = cols0;
     if (msg !== lastMaxBtn) { lastMaxBtn = msg; send(fadeMs ? msg + '|' + fadeMs : msg); }
   }
   // The native button is not part of the page snapshot, so it is faded by hand. A timer run by the
@@ -2057,6 +2058,41 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     setTimeout(() => { if (maxBtnFade === id) { maxBtnFade = null; reportMaxButton(); } }, ms + 400);
   }
   window.addEventListener('resize', () => requestAnimationFrame(reportMaxButton));
+  // Windows draws the maximize button and the window's edge, so the layer that dims the page behind
+  // Settings and dialogs does not reach them. They are told how dark it is while it fades.
+  let windowDim = 0, dimUntil = 0, dimSent = 0;
+  function readDim() {
+    let k = 1;
+    ['drawer', 'peek-backdrop', 'ask-scrim', 'cmd-palette'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || !el.offsetWidth) return;
+      const cs = getComputedStyle(el), m = /^rgba\((?:[^,]+,){3} *([\d.]+)\)$/.exec(cs.backgroundColor);
+      if (m) k *= 1 - m[1] * cs.opacity;
+    });
+    return 1 - k;
+  }
+  function followDim() {
+    const step = () => {
+      const more = performance.now() < dimUntil, d = readDim();
+      if (d !== windowDim) { windowDim = d; if (!maxBtnFade) reportMaxButton(); }
+      // The edge is redrawn as a whole: in steps of 3 percent while it fades, exact at the end.
+      const v = Math.round((more ? Math.round(d / 0.03) * 0.03 : d) * 255);
+      if (v !== dimSent) { dimSent = v; send('DIM:' + v); }
+      if (more) requestAnimationFrame(step); else dimUntil = 0;
+    };
+    const idle = !dimUntil;
+    dimUntil = performance.now() + 420;
+    if (idle) requestAnimationFrame(step);
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const seen = new WeakSet(), mo = new MutationObserver(() => { watch(); followDim(); });
+    const watch = () => ['drawer', 'floating-sheet', 'peek-layer', 'ask-scrim', 'cmd-palette'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && !seen.has(el)) { seen.add(el); mo.observe(el, { attributes: true, attributeFilter: ['class'] }); }
+    });
+    watch();
+    mo.observe(document.body, { childList: true });
+  });
   function cancelSnapHover() {
     scheduleSnapClose();
   }

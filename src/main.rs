@@ -3593,7 +3593,7 @@ fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
                     if buffered {
                         let _ = SetViewportOrgEx(mem, -rc.left, -rc.top, None);
                     }
-                    let brush = CreateSolidBrush(COLORREF(FRAME_COLOR.load(Ordering::Relaxed)));
+                    let brush = CreateSolidBrush(COLORREF(window_shape::under(FRAME_COLOR.load(Ordering::Relaxed), window_shape::dim(hwnd))));
                     FillRect(target, &rc, brush);
                     let _ = DeleteObject(brush);
                     paint_max_button(hwnd, target);
@@ -7339,6 +7339,14 @@ fn main() -> wry::Result<()> {
                     engine.install_ffmpeg_bundle(&rt_handle);
                 } else if cmd == "INSTALL_YTDLP" {
                     engine.install_ytdlp_bundle(&rt_handle);
+                } else if let Some(v) = cmd.strip_prefix("DIM:") {
+                    // The page is dimmed behind a dialog: the window's own edge follows (0 to 255).
+                    #[cfg(windows)]
+                    if let Ok(v) = v.trim().parse::<u8>() {
+                        use tao::platform::windows::WindowExtWindows;
+                        let h = windows::Win32::Foundation::HWND(window.hwnd() as isize);
+                        window_shape::set_dim(h, v, is_fullscreen_hwnd(h.0));
+                    }
                 } else if let Some(arg) = cmd.strip_prefix("MAXBTN:") {
                     // MAXBTN:x|y|w|h|#bg|#fg|#hover|radius|glyph[|fade ms]  (physical px in the toolbar web view)
                     // With fade ms, the new colours are reached by a native fade timed like the page's

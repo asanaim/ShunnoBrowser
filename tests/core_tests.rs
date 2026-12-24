@@ -2125,6 +2125,7 @@ fn window_corners_are_round_and_smooth() {
         assert!(ins.windows(2).all(|p| p[0] >= p[1]) && ins[0] > r / 2 && ins[r as usize - 1] <= 1, "{ins:?}");
         for x in 0..r { for y in 0..r { assert_eq!(coverage(x, y, r), coverage(y, x, r)); } }
     }
+    assert_eq!((window_shape::under(0x00FF_FFFF, 0), window_shape::under(0x00FF_FFFF, 255), window_shape::under(0x0010_80FF, 128)), (0x00FF_FFFF, 0, 0x0008_407F));
     let (w, h, m, r) = (200, 150, 30, 16);
     let tw = (w + 2 * m) as usize;
     let mut px = vec![0u32; tw * (h + 2 * m) as usize];
