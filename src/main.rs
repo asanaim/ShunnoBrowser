@@ -6229,7 +6229,8 @@ fn main() -> wry::Result<()> {
                 } else if let Some(float_json) = msg.strip_prefix("FLOAT_DL:") {
                     if let Ok(val) = serde_json::from_str::<serde_json::Value>(float_json) {
                         let dl_url = val.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                        let threads = val.get("threads").and_then(|v| v.as_u64()).unwrap_or(16) as usize;
+                        // The user's own setting; a page does not choose the number of connections.
+                        let threads = global_settings.default_threads;
                         // "page": the player streams via blob:/MSE, so let yt-dlp resolve the page URL.
                         // "page-audio" / "page-flac": the same, extracting audio only.
                         let via = val.get("via").and_then(|v| v.as_str()).unwrap_or("");
@@ -7714,6 +7715,11 @@ fn main() -> wry::Result<()> {
                 } else if let Some(h) = cmd.strip_prefix("SET_AUTO_ARCHIVE:") {
                     if let Ok(h) = h.trim().parse::<u32>() {
                         global_settings.auto_archive_hours = h.min(24 * 30);
+                        BrowserStorage::save_global_settings(&global_settings);
+                    }
+                } else if let Some(n) = cmd.strip_prefix("SET_DEFAULT_THREADS:") {
+                    if let Ok(n) = n.trim().parse::<usize>() {
+                        global_settings.default_threads = n.clamp(1, 32);
                         BrowserStorage::save_global_settings(&global_settings);
                     }
                 } else if let Some(mc_str) = cmd.strip_prefix("SET_MAX_CONCURRENT:") {

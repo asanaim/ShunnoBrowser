@@ -1,3 +1,14 @@
+## v2.52.0
+
+### Changed
+- Passwords, Site Permissions and the download settings are sections of Settings. The menu is two rows shorter; the Downloads panel keeps the list and the link box, with the start time shown once a link is typed. Its settings button opens Settings, Downloads.
+- Settings can be moved: drag its title bar or the empty part of its sidebar. It stays inside the browser window and below the tab strip, and keeps its place until Shunno closes. A double-click centres it.
+- Settings and the tab strip have the same corner as the browser window (8 px, set by Windows 11; before, 16 and 12).
+
+### Fixed
+- "Connections per file" was not saved and applied only to links typed in the Downloads panel. It is now a saved setting for every download.
+- Selecting text in Settings and letting go outside it closed Settings.
+
 ## v2.51.0
 
 ### Changed

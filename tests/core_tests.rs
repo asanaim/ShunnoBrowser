@@ -1446,8 +1446,22 @@ fn the_menu_is_short_and_settings_has_sections() {
     let nav: Vec<&str> = settings.split("data-s=\"").skip(1).map(|x| x.split('"').next().unwrap()).collect();
     let sections: Vec<&str> = settings.split("id=\"ss-").skip(1).map(|x| x.split('"').next().unwrap()).collect();
     assert_eq!(nav, sections);
-    assert_eq!(nav.len(), 12);
+    assert_eq!(nav.len(), 14);
     assert!(nav.contains(&"blocker") && !ui.contains("panel-blocker") && !ui.contains("toggleDrawer('blocker'"), "one place for the blocker");
+    // Passwords, Site Permissions and the download settings live in Settings only.
+    for id in ["pw-list", "pw-search", "pw-status", "perm-list", "custom-dl-dir-input", "dl-threads-select", "max-conc-select", "speed-limit-select", "on-complete-select",
+        "btn-ffmpeg-setup", "btn-ytdlp-setup", "mux-video-input"] {
+        assert_eq!((settings.matches(&format!("id=\"{id}\"")).count(), ui.matches(&format!("id=\"{id}\"")).count()), (1, 1), "{id} once, in settings");
+    }
+    assert!(!ui.contains("panel-passwords") && !ui.contains("panel-permissions") && !ui.contains("toggleDrawer('p"));
+    // The saved number of connections is what every download uses.
+    let main_rs = include_str!("../src/main.rs");
+    assert!(main_rs.contains("strip_prefix(\"SET_DEFAULT_THREADS:\")") && ui.contains("onchange=\"send('SET_DEFAULT_THREADS:' + this.value)\""));
+    assert!(!ui.contains("ENQUEUE_DL:16") && !main_rs.contains("val.get(\"threads\")"));
+    // Settings, its groups and the tab strip share the corner Windows gives the browser window.
+    assert!(ui.contains("--win-r: 8px;") && ui.contains("border-top-left-radius: var(--win-r)") && ui.contains("overflow: hidden; border-radius: var(--win-r); }"));
+    // It can be moved, stays inside the window and below the tab strip.
+    assert!(settings.contains("id=\"st-bar\"") && ui.contains("SETTINGS_TOP = 42") && ui.contains("grip.setPointerCapture(e.pointerId)"));
     // Handlers and renderers look these up by id.
     for id in ["theme-seg", "auto-archive-select", "menu-note", "force-dark-note", "version-badge", "btn-update", "site-toggles-grid",
         "search-engines-list", "userscripts-list", "menu-keys", "dns-grid", "btn-clear-site-data", "btn-reset-settings"] {
