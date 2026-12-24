@@ -1,3 +1,9 @@
+## v2.52.1
+
+### Changed
+- Every corner is 16 px: the browser window, Settings, panels, menus, dialogs, cards and groups. Windows 11 offers only 8 px for a window, so Shunno cuts its own shape and draws the shadow and the smooth edge itself (src/window_shape.rs). Maximized, snapped and full screen windows stay square. The Little Window keeps its Windows title bar and corners. Buttons, fields, tabs and icons keep their size-based corners.
+- The window's edge and the maximize button dim with the page behind Settings and dialogs.
+
 ## v2.52.0
 
 ### Changed

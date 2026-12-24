@@ -15,7 +15,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     --green: #30D158;
     --green-soft: rgba(48, 209, 88, 0.14);
     --orange: #FF9F0A;
-    --win-r: 8px; /* the corner Windows 11 gives every window; Settings uses the same */
+    --win-r: 16px; /* every surface: window, panels, menus, dialogs, cards and groups (window_shape.rs) */
     --red: #FF3B30;
     --text: #1D1D1F;
     --muted: #6E6E73;
@@ -244,7 +244,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     display: flex; align-items: center; justify-content: center; }
   .ext-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 10px; }
   .ext-row:hover { background: rgba(118,118,128,.08); }
-  .ext-row .ic { width: 44px; height: 44px; border-radius: 10px; flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(118,118,128,.12); }
+  .ext-row .ic { width: 44px; height: 44px; border-radius: var(--win-r); flex-shrink: 0; display: flex; align-items: center; justify-content: center; background: rgba(118,118,128,.12); }
   .ext-row .ic img { width: 36px; height: 36px; }
   .ext-row .tx { flex: 1; min-width: 0; }
   .ext-row .nm { font-size: 13px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -404,7 +404,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .engine-menu {
     position: fixed; top: 82px; left: 50%; transform: translateX(-280px);
     background: var(--surface-solid); border: 1px solid var(--border);
-    border-radius: 13px; padding: 6px; min-width: 170px;
+    border-radius: var(--win-r); padding: 6px; min-width: 170px;
     box-shadow: 0 12px 32px rgba(0,0,0,0.20); z-index: 90;
     display: none; flex-direction: column; gap: 3px;
   }
@@ -531,7 +531,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     background: rgba(250, 250, 252, 0.985);
     backdrop-filter: blur(22px) saturate(170%);
     border: 1px solid var(--border);
-    border-radius: 16px;
+    border-radius: var(--win-r);
     box-shadow: 0 18px 48px rgba(0, 0, 0, 0.20), 0 2px 8px rgba(0, 0, 0, 0.06);
     transform-origin: 90% 0;
     animation: popoverIn var(--dur) var(--ease-fluid) both;
@@ -611,7 +611,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #peek-backdrop { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.28); animation: fadeIn var(--dur) var(--ease-fluid) both; }
   body.dark #peek-backdrop { background: rgba(0, 0, 0, 0.45); }
   #peek-frame {
-    position: absolute; border-radius: 14px; background: var(--surface-solid);
+    position: absolute; border-radius: var(--win-r); background: var(--surface-solid);
     box-shadow: 0 24px 70px rgba(0,0,0,0.35), 0 0 0 0.5px rgba(0,0,0,0.12);
     animation: popoverIn var(--dur) var(--ease-fluid) both; transform-origin: 50% 0;
   }
@@ -636,7 +636,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .seg-instant > .seg-thumb { transition: none; }
   .segmented button:active, .seg button:active { transform: scale(0.96); }
   .sheet-scroll .card {
-    background: rgba(118, 118, 128, 0.07); border: none; border-radius: 12px; padding: 11px 12px; margin-bottom: 8px;
+    background: rgba(118, 118, 128, 0.07); border: none; border-radius: var(--win-r); padding: 11px 12px; margin-bottom: 8px;
   }
   body.dark .sheet-scroll .card { background: rgba(255, 255, 255, 0.05); }
   .sheet-scroll .card-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
@@ -658,7 +658,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   body.dark .segmented button.on { background: #636366; }
 
   /* Download rows (Safari downloads list) */
-  .dl-group { border-radius: 12px; background: rgba(118,118,128,0.07); overflow: hidden; }
+  .dl-group { border-radius: var(--win-r); background: rgba(118,118,128,0.07); overflow: hidden; }
   body.dark .dl-group { background: rgba(255,255,255,0.05); }
   .dl-row { display: flex; align-items: center; gap: 10px; padding: 9px 10px; position: relative; }
   .dl-row.done .dl-icon, .dl-row.done .dl-name { cursor: pointer; }
@@ -695,7 +695,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .sheet-head h3 { font-size: 15px; font-weight: 700; letter-spacing: -0.02em; }
   .text-btn { border: none; background: none; color: var(--blue); font-size: 12px; font-weight: 500; cursor: pointer; padding: 3px 4px; border-radius: 6px; }
   .text-btn:hover { background: var(--blue-soft); }
-  .sheet-scroll { overflow-y: auto; padding: 14px; border-radius: 16px; min-height: 0; flex: 1 1 auto; }
+  .sheet-scroll { overflow-y: auto; padding: 14px; border-radius: var(--win-r); min-height: 0; flex: 1 1 auto; }
   .sheet-caret {
     position: absolute; top: -7px; left: var(--caret-left, 380px);
     width: 14px; height: 14px; transform: rotate(45deg);
@@ -705,7 +705,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
 
   .card {
-    background: var(--surface); border-radius: 14px; padding: 12px 13px; margin-bottom: 10px;
+    background: var(--surface); border-radius: var(--win-r); padding: 12px 13px; margin-bottom: 10px;
     border: 1px solid var(--border);
     transition: background 0.24s var(--ease-fluid);
   }
@@ -798,7 +798,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .palette-box {
     width: 520px; max-width: calc(100vw - 28px);
     background: var(--surface-solid); border: 1px solid var(--border);
-    border-radius: 16px; padding: 10px;
+    border-radius: var(--win-r); padding: 10px;
     box-shadow: 0 22px 54px rgba(0, 0, 0, 0.28);
     display: flex; flex-direction: column; gap: 8px;
   }
@@ -847,7 +847,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .snap-flyout {
     position: fixed; top: 36px; right: 10px; z-index: 96;
     display: none; grid-template-columns: repeat(3, 76px); gap: 10px;
-    padding: 12px; border-radius: 14px;
+    padding: 12px; border-radius: var(--win-r);
     background: var(--surface-solid); border: 1px solid var(--border);
     box-shadow: 0 18px 46px rgba(0, 0, 0, 0.24);
   }
@@ -871,7 +871,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #ask-scrim.in { background: rgba(0,0,0,0.22); }
   #ask-card { width: 340px; max-width: calc(100vw - 32px); background: var(--glass); color: var(--text);
     backdrop-filter: saturate(180%) blur(24px); -webkit-backdrop-filter: saturate(180%) blur(24px);
-    border: 1px solid var(--border); border-radius: 14px; box-shadow: 0 18px 50px rgba(0,0,0,0.28);
+    border: 1px solid var(--border); border-radius: var(--win-r); box-shadow: 0 18px 50px rgba(0,0,0,0.28);
     padding: 18px 18px 14px; opacity: 0; transform: translateY(-6px) scale(0.97);
     transition: opacity var(--dur) var(--ease-fluid), transform var(--dur) var(--ease-fluid); user-select: text; }
   #ask-scrim.in #ask-card { opacity: 1; transform: none; }
@@ -881,7 +881,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #ask-scrim.anchored #ask-card { position: absolute; transform-origin: var(--caret-x, 300px) 0; }
   #ask-scrim.anchored #ask-card::before { content: ""; position: absolute; top: -6px; left: var(--caret-left, 300px); width: 12px; height: 12px;
     background: var(--glass); border-left: 1px solid var(--border); border-top: 1px solid var(--border); transform: rotate(45deg); border-radius: 3px 0 0 0; }
-  #ask-card.alert { width: 280px; text-align: center; padding: 20px 16px 16px; border-radius: 16px; }
+  #ask-card.alert { width: 280px; text-align: center; padding: 20px 16px 16px; border-radius: var(--win-r); }
   /* Alerts zoom down into place, as iOS alerts do; popovers keep their drop from the button. */
   #ask-scrim:not(.anchored) #ask-card.alert { transform: scale(1.1); }
   #ask-scrim.in:not(.anchored) #ask-card.alert { transform: none; }
@@ -951,10 +951,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   /* New Tab Favorites (Safari start page). */
   .fav-title { width: 100%; font-size: 15px; font-weight: 700; color: var(--text); margin: 6px 0 10px; }
   .fav-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 14px 10px; width: 100%; }
-  .fav-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px 2px; border-radius: 12px; cursor: pointer;
+  .fav-tile { position: relative; display: flex; flex-direction: column; align-items: center; gap: 7px; padding: 6px 2px; border-radius: var(--win-r); cursor: pointer;
     transition: background var(--dur-fast) var(--ease-fluid); }
   .fav-tile:hover { background: rgba(118,118,128,.10); }
-  .fav-ic { width: 56px; height: 56px; border-radius: 14px; font-size: 22px; box-shadow: 0 1px 2px rgba(0,0,0,.10), 0 4px 12px rgba(0,0,0,.06);
+  .fav-ic { width: 56px; height: 56px; border-radius: var(--win-r); font-size: 22px; box-shadow: 0 1px 2px rgba(0,0,0,.10), 0 4px 12px rgba(0,0,0,.06);
     transition: transform var(--dur) var(--ease-fluid); }
   .fav-tile:hover .fav-ic { transform: scale(1.04); }
   .fav-ic.plus { background: var(--input-bg); color: var(--muted); box-shadow: none; border: 1px dashed rgba(118,118,128,.45); }
@@ -1031,7 +1031,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .sheet-scroll > div > .sheet-head:first-child {
     position: sticky; top: -14px; z-index: 3; margin: -14px -14px 8px; padding: 12px 16px 8px;
     background: rgba(255, 255, 255, 0.9); backdrop-filter: blur(20px) saturate(170%);
-    border-radius: 16px 16px 0 0; transition: box-shadow var(--dur-fast) var(--ease-fluid);
+    border-radius: var(--win-r) var(--win-r) 0 0; transition: box-shadow var(--dur-fast) var(--ease-fluid);
   }
   body.dark .sheet-scroll > div > .sheet-head:first-child { background: rgba(30, 30, 34, 0.9); }
   .sheet-scroll.edge-t > div > .sheet-head:first-child { box-shadow: 0 1px 0 var(--border); }
@@ -1076,12 +1076,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .floating-sheet[data-panel="controls"] { width: 288px; }
   .floating-sheet[data-panel="controls"] .sheet-scroll { padding: 10px; }
   .tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 8px; }
-  .tile { border: none; border-radius: 11px; background: rgba(118,118,128,0.10); color: var(--text); height: 50px; display: flex; flex-direction: column;
+  .tile { border: none; border-radius: var(--win-r); background: rgba(118,118,128,0.10); color: var(--text); height: 50px; display: flex; flex-direction: column;
     align-items: center; justify-content: center; gap: 4px; font-size: 11px; font-weight: 500; cursor: pointer; transition: background 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring); }
   .tile .gl { width: 18px; height: 18px; color: var(--blue); }
   .tile:hover { background: rgba(118,118,128,0.18); } .tile:active { transform: scale(0.95); }
   .tile.on { background: var(--blue); color: #fff; } .tile.on .gl { color: #fff; }
-  .mgroup { background: rgba(118,118,128,0.08); border-radius: 11px; overflow: hidden; margin-bottom: 8px; }
+  .mgroup { background: rgba(118,118,128,0.08); border-radius: var(--win-r); overflow: hidden; margin-bottom: 8px; }
   .mgroup:last-child { margin-bottom: 0; }
   body.dark .mgroup, body.dark .tile:not(.on) { background: rgba(255,255,255,0.07); }
   .mi { display: flex; align-items: center; gap: 10px; width: 100%; height: 34px; padding: 0 10px; border: none; background: transparent; color: var(--text);
@@ -2020,13 +2020,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (!snapNative || maxBtnFade) return;
     sendMaxButton(maxButtonColors());
   }
-  function sendMaxButton(cols, fadeMs) {
+  function sendMaxButton(cols0, fadeMs) {
     const b = document.getElementById('btn-max');
-    if (!b || !cols) return;
+    if (!b || !cols0) return;
+    const cols = cols0.map(c => c.map(v => v * (1 - windowDim)));
     const r = b.getBoundingClientRect();
     const d = window.devicePixelRatio || 1;
     const msg = `MAXBTN:${r.left * d}|${r.top * d}|${r.width * d}|${r.height * d}|${hex(cols[0])}|${hex(cols[1])}|${hex(cols[2])}|${7 * d}|${10 * d}`;
-    lastMaxCols = cols;
+    lastMaxCols = cols0;
     if (msg !== lastMaxBtn) { lastMaxBtn = msg; send(fadeMs ? msg + '|' + fadeMs : msg); }
   }
   // The native button is not part of the page snapshot, so it is faded by hand. A timer run by the
@@ -2057,6 +2058,41 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     setTimeout(() => { if (maxBtnFade === id) { maxBtnFade = null; reportMaxButton(); } }, ms + 400);
   }
   window.addEventListener('resize', () => requestAnimationFrame(reportMaxButton));
+  // Windows draws the maximize button and the window's edge, so the layer that dims the page behind
+  // Settings and dialogs does not reach them. They are told how dark it is while it fades.
+  let windowDim = 0, dimUntil = 0, dimSent = 0;
+  function readDim() {
+    let k = 1;
+    ['drawer', 'peek-backdrop', 'ask-scrim', 'cmd-palette'].forEach(id => {
+      const el = document.getElementById(id);
+      if (!el || !el.offsetWidth) return;
+      const cs = getComputedStyle(el), m = /^rgba\((?:[^,]+,){3} *([\d.]+)\)$/.exec(cs.backgroundColor);
+      if (m) k *= 1 - m[1] * cs.opacity;
+    });
+    return 1 - k;
+  }
+  function followDim() {
+    const step = () => {
+      const more = performance.now() < dimUntil, d = readDim();
+      if (d !== windowDim) { windowDim = d; if (!maxBtnFade) reportMaxButton(); }
+      // The edge is redrawn as a whole: in steps of 3 percent while it fades, exact at the end.
+      const v = Math.round((more ? Math.round(d / 0.03) * 0.03 : d) * 255);
+      if (v !== dimSent) { dimSent = v; send('DIM:' + v); }
+      if (more) requestAnimationFrame(step); else dimUntil = 0;
+    };
+    const idle = !dimUntil;
+    dimUntil = performance.now() + 420;
+    if (idle) requestAnimationFrame(step);
+  }
+  document.addEventListener('DOMContentLoaded', () => {
+    const seen = new WeakSet(), mo = new MutationObserver(() => { watch(); followDim(); });
+    const watch = () => ['drawer', 'floating-sheet', 'peek-layer', 'ask-scrim', 'cmd-palette'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el && !seen.has(el)) { seen.add(el); mo.observe(el, { attributes: true, attributeFilter: ['class'] }); }
+    });
+    watch();
+    mo.observe(document.body, { childList: true });
+  });
   function cancelSnapHover() {
     scheduleSnapClose();
   }

@@ -1,7 +1,8 @@
-# Shunno Browser — Architecture Overview (`v2.52.0`)
+# Shunno Browser — Architecture Overview (`v2.52.1`)
 
 ## 1. Process & Window Model
 - **Window & Event Loop (`tao`):** Native Win32 window hosting two child `wry` Edge WebView2 surfaces (`chrome_wv` and active `BrowserTab.webview`).
+- **Window shape (`window_shape.rs`):** a region cuts the browser window to 16 px corners. Such a window gets no shadow from Windows and has stepped edges, so four thin click-through windows directly behind it draw the shadow and the partly covered pixels. No region while maximized, snapped or full screen.
 - **Panels over the page (`layout_webviews`):** WebView2 child windows do not blend over each other, so while a panel (menu, Settings, Bookmarks and History, Downloads), a menu, the palette or a sheet is open the toolbar web view is stretched over the whole window and draws the panel as a floating popover; the tab keeps its size underneath. When it closes the toolbar view shrinks back to the bar.
 
 ## 2. Module Layout
