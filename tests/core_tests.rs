@@ -2,6 +2,8 @@
 
 #[path = "../src/state.rs"]
 mod state;
+#[path = "../src/window_shape.rs"]
+mod window_shape;
 #[path = "../src/sanitizer.rs"]
 mod sanitizer;
 #[path = "../src/userscripts.rs"]
@@ -1458,8 +1460,8 @@ fn the_menu_is_short_and_settings_has_sections() {
     let main_rs = include_str!("../src/main.rs");
     assert!(main_rs.contains("strip_prefix(\"SET_DEFAULT_THREADS:\")") && ui.contains("onchange=\"send('SET_DEFAULT_THREADS:' + this.value)\""));
     assert!(!ui.contains("ENQUEUE_DL:16") && !main_rs.contains("val.get(\"threads\")"));
-    // Settings, its groups and the tab strip share the corner Windows gives the browser window.
-    assert!(ui.contains("--win-r: 8px;") && ui.contains("border-top-left-radius: var(--win-r)") && ui.contains("overflow: hidden; border-radius: var(--win-r); }"));
+    // Every surface has the corner of the browser window, which is 16 px.
+    assert!(ui.contains("--win-r: 16px;") && window_shape::RADIUS == 16.0 && ui.matches("border-radius: var(--win-r)").count() >= 18);
     // It can be moved, stays inside the window and below the tab strip.
     assert!(settings.contains("id=\"st-bar\"") && ui.contains("SETTINGS_TOP = 42") && ui.contains("grip.setPointerCapture(e.pointerId)"));
     // Handlers and renderers look these up by id.
@@ -2111,4 +2113,55 @@ fn plain_text_fetch_rules_are_replaced_while_streaming() {
     assert!(p.contains("new TransformStream(") && js.contains("return replaceFetchResponseFn(true, ...args);"));
     // Without uBlock's helpers it is left out.
     assert!(!scriptlets::page_script("example.com", "x();").unwrap().contains("TransformStream"));
+}
+
+#[test]
+fn window_corners_are_round_and_smooth() {
+    use window_shape::{coverage, halo_pixels, insets, strips};
+    for r in [16, 20, 24, 32] {
+        let ins = insets(r);
+        // Symmetric about the diagonal, never growing downwards, and the window is whole after r rows.
+        assert_eq!(ins.len(), r as usize);
+        assert!(ins.windows(2).all(|p| p[0] >= p[1]) && ins[0] > r / 2 && ins[r as usize - 1] <= 1, "{ins:?}");
+        for x in 0..r { for y in 0..r { assert_eq!(coverage(x, y, r), coverage(y, x, r)); } }
+    }
+    assert_eq!((window_shape::under(0x00FF_FFFF, 0), window_shape::under(0x00FF_FFFF, 255), window_shape::under(0x0010_80FF, 128)), (0x00FF_FFFF, 0, 0x0008_407F));
+    let (w, h, m, r) = (200, 150, 30, 16);
+    let tw = (w + 2 * m) as usize;
+    let mut px = vec![0u32; tw * (h + 2 * m) as usize];
+    halo_pixels(&mut px, (0, 0, w + 2 * m, h + 2 * m), w, h, m, r, 7, 0x00FF_FFFF, 0x0000_00FF, 1.0);
+    let at = |x: i32, y: i32| px[(y + m) as usize * tw + (x + m) as usize];
+    // The four strips together are the same picture as one piece, without overlap.
+    let mut joined = vec![0u32; px.len()];
+    let mut hit = vec![0u8; px.len()];
+    for (sx, sy, sw, sh) in strips(w, h, m, r) {
+        let mut part = vec![0u32; (sw * sh) as usize];
+        halo_pixels(&mut part, (sx, sy, sw, sh), w, h, m, r, 7, 0x00FF_FFFF, 0x0000_00FF, 1.0);
+        for y in 0..sh { for x in 0..sw {
+            let i = (sy + y) as usize * tw + (sx + x) as usize;
+            joined[i] = part[(y * sw + x) as usize];
+            hit[i] += 1;
+        } }
+    }
+    assert!(joined == px && hit.iter().all(|n| *n <= 1));
+    // Straight sides are copied, not computed: mirrored left and right, and equal along the side.
+    for y in -m..h + m { for x in -m..w / 2 { assert_eq!(at(x, y), at(w - 1 - x, y), "({x}, {y})"); } }
+    assert!((r + 8..h - r).all(|y| at(-3, y) == at(-3, r + 7)) && (r..w - r).all(|x| at(x, h + 4) == at(r, h + 4)));
+    let alpha = |x: i32, y: i32| at(x, y) >> 24;
+    assert_eq!(at(100, 75), 0, "nothing is drawn where the browser window is");
+    assert_eq!((alpha(-m, -m), alpha(w + m - 1, -m)), (0, 0), "the shadow ends before the border of its window");
+    assert!(alpha(100, h + 2) > alpha(100, h + 12) && alpha(100, h + 12) > alpha(100, h + 25));
+    // Every pixel the region leaves out of the window's square is drawn, and none is over-bright.
+    for y in 0..r { for x in 0..insets(r)[y as usize] {
+        assert!(alpha(x, y) > 0, "({x}, {y})");
+        let p = at(x, y);
+        assert!([p & 255, (p >> 8) & 255, (p >> 16) & 255].iter().all(|c| *c <= p >> 24), "premultiplied");
+    } }
+    // The bottom corner takes the bottom colour (red here), left and right alike.
+    let e = insets(r)[4] - 1;
+    let p = at(e, h - 5);
+    assert!((p >> 16) & 255 > 0 && p & 255 == 0);
+    assert_eq!(at(e, h - 5), at(w - 1 - e, h - 5));
+    // A window too small for its corners is left alone.
+    halo_pixels(&mut px, (0, 0, 80, 80), 20, 20, m, r, 7, 0, 0, 1.0);
 }
