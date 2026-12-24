@@ -2117,7 +2117,7 @@ fn plain_text_fetch_rules_are_replaced_while_streaming() {
 
 #[test]
 fn window_corners_are_round_and_smooth() {
-    use window_shape::{coverage, halo_pixels, insets};
+    use window_shape::{coverage, halo_pixels, insets, strips};
     for r in [16, 20, 24, 32] {
         let ins = insets(r);
         // Symmetric about the diagonal, never growing downwards, and the window is whole after r rows.
@@ -2129,7 +2129,20 @@ fn window_corners_are_round_and_smooth() {
     let (w, h, m, r) = (200, 150, 30, 16);
     let tw = (w + 2 * m) as usize;
     let mut px = vec![0u32; tw * (h + 2 * m) as usize];
-    halo_pixels(&mut px, w, h, m, r, 7, 0x00FF_FFFF, 0x0000_00FF, 1.0);
+    halo_pixels(&mut px, (0, 0, w + 2 * m, h + 2 * m), w, h, m, r, 7, 0x00FF_FFFF, 0x0000_00FF, 1.0);
+    // The four strips together are the same picture as one piece, without overlap.
+    let mut joined = vec![0u32; px.len()];
+    let mut hit = vec![0u8; px.len()];
+    for (sx, sy, sw, sh) in strips(w, h, m, r) {
+        let mut part = vec![0u32; (sw * sh) as usize];
+        halo_pixels(&mut part, (sx, sy, sw, sh), w, h, m, r, 7, 0x00FF_FFFF, 0x0000_00FF, 1.0);
+        for y in 0..sh { for x in 0..sw {
+            let i = (sy + y) as usize * tw + (sx + x) as usize;
+            joined[i] = part[(y * sw + x) as usize];
+            hit[i] += 1;
+        } }
+    }
+    assert!(joined == px && hit.iter().all(|n| *n <= 1));
     let at = |x: i32, y: i32| px[(y + m) as usize * tw + (x + m) as usize];
     let alpha = |x: i32, y: i32| at(x, y) >> 24;
     assert_eq!(at(100, 75), 0, "nothing is drawn where the browser window is");
@@ -2147,5 +2160,5 @@ fn window_corners_are_round_and_smooth() {
     assert!((p >> 16) & 255 > 0 && p & 255 == 0);
     assert_eq!(at(e, h - 5), at(w - 1 - e, h - 5));
     // A window too small for its corners is left alone.
-    halo_pixels(&mut px, 20, 20, m, r, 7, 0, 0, 1.0);
+    halo_pixels(&mut px, (0, 0, 80, 80), 20, 20, m, r, 7, 0, 0, 1.0);
 }

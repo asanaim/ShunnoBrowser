@@ -2,8 +2,9 @@
 //!
 //! Windows 11 rounds a window at 8 px and offers no other size, so the window is cut with a region.
 //! A region has hard (stepped) edges, and Windows draws no shadow for a window that has one. Both
-//! come from a second, click-through window directly behind: it holds the shadow and the partly
-//! covered pixels along the arcs, which makes them smooth. Maximized, snapped and full screen
+//! come from four thin, click-through windows directly behind (one per side; a single one as large as
+//! the browser window doubled the cost of resizing): they hold the shadow and the partly covered
+//! pixels along the arcs, which makes them smooth. Maximized, snapped and full screen
 //! windows are square, as in Windows itself.
 
 /// Corner radius in logical px; `--win-r` in ui_chrome.rs is the same.
@@ -41,11 +42,19 @@ fn shade(near: f32) -> f32 {
     0.30 * n * n * n + 0.05 * n
 }
 
-/// Premultiplied BGRA pixels of the window behind: `w` by `h` is the browser window, `m` the margin
-/// on every side. `top` and `bottom` are the colours (0x00BBGGRR) that meet at the corners.
-pub fn halo_pixels(px: &mut [u32], w: i32, h: i32, m: i32, r: i32, drop: i32, top: u32, bottom: u32, strength: f32) {
-    let (tw, th) = (w + 2 * m, h + 2 * m);
-    if w < 2 * r || h < 2 * r || px.len() < (tw as usize) * (th as usize) {
+/// The four strips (x, y, width, height) around a `w` by `h` window with margin `m`, from the outer
+/// corner of the margin: top and bottom hold the arcs, left and right the straight sides.
+pub fn strips(w: i32, h: i32, m: i32, r: i32) -> [(i32, i32, i32, i32); 4] {
+    let (tw, side) = (w + 2 * m, h - 2 * r);
+    [(0, 0, tw, m + r), (0, m + h - r, tw, m + r), (0, m + r, m, side), (m + w, m + r, m, side)]
+}
+
+/// Premultiplied BGRA pixels of one strip: `w` by `h` is the browser window, `m` the margin on every
+/// side. Pixels the browser window covers are left as they are. `top` and `bottom` are the colours (0x00BBGGRR) that meet at the corners.
+#[allow(clippy::too_many_arguments)]
+pub fn halo_pixels(px: &mut [u32], strip: (i32, i32, i32, i32), w: i32, h: i32, m: i32, r: i32, drop: i32, top: u32, bottom: u32, strength: f32) {
+    let (ox, oy, sw, sh) = strip;
+    if w < 2 * r || h < 2 * r || sw <= 0 || sh <= 0 || px.len() < (sw as usize) * (sh as usize) {
         return;
     }
     let reach = (m - drop).max(1) as f32;
@@ -57,16 +66,16 @@ pub fn halo_pixels(px: &mut [u32], w: i32, h: i32, m: i32, r: i32, drop: i32, to
         (ax * ax + ay * ay).sqrt() - fr
     };
     let ins = insets(r);
-    for ty in 0..th {
-        let y = ty - m;
-        let row = &mut px[(ty * tw) as usize..((ty + 1) * tw) as usize];
+    for sy in 0..sh {
+        let y = oy + sy - m;
+        let row = &mut px[(sy * sw) as usize..((sy + 1) * sw) as usize];
         // What the browser window itself covers is never seen: skip it.
         let hidden = if y < 0 || y >= h { 0..0 } else {
             let i = ins.get(y.min(h - 1 - y) as usize).copied().unwrap_or(0);
             (m + i)..(m + w - i)
         };
-        let mut tx = 0;
-        while tx < tw {
+        let mut tx = ox;
+        while tx < ox + sw {
             if tx == hidden.start && hidden.end > hidden.start {
                 tx = hidden.end;
                 continue;
@@ -86,7 +95,7 @@ pub fn halo_pixels(px: &mut [u32], w: i32, h: i32, m: i32, r: i32, drop: i32, to
                 a = c + a * (1.0 - c);
             }
             let q = |v: f32| (v + 0.5) as u32;
-            row[tx as usize] = q(a * 255.0) << 24 | q(rd) << 16 | q(g) << 8 | q(b);
+            row[(tx - ox) as usize] = q(a * 255.0) << 24 | q(rd) << 16 | q(g) << 8 | q(b);
             tx += 1;
         }
     }
@@ -117,7 +126,7 @@ mod native {
     #[derive(Clone, Copy, Default)]
     struct Shape {
         main: isize,
-        halo: isize,
+        halo: [isize; 4],
         /// Size and radius of the region in force; radius 0: none.
         cut: (i32, i32, i32),
         drawn: Drawn,
@@ -164,11 +173,11 @@ mod native {
                 const UNCLOAKED: u32 = 0x8018;
                 SetWinEventHook(CLOAKED, UNCLOAKED, None, Some(on_cloak), GetCurrentProcessId(), 0, 0 /* WINEVENT_OUTOFCONTEXT */);
             });
-            let halo = CreateWindowExW(
+            let halo = [(); 4].map(|_| CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, inst, None,
-            );
-            SHAPES.with(|s| s.borrow_mut().push(Shape { main: main.0, halo: halo.0, active: true, top: bottom, bottom, ..Default::default() }));
+            ).0);
+            SHAPES.with(|s| s.borrow_mut().push(Shape { main: main.0, halo, active: true, top: bottom, bottom, ..Default::default() }));
         }
         update(main, false);
     }
@@ -181,7 +190,9 @@ mod native {
         if let Some(s) = s {
             unsafe {
                 let _ = KillTimer(main, TIMER);
-                let _ = DestroyWindow(HWND(s.halo));
+                for h in s.halo {
+                    let _ = DestroyWindow(HWND(h));
+                }
             }
         }
     }
@@ -251,8 +262,13 @@ mod native {
 
     /// Bring the region and the shadow in line with the window: call after anything about it changed.
     pub fn update(main: HWND, fullscreen: bool) {
+        let t = std::time::Instant::now();
+        update0(main, fullscreen);
+        let us = t.elapsed().as_micros();
+        if us > 500 { use std::io::Write; if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open("out/shape.txt") { let _ = writeln!(f, "{us}"); } }
+    }
+    pub fn update0(main: HWND, fullscreen: bool) {
         let Some(s) = get(main) else { return };
-        let halo = HWND(s.halo);
         unsafe {
             let mut rc = RECT::default();
             if GetWindowRect(main, &mut rc).is_err() {
@@ -269,7 +285,9 @@ mod native {
                     // Noted first: SetWindowRgn sends the messages that lead back here.
                     put(main, |s| s.cut = cut);
                     // The system owns the region after this call.
-                    SetWindowRgn(main, if round { region(w, h, r) } else { HRGN::default() }, true);
+                    // Not redrawn by it: that repaints every page view too. Only our own edge is.
+                    SetWindowRgn(main, if round { region(w, h, r) } else { HRGN::default() }, false);
+                    let _ = InvalidateRect(main, None, false);
                 }
             }
             let mut cloaked = 0u32;
@@ -280,7 +298,9 @@ mod native {
                 }
                 if s.shown || s.waiting {
                     put(main, |s| { s.shown = false; s.waiting = false; });
-                    let _ = ShowWindow(halo, SW_HIDE);
+                    for h in s.halo {
+                        let _ = ShowWindow(HWND(h), SW_HIDE);
+                    }
                 }
                 return;
             }
@@ -293,15 +313,26 @@ mod native {
             }
             let (m, drop) = ((REACH * scale).round() as i32, (DROP * scale).round() as i32);
             let now = Drawn { w, h, r, top: s.top, bottom: under(s.bottom, s.dim), active: s.active };
-            if now != s.drawn && draw(halo, &rc, m, drop, &now) {
-                put(main, |s| s.drawn = now);
+            let parts = strips(w, h, m, r);
+            if now != s.drawn {
+                let ok = s.halo.iter().zip(parts).all(|(&halo, part)| draw(HWND(halo), &rc, part, m, drop, &now));
+                put(main, |s| s.drawn = if ok { now } else { Drawn::default() });
             }
-            let _ = SetWindowPos(halo, main, rc.left - m, rc.top - m, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+            // All four in one step, directly behind the browser window.
+            let Ok(mut batch) = BeginDeferWindowPos(4) else { return };
+            for (&halo, (x, y, _, _)) in s.halo.iter().zip(parts) {
+                let flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
+                match DeferWindowPos(batch, HWND(halo), main, rc.left - m + x, rc.top - m + y, 0, 0, flags) {
+                    Ok(b) => batch = b,
+                    Err(_) => return,
+                }
+            }
+            let _ = EndDeferWindowPos(batch);
         }
     }
 
-    unsafe fn draw(halo: HWND, rc: &RECT, m: i32, drop: i32, d: &Drawn) -> bool {
-        let size = SIZE { cx: d.w + 2 * m, cy: d.h + 2 * m };
+    unsafe fn draw(halo: HWND, rc: &RECT, strip: (i32, i32, i32, i32), m: i32, drop: i32, d: &Drawn) -> bool {
+        let size = SIZE { cx: strip.2, cy: strip.3 };
         let screen = GetDC(None);
         let mem = CreateCompatibleDC(screen);
         let info = BITMAPINFO {
@@ -321,9 +352,9 @@ mod native {
             if !bits.is_null() {
                 // New DIB sections are zeroed: everything not written is transparent.
                 let px = std::slice::from_raw_parts_mut(bits as *mut u32, size.cx as usize * size.cy as usize);
-                halo_pixels(px, d.w, d.h, m, d.r, drop, d.top, d.bottom, if d.active { 1.0 } else { 0.6 });
+                halo_pixels(px, strip, d.w, d.h, m, d.r, drop, d.top, d.bottom, if d.active { 1.0 } else { 0.6 });
                 let old = SelectObject(mem, bmp);
-                let at = POINT { x: rc.left - m, y: rc.top - m };
+                let at = POINT { x: rc.left - m + strip.0, y: rc.top - m + strip.1 };
                 let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
                 ok = UpdateLayeredWindow(halo, screen, Some(&at), Some(&size), mem, Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok();
                 SelectObject(mem, old);
