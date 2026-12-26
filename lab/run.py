@@ -13,6 +13,7 @@ let fb=[],tot=[];for(let i=0;i<25;i++){t=performance.now();const r=await fetch('
 fb.sort((a,b)=>a-b);tot.sort((a,b)=>a-b);R.post_first_byte=fb[12];R.post_total=tot[12];
 t=performance.now();const r=await fetch('/big');const rd=r.body.getReader();let n=0;for(;;){const x=await rd.read();if(x.done)break;n+=x.value.length}R.big200MB=performance.now()-t;return R}
 </script>'''
+HITS=[]
 BLK=os.urandom(1<<20)
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
@@ -22,6 +23,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if s.path.startswith('/big'):
             s.send_response(200);s.send_header('Content-Type','video/mp4');s.send_header('Content-Length',str(200<<20));s.end_headers()
             for _ in range(200): s.wfile.write(BLK)
+        elif s.path.startswith('/w'): HITS.append((s.path,time.time())); s.o(b'<title>wake</title><h1>wake</h1>','text/html')
         elif s.path=='/': s.o(PAGE,'text/html')
         else: s.o(b'x'*900)
     def do_POST(s):
@@ -150,6 +152,7 @@ def mem(label,names):
     print(f'MEM {label}: {best[0]/1048576:.0f} MB private in RAM, {best[2]/1048576:.0f} MB reserved in all, {best[1]} processes'); return best
 SH=('new.exe','msedgewebview2.exe')
 URLS=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://www.youtube.com/watch?v=kJQP7kiw5Fk','https://www.thedailystar.net/','https://www.prothomalo.com/','https://news.ycombinator.com/']
+WAKE='http://bench.test:8088/w'
 def shot(n): time.sleep(.8); ImageGrab.grab().save(f'out/{n}.png')
 def lab(**k):
     for a,v in k.items(): open(f'lab_{a}.txt','w').write(str(v))
@@ -174,7 +177,7 @@ with sync_playwright() as p:
             if bar: return b,bar
             time.sleep(1)
     b,bar=conn(); mem('Shunno, one empty tab',SH)
-    for u in URLS: bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',u); time.sleep(7)
+    for u in [WAKE]+URLS: bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',u); time.sleep(7)
     t=ptabs(b); print('open',list(t))
     f=lambda s:next(q for k,q in ptabs(b).items() if s in k)
     f('wikipedia').evaluate("scrollTo(0,6000);sessionStorage.setItem('shunnotest','kept')")
@@ -200,7 +203,7 @@ with sync_playwright() as p:
     if 'w' not in globals():
         b.close(); b,bar=conn(); print('after a new connection',[k for k in ptabs(b)]); w=f('wikipedia')
     print('wikipedia back after s',round(time.time()-t0,2)); time.sleep(2); print('scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')")); shot('m_back'); print(st(bar)[wi])
-    w.evaluate("sessionStorage.clear();scrollTo(0,0);location.reload()"); time.sleep(4); w=f('wikipedia'); print('after a reload: scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')"),'(0 and None: restored only once)')
+    w.evaluate("sessionStorage.clear();scrollTo(0,0);setTimeout(()=>location.reload(),50)"); time.sleep(8); w=f('wikipedia'); print('after a reload: scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')"),'(0 and None: restored only once)')
     di=[i for i,x in enumerate(st(bar)) if 'threading' in x[1].lower() or 'docs.python' in x[1].lower()]; print('python tab',di)
     if di:
         bar.evaluate(f"send('SWITCH_TAB:{di[0]}')"); time.sleep(4); print('at',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(4); print('back to',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(2); print('back again',f('docs.python').url)
@@ -209,7 +212,15 @@ with sync_playwright() as p:
     yi=[i for i,x in enumerate(st(bar)) if 'YouTube' in x[1] or 'youtube' in x[1].lower() or 'Despacito' in x[1]]; print('yt',yi)
     if yi: bar.evaluate(f"send('SWITCH_TAB:{yi[0]}')"); time.sleep(8); shot('m_yt'); print('yt url',f('youtube').url)
     ads=[]; g=f('youtube') if yi else w; g.on('response',lambda x:ads.append((x.url[8:40],x.status))); g.evaluate("fetch('https://googleads.g.doubleclick.net/pagead/id',{mode:'no-cors'}).catch(()=>0)"); time.sleep(2); print('blocking works in a tab loaded again',[a for a in ads if 'doubleclick' in a[0]])
-    b.close(); print('running',subprocess.run('tasklist /FI "IMAGENAME eq new.exe"',capture_output=True,text=True).stdout[-90:]); kill()
+    lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b.close(); print('running',subprocess.run('tasklist /FI "IMAGENAME eq new.exe"',capture_output=True,text=True).stdout[-90:]); kill()
+    # How long until a tab asks its server for the page, with no debugger attached: loaded again, and simply new
+    shunno('','ui_k'); time.sleep(20); b,bar=conn()
+    for k in range(6): bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',WAKE+'?'+str(k)); time.sleep(2)
+    bar.evaluate('send("NAV_NEW_TAB:https://example.com/")'); time.sleep(4); b.close(); lab(LOW=1,PAUSE=1); time.sleep(20); lab(UNLOAD=1); time.sleep(15); lab(LOW=999999,PAUSE=999999,UNLOAD=999999)
+    b,bar=conn(); print('before',st(bar),len(ptabs(b))); HITS.clear()
+    t0=time.time(); bar.evaluate("[0,1,2,3].forEach(k=>setTimeout(()=>{send('SWITCH_TAB:'+(k+1))},4000+k*5000))"); b.close(); time.sleep(26); print('loaded again: request after s',[round(t-t0-4-5*k,2) for k,(u,t) in enumerate(HITS)],[u for u,_ in HITS])
+    b,bar=conn(); HITS.clear(); t0=time.time(); bar.evaluate("[0,1,2,3].forEach(k=>setTimeout(()=>{send('NAV_NEW_TAB:'+'"+WAKE+"?n'+k)},4000+k*5000))"); b.close(); time.sleep(26); print('new tab: request after s',[round(t-t0-4-5*k,2) for k,(u,t) in enumerate(HITS)])
+    kill()
     # Brave, Edge: the same ten pages
     for name,exe,ns in(('Brave',next(iter(glob.glob('C:/Program Files*/BraveSoftware/Brave-Browser/Application/brave.exe')),None),('brave.exe',)),('Edge',next(iter(glob.glob('C:/Program Files*/Microsoft/Edge/Application/msedge.exe')),None),('msedge.exe',))):
         if not exe: print(name,'missing'); continue
