@@ -192,18 +192,21 @@ with sync_playwright() as p:
         lab(PAUSE=1); time.sleep(25); mem('Shunno, background tabs paused',SH)
         lab(UNLOAD=1); time.sleep(25); mem('Shunno, background tabs unloaded',SH); shot('m_unloaded')
         lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b,bar=conn(); print('still loaded',[k for k in ptabs(b) if k.startswith('http')]); s=st(bar); print(s)
-        wi=0; t0=time.time(); bar.evaluate(f"send('SWITCH_TAB:{wi}')")
-        time.sleep(9); w=f('bench.test'); print('scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')")); shot('m_back')
-        w.evaluate("sessionStorage.clear();scrollTo(0,0);setTimeout(()=>location.reload(),50)"); time.sleep(8); w=f('bench.test'); shot('m_top'); print('after a reload: scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')"),'(0 and None: restored only once)')
-        di=[i for i,x in enumerate(st(bar)) if 'threading' in x[1].lower() or 'docs.python' in x[1].lower()]; print('python tab',di)
-        if di:
-            bar.evaluate(f"send('SWITCH_TAB:{di[0]}')"); time.sleep(4); print('at',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(4); print('back to',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(2); print('back again',f('docs.python').url)
-            f('docs.python').evaluate("location.href='https://docs.python.org/3/library/os.html'"); time.sleep(3); bar.evaluate("send('BACK')"); time.sleep(3); print('forward then back',f('docs.python').url)
-        bar.evaluate(f"send('SWITCH_TAB:{mi}')"); time.sleep(1.5); print('typed text',f('developer.mozilla').evaluate("document.getElementById('zz').value"))
-        yi=[i for i,x in enumerate(st(bar)) if 'YouTube' in x[1] or 'youtube' in x[1].lower() or 'Despacito' in x[1]]; print('yt',yi)
-        if yi: bar.evaluate(f"send('SWITCH_TAB:{yi[0]}')"); time.sleep(8); shot('m_yt'); print('yt url',f('youtube').url)
-        ads=[]; g=f('youtube') if yi else w; g.on('response',lambda x:ads.append((x.url[8:40],x.status))); g.evaluate("fetch('https://googleads.g.doubleclick.net/pagead/id',{mode:'no-cors'}).catch(()=>0)"); time.sleep(2); print('blocking works in a tab loaded again',[a for a in ads if 'doubleclick' in a[0]])
-        lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b.close(); print('running',subprocess.run('tasklist /FI "IMAGENAME eq new.exe"',capture_output=True,text=True).stdout[-90:]); kill()
+        def go(cmd,wait=5):
+            global b,bar
+            bar.evaluate("c=>{setTimeout(()=>send(c),1200)}",cmd); b.close(); time.sleep(1.2+wait); b,bar=conn()
+        def step(n,fn):
+            try: print(n,fn())
+            except Exception as x: print(n,'FAILED',repr(x)[:160])
+        ix=lambda *q:[i for i,x in enumerate(st(bar)) if any(z in x[1].lower() for z in q)][0]
+        go('SWITCH_TAB:0'); shot('m_back'); step('scroll, session',lambda:f('bench.test').evaluate("[scrollY,sessionStorage.getItem('shunnotest')]"))
+        f('bench.test').evaluate("sessionStorage.clear();scrollTo(0,0);setTimeout(()=>location.reload(),50);0"); time.sleep(4); shot('m_top'); step('after a reload (0 and None: restored once only)',lambda:f('bench.test').evaluate("[scrollY,sessionStorage.getItem('shunnotest')]"))
+        go(f"SWITCH_TAB:{ix('threading')}"); step('at',lambda:f('docs.python').url); go('BACK',4); step('back to',lambda:f('docs.python').url); go('BACK',3); step('back again',lambda:f('docs.python').url)
+        f('docs.python').evaluate("setTimeout(()=>{location.href='https://docs.python.org/3/library/os.html'},50);0"); time.sleep(4); go('BACK',4); step('a new page, then back',lambda:f('docs.python').url)
+        go(f"SWITCH_TAB:{ix('javascript')}",2); step('typed text',lambda:f('developer.mozilla').evaluate("document.getElementById('zz').value"))
+        go(f"SWITCH_TAB:{ix('despacito','youtube')}",9); shot('m_yt'); g=f('youtube'); step('yt',lambda:[g.url,g.title()])
+        ads=[]; g.on('response',lambda x:ads.append((x.url[8:40],x.status))); g.evaluate("fetch('https://googleads.g.doubleclick.net/pagead/id',{mode:'no-cors'}).catch(()=>0);0"); time.sleep(2); print('blocking in a tab loaded again',[a for a in ads if 'doubleclick' in a[0]])
+        go('NEW_WINDOW',4); print('second window, still running',len(tree(('new.exe',)))); kill()
     except Exception:
         import traceback; traceback.print_exc()
     # HOWLONG a tab asks its server for the page, with no debugger attached: loaded again, and simply new
@@ -215,7 +218,7 @@ with sync_playwright() as p:
     b,bar=conn(); HITS.clear(); t0=time.time(); bar.evaluate("[0,1,2,3].forEach(k=>setTimeout(()=>{send('NAV_NEW_TAB:'+'"+WAKE+"?n'+k)},4000+k*5000))"); b.close(); time.sleep(26); print('new tab: request after s',[round(t-t0-4-5*k,2) for k,(u,t) in enumerate(HITS)])
     kill()
     # Brave, Edge: the same ten pages
-    for name,exe,ns in(('Brave',next(iter(glob.glob('C:/Program Files*/BraveSoftware/Brave-Browser/Application/brave.exe')),None),('brave.exe',)),('Edge',next(iter(glob.glob('C:/Program Files*/Microsoft/Edge/Application/msedge.exe')),None),('msedge.exe',))):
+    for name,exe,ns in(('Brave',next(iter([x for d in(os.environ['PROGRAMFILES'],os.environ['PROGRAMFILES(X86)'],os.environ['LOCALAPPDATA']) for x in glob.glob(d+'/BraveSoftware/Brave-Browser/Application/**/brave.exe',recursive=True)]),None),('brave.exe',)),):
         if not exe: print(name,'missing'); continue
         kill(); prof=os.path.abspath('prof_'+name); subprocess.Popen([exe,'--remote-debugging-port=9222','--user-data-dir='+prof,'--no-first-run','--no-default-browser-check','about:blank']); wait(9222); time.sleep(40 if name=='Brave' else 8)
         mem(name+', one empty tab',ns); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); c=b.contexts[0]
@@ -225,35 +228,3 @@ with sync_playwright() as p:
             except Exception as e: print(name,u,str(e)[:60])
             time.sleep(7)
         b.close(); time.sleep(30); mem(name+', 10 tabs, all awake',ns); kill()
-# Servo
-def api(u): return json.load(urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'lab'}),timeout=60))
-try:
-    rel=[x for x in api('https://api.github.com/repos/servo/servo/releases?per_page=12') if not x['draft']]
-    print('servo releases',[(x['tag_name'],x['published_at'][:10]) for x in rel][:6])
-    hit=next((x,a) for x in rel for a in x['assets'] if 'windows' in a['name'].lower() and a['name'].endswith(('.zip','.exe')))
-    print('servo asset',hit[0]['tag_name'],[(a['name'],a['size']>>20) for a in hit[0]['assets'] if 'windows' in a['name'].lower()])
-    a=next((a for a in hit[0]['assets'] if 'windows' in a['name'].lower() and a['name'].endswith('.zip')),hit[1]); os.makedirs('servo',exist_ok=True); fn='servo/'+a['name']; urllib.request.urlretrieve(a['browser_download_url'],fn)
-    if fn.endswith('.zip'):
-        import zipfile; zipfile.ZipFile(fn).extractall('servo')
-    else: subprocess.run([os.path.abspath(fn),'/S','/quiet','/norestart'],timeout=240)
-    ex=[x for x in glob.glob('servo/**/*.exe',recursive=True)+glob.glob('C:/Program Files*/Servo/**/*.exe',recursive=True)+glob.glob(os.environ['LOCALAPPDATA']+'/**/servo*.exe',recursive=True) if re.search(r'servo(shell)?\.exe$',x,re.I)]
-    print('servo exe',ex,[round(sum(os.path.getsize(os.path.join(d,f)) for d,_,fs in os.walk(os.path.dirname(x)) for f in fs)/1048576) for x in ex],'MB on disk')
-    exe=os.path.abspath(ex[0]); nm=(os.path.basename(exe).lower(),)
-    log=open('out/servo_log.txt','w'); pr=subprocess.Popen([exe,'--webdriver=7000','about:blank'],stdout=log,stderr=log); time.sleep(12); print('servo runs',pr.poll())
-    def wd(m,u,d=None):
-        q=urllib.request.Request('http://127.0.0.1:7000'+u,method=m,data=None if d is None else json.dumps(d).encode(),headers={'Content-Type':'application/json'}); return json.load(urllib.request.urlopen(q,timeout=45))['value']
-    mem('Servo, one empty tab',nm); sid=wd('POST','/session',{'capabilities':{}})['sessionId']; S0='/session/'+sid
-    for k,u in enumerate(URLS):
-        try:
-            if k: h=wd('POST',S0+'/window/new',{'type':'tab'}); wd('POST',S0+'/window',{'handle':h['handle']})
-            t0=time.time()
-            try: wd('POST',S0+'/url',{'url':u})
-            except Exception as e: print('  servo load',u,str(e)[:70])
-            dt=time.time()-t0; time.sleep(5); r=wd('POST',S0+'/execute/sync',{'script':"var v=document.querySelector('video');return [document.title,document.body?document.body.innerText.length:0,document.images.length,v?[v.readyState,v.currentTime,String(v.error&&v.error.code)]:null,typeof WebAssembly,!!window.MediaSource]",'args':[]}); print('  servo',u[8:40],round(dt,1),'s',r)
-            if k in(0,1,3,6,8): open(f'out/s{k}.png','wb').write(base64.b64decode(wd('GET',S0+'/screenshot')))
-        except Exception as e: print('  servo FAIL',u,str(e)[:120],'exit',pr.poll())
-        if pr.poll() is not None: print('servo ended at',u,pr.poll()); break
-    if pr.poll() is None: time.sleep(30); mem('Servo, 10 tabs',nm); shot('s_window')
-    pr.kill()
-except Exception as e:
-    import traceback; traceback.print_exc()
