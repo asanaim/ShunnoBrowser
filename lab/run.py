@@ -23,7 +23,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if s.path.startswith('/big'):
             s.send_response(200);s.send_header('Content-Type','video/mp4');s.send_header('Content-Length',str(200<<20));s.end_headers()
             for _ in range(200): s.wfile.write(BLK)
-        elif s.path.startswith('/w'): HITS.append((s.path,time.time())); s.o(b'<title>wake</title><h1>wake</h1>','text/html')
+        elif s.path.startswith('/w'): HITS.append((s.path,time.time())); s.o(b'<title>wake</title><body style="height:9000px;margin:0;background:#cfe8cf"><div style="background:#c00;height:12px"></div><h1>wake</h1>'+b'<p>line</p>'*150,'text/html')
         elif s.path=='/': s.o(PAGE,'text/html')
         else: s.o(b'x'*900)
     def do_POST(s):
@@ -179,41 +179,34 @@ with sync_playwright() as p:
     b,bar=conn(); mem('Shunno, one empty tab',SH)
     for u in [WAKE]+URLS: bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',u); time.sleep(7)
     t=ptabs(b); print('open',list(t))
-    f=lambda s:next(q for k,q in ptabs(b).items() if s in k)
-    f('wikipedia').evaluate("scrollTo(0,6000);sessionStorage.setItem('shunnotest','kept')")
-    f('docs.python').evaluate("location.href='https://docs.python.org/3/library/threading.html'"); time.sleep(4)
-    m=f('developer.mozilla'); m.evaluate("(()=>{const e=document.createElement('textarea');e.id='zz';document.body.prepend(e)})()")
-    idx={x[1]:x[0] for x in st(bar)}; print(st(bar))
-    mi=[i for i,x in enumerate(st(bar)) if 'JavaScript' in x[1]][0]; bar.evaluate(f"send('SWITCH_TAB:{mi}')"); time.sleep(1.5); m.click('#zz'); m.keyboard.type('unsaved words'); time.sleep(.5)
-    bar.evaluate(f"send('SWITCH_TAB:{len(st(bar))-1}')"); time.sleep(1); b.close()
-    time.sleep(30); mem('Shunno, 10 tabs, all awake',SH)
-    lab(LOW=1); time.sleep(20); mem('Shunno, background tabs low memory',SH)
-    lab(PAUSE=1); time.sleep(25); mem('Shunno, background tabs paused',SH)
-    lab(UNLOAD=1); time.sleep(25); mem('Shunno, background tabs unloaded',SH); shot('m_unloaded')
-    lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b,bar=conn(); print('still loaded',[k for k in ptabs(b) if k.startswith('http')]); s=st(bar); print(s)
-    wi=[i for i,x in enumerate(s) if 'Bangladesh' in x[1]][0]; t0=time.time(); bar.evaluate(f"send('SWITCH_TAB:{wi}')")
-    for _ in range(60):
-        try:
-            w0=f('wikipedia')
-            w=w0
-            if w.evaluate("document.readyState")=='complete': break
-        except Exception: pass
-        time.sleep(.1)
-    print('pages now',[k for k in ptabs(b)]); print(st(bar)[wi],bar.evaluate('lastState.active_tab_idx')); shot('m_back0'); time.sleep(5); print('pages later',[k for k in ptabs(b)])
-    if 'w' not in globals():
-        b.close(); b,bar=conn(); print('after a new connection',[k for k in ptabs(b)]); w=f('wikipedia')
-    print('wikipedia back after s',round(time.time()-t0,2)); time.sleep(2); print('scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')")); shot('m_back'); print(st(bar)[wi])
-    w.evaluate("sessionStorage.clear();scrollTo(0,0);setTimeout(()=>location.reload(),50)"); time.sleep(8); w=f('wikipedia'); print('after a reload: scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')"),'(0 and None: restored only once)')
-    di=[i for i,x in enumerate(st(bar)) if 'threading' in x[1].lower() or 'docs.python' in x[1].lower()]; print('python tab',di)
-    if di:
-        bar.evaluate(f"send('SWITCH_TAB:{di[0]}')"); time.sleep(4); print('at',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(4); print('back to',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(2); print('back again',f('docs.python').url)
-        f('docs.python').evaluate("location.href='https://docs.python.org/3/library/os.html'"); time.sleep(3); bar.evaluate("send('BACK')"); time.sleep(3); print('forward then back',f('docs.python').url)
-    bar.evaluate(f"send('SWITCH_TAB:{mi}')"); time.sleep(1.5); print('typed text',f('developer.mozilla').evaluate("document.getElementById('zz').value"))
-    yi=[i for i,x in enumerate(st(bar)) if 'YouTube' in x[1] or 'youtube' in x[1].lower() or 'Despacito' in x[1]]; print('yt',yi)
-    if yi: bar.evaluate(f"send('SWITCH_TAB:{yi[0]}')"); time.sleep(8); shot('m_yt'); print('yt url',f('youtube').url)
-    ads=[]; g=f('youtube') if yi else w; g.on('response',lambda x:ads.append((x.url[8:40],x.status))); g.evaluate("fetch('https://googleads.g.doubleclick.net/pagead/id',{mode:'no-cors'}).catch(()=>0)"); time.sleep(2); print('blocking works in a tab loaded again',[a for a in ads if 'doubleclick' in a[0]])
-    lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b.close(); print('running',subprocess.run('tasklist /FI "IMAGENAME eq new.exe"',capture_output=True,text=True).stdout[-90:]); kill()
-    # How long until a tab asks its server for the page, with no debugger attached: loaded again, and simply new
+    try:
+        f=lambda s:next(q for k,q in ptabs(b).items() if s in k)
+        f('bench.test').evaluate("scrollTo(0,6000);sessionStorage.setItem('shunnotest','kept')")
+        f('docs.python').evaluate("location.href='https://docs.python.org/3/library/threading.html'"); time.sleep(4)
+        m=f('developer.mozilla'); m.evaluate("(()=>{const e=document.createElement('textarea');e.id='zz';document.body.prepend(e)})()")
+        idx={x[1]:x[0] for x in st(bar)}; print(st(bar))
+        mi=[i for i,x in enumerate(st(bar)) if 'JavaScript' in x[1]][0]; bar.evaluate(f"send('SWITCH_TAB:{mi}')"); time.sleep(1.5); m.click('#zz'); m.keyboard.type('unsaved words'); time.sleep(.5)
+        bar.evaluate(f"send('SWITCH_TAB:{len(st(bar))-1}')"); time.sleep(1); b.close()
+        time.sleep(30); mem('Shunno, 10 tabs, all awake',SH)
+        lab(LOW=1); time.sleep(20); mem('Shunno, background tabs low memory',SH)
+        lab(PAUSE=1); time.sleep(25); mem('Shunno, background tabs paused',SH)
+        lab(UNLOAD=1); time.sleep(25); mem('Shunno, background tabs unloaded',SH); shot('m_unloaded')
+        lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b,bar=conn(); print('still loaded',[k for k in ptabs(b) if k.startswith('http')]); s=st(bar); print(s)
+        wi=0; t0=time.time(); bar.evaluate(f"send('SWITCH_TAB:{wi}')")
+        time.sleep(9); w=f('bench.test'); print('scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')")); shot('m_back')
+        w.evaluate("sessionStorage.clear();scrollTo(0,0);setTimeout(()=>location.reload(),50)"); time.sleep(8); w=f('bench.test'); shot('m_top'); print('after a reload: scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')"),'(0 and None: restored only once)')
+        di=[i for i,x in enumerate(st(bar)) if 'threading' in x[1].lower() or 'docs.python' in x[1].lower()]; print('python tab',di)
+        if di:
+            bar.evaluate(f"send('SWITCH_TAB:{di[0]}')"); time.sleep(4); print('at',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(4); print('back to',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(2); print('back again',f('docs.python').url)
+            f('docs.python').evaluate("location.href='https://docs.python.org/3/library/os.html'"); time.sleep(3); bar.evaluate("send('BACK')"); time.sleep(3); print('forward then back',f('docs.python').url)
+        bar.evaluate(f"send('SWITCH_TAB:{mi}')"); time.sleep(1.5); print('typed text',f('developer.mozilla').evaluate("document.getElementById('zz').value"))
+        yi=[i for i,x in enumerate(st(bar)) if 'YouTube' in x[1] or 'youtube' in x[1].lower() or 'Despacito' in x[1]]; print('yt',yi)
+        if yi: bar.evaluate(f"send('SWITCH_TAB:{yi[0]}')"); time.sleep(8); shot('m_yt'); print('yt url',f('youtube').url)
+        ads=[]; g=f('youtube') if yi else w; g.on('response',lambda x:ads.append((x.url[8:40],x.status))); g.evaluate("fetch('https://googleads.g.doubleclick.net/pagead/id',{mode:'no-cors'}).catch(()=>0)"); time.sleep(2); print('blocking works in a tab loaded again',[a for a in ads if 'doubleclick' in a[0]])
+        lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b.close(); print('running',subprocess.run('tasklist /FI "IMAGENAME eq new.exe"',capture_output=True,text=True).stdout[-90:]); kill()
+    except Exception:
+        import traceback; traceback.print_exc()
+    # HOWLONG a tab asks its server for the page, with no debugger attached: loaded again, and simply new
     shunno('','ui_k'); time.sleep(20); b,bar=conn()
     for k in range(6): bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',WAKE+'?'+str(k)); time.sleep(2)
     bar.evaluate('send("NAV_NEW_TAB:https://example.com/")'); time.sleep(4); b.close(); lab(LOW=1,PAUSE=1); time.sleep(20); lab(UNLOAD=1); time.sleep(15); lab(LOW=999999,PAUSE=999999,UNLOAD=999999)

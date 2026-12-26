@@ -5116,6 +5116,7 @@ fn main() -> wry::Result<()> {
                             set_webview_muted(&wv, true);
                         }
                         tab.webview.0 = Some(wv);
+                        TAB_APPLIED.with(|m| m.borrow_mut().remove(&tab.id));
                         tab.sleeping = false;
                         tab.last_active_secs = now_epoch_secs();
                     }
