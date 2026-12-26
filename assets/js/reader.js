@@ -1,4 +1,4 @@
-// Shunno Reader (Safari Reader-style). Injected on demand together with Mozilla Readability
+// Shunno Reader . Injected on demand together with Mozilla Readability
 // (`Readability` is in scope). The original page is never modified: the article is shown in an
 // overlay with a closed shadow root and is fully sanitised before insertion.
 // The browser fills in the saved appearance (JSON object) below.
@@ -101,7 +101,7 @@ function extract() {
 // ---------------------------------------------------------------- UI
 const CSS = `
 :host { all: initial; }
-.root { position: fixed; inset: 0; overflow-y: auto; z-index: 2147483646; --bg: #fff; --fg: #1d1d1f; --muted: #6e6e73; --rule: rgba(0,0,0,.1); --link: #0066cc; --panel: rgba(255,255,255,.92);
+.root { position: fixed; inset: 0; overflow-y: auto; z-index: 2147483646; --bg: #fff; --fg: #1c2024; --muted: #60646c; --rule: rgba(0,0,0,.1); --link: #0062eb; --panel: rgba(255,255,255,.92);
   background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased; animation: rin .28s cubic-bezier(.32,.72,0,1) both; }
 @keyframes rin { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 .root.closing { animation: rout .16s cubic-bezier(.4,0,1,1) both; }
@@ -112,10 +112,10 @@ const CSS = `
 @media (prefers-color-scheme: dark) { .root.t-auto { --bg: #121214; --fg: #d9d9de; --muted: #8e8e93; --rule: rgba(255,255,255,.12); --link: #64a8ff; --panel: rgba(30,30,32,.94); } }
 .bar { position: sticky; top: 0; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 16px; z-index: 2; pointer-events: none; }
 .bar button { pointer-events: auto; border: none; height: 32px; min-width: 32px; padding: 0 12px; border-radius: 16px; cursor: pointer;
-  font: 600 13px -apple-system, "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--fg); background: var(--panel);
+  font: 600 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; color: var(--fg); background: var(--panel);
   box-shadow: 0 1px 4px rgba(0,0,0,.12), 0 0 0 .5px var(--rule); backdrop-filter: blur(12px); }
 .panel { position: fixed; top: 54px; right: 16px; width: 260px; padding: 14px; border-radius: 14px; background: var(--panel); backdrop-filter: blur(20px);
-  box-shadow: 0 12px 40px rgba(0,0,0,.22), 0 0 0 .5px var(--rule); font: 13px -apple-system, "Segoe UI Variable Text", "Segoe UI", sans-serif; display: none; z-index: 3; }
+  box-shadow: 0 12px 40px rgba(0,0,0,.22), 0 0 0 .5px var(--rule); font: 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; display: none; z-index: 3; }
 .panel.open { display: block; animation: rin .2s cubic-bezier(.32,.72,0,1) both; }
 .row { display: flex; gap: 6px; margin-bottom: 10px; }
 .row:last-child { margin-bottom: 0; }
@@ -126,10 +126,10 @@ const CSS = `
 .sw.auto { background: linear-gradient(135deg, #fff 50%, #121214 50%) !important; }
 article.rd { margin: 0 auto; padding: 8px 28px 96px; max-width: var(--w, 680px); font-size: var(--fs, 19px); line-height: 1.65; }
 article.rd.serif { font-family: "Iowan Old Style", Charter, Georgia, "Nirmala UI", "Noto Serif Bengali", serif; }
-article.rd.sans { font-family: -apple-system, "Segoe UI Variable Text", "Segoe UI", "Nirmala UI", "Noto Sans Bengali", sans-serif; }
-.site { font: 600 13px -apple-system, "Segoe UI", sans-serif; letter-spacing: .02em; color: var(--muted); text-transform: uppercase; margin: 8px 0 10px; }
+article.rd.sans { font-family: "Segoe UI Variable Text", "Segoe UI", "Nirmala UI", "Noto Sans Bengali", sans-serif; }
+.site { font: 600 13px "Segoe UI", sans-serif; letter-spacing: .02em; color: var(--muted); text-transform: uppercase; margin: 8px 0 10px; }
 h1.title { font-size: 1.75em; line-height: 1.2; margin: 0 0 12px; font-weight: 700; letter-spacing: -.01em; }
-.meta { color: var(--muted); font-size: .8em; margin-bottom: 28px; padding-bottom: 20px; border-bottom: 1px solid var(--rule); font-family: -apple-system, "Segoe UI", sans-serif; }
+.meta { color: var(--muted); font-size: .8em; margin-bottom: 28px; padding-bottom: 20px; border-bottom: 1px solid var(--rule); font-family: "Segoe UI", sans-serif; }
 .body h1, .body h2, .body h3, .body h4 { line-height: 1.3; margin: 1.6em 0 .5em; }
 .body h2 { font-size: 1.3em; } .body h3 { font-size: 1.12em; }
 .body p { margin: 0 0 1.05em; }

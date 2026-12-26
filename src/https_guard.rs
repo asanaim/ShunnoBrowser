@@ -174,18 +174,18 @@ pub fn interstitial_html(http_url: &str, allow_link: &str) -> String {
     format!(
         r#"<!DOCTYPE html><html><head><meta charset="utf-8"><title>Not secure: {host}</title>
 <style>
-  body {{ font: 17px/1.47 "SF Pro Text", Inter, system-ui, sans-serif; letter-spacing:-0.022em; background:#f5f5f7; color:#1d1d1f;
+  body {{ font: 17px/1.47 "Segoe UI", system-ui, sans-serif; letter-spacing:-0.022em; background:#f0f0f3; color:#1c2024;
          display:flex; align-items:center; justify-content:center; min-height:100vh; margin:0; }}
-  .card {{ max-width:520px; background:#fff; border:1px solid #e0e0e0; border-radius:18px; padding:32px; }}
+  .card {{ max-width:520px; background:#fff; border:1px solid #d9d9e0; border-radius:16px; padding:32px; }}
   h1 {{ font-size:21px; margin:0 0 10px; }}
-  p {{ margin:0 0 14px; color:#333333; }}
-  code {{ background:#f5f5f7; padding:2px 6px; border-radius:5px; word-break:break-all; }}
+  p {{ margin:0 0 14px; color:#60646c; }}
+  code {{ background:#f0f0f3; padding:2px 6px; border-radius:5px; word-break:break-all; }}
   .row {{ display:flex; gap:10px; margin-top:22px; }}
   a {{ text-decoration:none; padding:11px 22px; border-radius:9999px; }}
-  .primary {{ background:#0066cc; color:#fff; }}
-  .ghost {{ color:#d70015; border:1px solid #d70015; }}
+  .primary {{ background:#0062eb; color:#fff; }}
+  .ghost {{ color:#ce2c31; border:1px solid #ce2c31; }}
   @media (prefers-color-scheme: dark) {{
-    body {{ background:#1d1d1f; color:#fff; }} .card {{ background:#272729; border-color:#3a3a3c; }} p {{ color:#cccccc; }} code {{ background:#3a3a3c; }} .ghost {{ color:#ff6961; border-color:#ff6961; }}
+    body {{ background:#18191b; color:#fff; }} .card {{ background:#212225; border-color:#363a3f; }} p {{ color:#b0b4ba; }} code {{ background:#363a3f; }} .ghost {{ color:#ff9592; border-color:#ff9592; }}
   }}
 </style></head><body><div class="card">
 <h1>This site has no secure connection</h1>

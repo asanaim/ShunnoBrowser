@@ -3172,8 +3172,8 @@ fn set_frame_theme(window: &Window, dark: bool) {
     use tao::platform::windows::WindowExtWindows;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::InvalidateRect;
-    // Matches --surface in ui_chrome.rs: #ffffff light, #272729 dark.
-    let c: u32 = if dark { 0x0029_2727 } else { 0x00FF_FFFF };
+    // Matches --surface in ui_chrome.rs: #ffffff light, #212225 dark.
+    let c: u32 = if dark { 0x0025_2221 } else { 0x00FF_FFFF };
     if FRAME_COLOR.swap(c, Ordering::Relaxed) != c {
         unsafe {
             let _ = InvalidateRect(HWND(window.hwnd() as isize), None, true);
@@ -3566,7 +3566,7 @@ fn apply_theme(window: &Window, tabs: &[BrowserTab], dark: bool) {
 
 /// Default background shown before a page paints (no white flash in dark mode).
 fn page_background(dark: bool) -> (u8, u8, u8, u8) {
-    if dark { (0x27, 0x27, 0x29, 255) } else { (255, 255, 255, 255) }
+    if dark { (0x21, 0x22, 0x25, 255) } else { (255, 255, 255, 255) }
 }
 
 fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {

@@ -286,10 +286,10 @@ pub fn register_hotkey(_hwnd: isize) -> bool {
 /// The Little window's own toolbar: address/search field, "Open in Shunno", theme-aware.
 pub const BAR_HTML: &str = r##"<!DOCTYPE html>
 <html><head><meta charset="utf-8"><style>
-  :root { --bg:#f5f5f7; --field:#ffffff; --text:#1d1d1f; --muted:#333333; --blue:#0066cc; --focus:#0071e3; --border:#e0e0e0; }
-  body.dark { --bg:#1d1d1f; --field:#272729; --text:#ffffff; --muted:#cccccc; --border:#3a3a3c; }
+  :root { --bg:#f0f0f3; --field:#ffffff; --text:#1c2024; --muted:#60646c; --blue:#0062eb; --focus:#0062eb; --border:#d9d9e0; }
+  body.dark { --bg:#18191b; --field:#212225; --text:#edeef0; --muted:#b0b4ba; --border:#363a3f; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
-    font:14px "SF Pro Text",Inter,system-ui,sans-serif; overflow:hidden; user-select:none; }
+    font:14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; overflow:hidden; user-select:none; }
   .bar { display:flex; align-items:center; gap:8px; height:100%; padding:0 10px; box-sizing:border-box; border-bottom:1px solid var(--border); }
   input { flex:1; height:28px; border:1px solid var(--border); border-radius:9999px; background:var(--field); color:var(--text);
     padding:0 14px; font:inherit; outline:none; user-select:text; }
@@ -299,9 +299,9 @@ pub const BAR_HTML: &str = r##"<!DOCTYPE html>
   button:active { transform:scale(.95); }
   .ghost { background:transparent; color:var(--muted); padding:0 10px; font-size:20px; font-weight:400; line-height:1; }
   .ghost:hover { background:var(--border); color:var(--text); }
-  /* Permission request: a pill that slides in beside the address, like Safari's site prompt. */
+  /* Permission request: a pill that slides in beside the address, instead of a dialog. */
   .perm { display:none; align-items:center; gap:6px; height:30px; padding:0 4px 0 10px; border-radius:9999px;
-    background:rgba(0,102,204,.10); font-size:12px; white-space:nowrap; max-width:60%; animation:pin .22s cubic-bezier(.2,.8,.2,1) both; }
+    background:rgba(0,98,235,.10); font-size:12px; white-space:nowrap; max-width:60%; animation:pin .22s cubic-bezier(.2,.8,.2,1) both; }
   .perm.on { display:flex; }
   .perm .t { overflow:hidden; text-overflow:ellipsis; }
   .perm button { height:22px; border-radius:9999px; padding:0 10px; font-size:12px; }

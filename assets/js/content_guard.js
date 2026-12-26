@@ -307,7 +307,7 @@
     appendWhenReady(st);
   }
 
-  // 5. Reader availability (Safari-style Reader button). The Reader itself (Mozilla Readability +
+  // 5. Reader availability (the Reader button). The Reader itself (Mozilla Readability +
   //    UI) is injected by the browser only when opened, so normal pages do not carry it.
   //    isProbablyReaderable: Mozilla Readability 0.6.0, Apache-2.0 (Copyright (c) 2010 Arc90 Inc).
   (function readerAvailability() {
@@ -1003,7 +1003,7 @@
         padding: 2px 5px;
         border-radius: 6px;
       }
-      .pill-main:hover { background: #0066cc; }
+      .pill-main:hover { background: #0062eb; }
       .pip-btn {
         background: rgba(255,255,255,0.14);
         color: #fff;
@@ -1037,7 +1037,7 @@
         background: rgba(20, 20, 24, 0.97);
         color: #fff;
         border: 1px solid rgba(255, 255, 255, 0.25);
-        border-radius: 18px;
+        border-radius: 16px;
         padding: 10px;
         font-family: system-ui, "Segoe UI", sans-serif;
         font-size: 12px;
@@ -1072,7 +1072,7 @@
         font-size: 11.5px;
       }
       .go {
-        background: #0066cc;
+        background: #0062eb;
         color: #fff;
         border: none;
         border-radius: 6px;
@@ -1830,14 +1830,14 @@
       root = host.attachShadow({ mode: 'closed' });
       const css = new CSSStyleSheet();
       css.replaceSync(`
-        .m{min-width:220px;max-width:340px;background:#fff;color:#1d1d1f;border-radius:10px;padding:4px;
-           box-shadow:0 10px 30px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.12);font:13px -apple-system,"Segoe UI",sans-serif}
-        .h{font-size:11px;color:#6e6e73;padding:5px 9px 3px}
+        .m{min-width:220px;max-width:340px;background:#fff;color:#1c2024;border-radius:10px;padding:4px;
+           box-shadow:0 10px 30px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.12);font:13px "Segoe UI",sans-serif}
+        .h{font-size:11px;color:#60646c;padding:5px 9px 3px}
         .i{display:flex;gap:8px;align-items:center;padding:7px 9px;border-radius:7px;cursor:pointer}
-        .i:hover{background:#0a84ff;color:#fff}
-        .k{width:20px;height:20px;border-radius:5px;background:#0a84ff1f;display:flex;align-items:center;justify-content:center;font-size:11px}
+        .i:hover{background:#0062eb;color:#fff}
+        .k{width:20px;height:20px;border-radius:5px;background:#0062eb1f;display:flex;align-items:center;justify-content:center;font-size:11px}
         .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        @media (prefers-color-scheme: dark){.m{background:#2c2c2e;color:#f5f5f7}}`);
+        @media (prefers-color-scheme: dark){.m{background:#212225;color:#edeef0}}`);
       root.adoptedStyleSheets = [css];
       // Created on focus, so the page body exists; <head> children are never rendered.
       (document.body || document.documentElement).appendChild(host);
@@ -1961,19 +1961,19 @@
       const root = host.attachShadow({ mode: 'closed' });
       // Constructable stylesheet: not blocked by a page's style-src CSP, unlike a <style> element.
       const PICKER_CSS = `
-        .box{position:fixed;pointer-events:none;border:2px solid #0066cc;background:rgba(0,102,204,.16);border-radius:3px;transition:all .08s ease-out;display:none}
-        .panel{position:fixed;right:16px;bottom:16px;width:340px;box-sizing:border-box;padding:12px;border-radius:18px;cursor:default;
-          font:12.5px/1.4 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#1d1d1f;background:rgba(250,250,252,.92);
-          backdrop-filter:blur(24px) saturate(180%);box-shadow:0 0 0 1px #e0e0e0}
-        @media (prefers-color-scheme: dark){.panel{color:#f5f5f7;background:rgba(40,40,44,.9);box-shadow:0 0 0 1px #3a3a3c}
-          input{background:rgba(255,255,255,.08)!important;color:#f5f5f7!important} .sec{background:rgba(255,255,255,.12)!important;color:#f5f5f7!important}}
+        .box{position:fixed;pointer-events:none;border:2px solid #0062eb;background:rgba(0,98,235,.16);border-radius:3px;transition:all .08s ease-out;display:none}
+        .panel{position:fixed;right:16px;bottom:16px;width:340px;box-sizing:border-box;padding:12px;border-radius:16px;cursor:default;
+          font:12.5px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#1c2024;background:rgba(250,250,252,.92);
+          backdrop-filter:blur(24px) saturate(180%);box-shadow:0 0 0 1px #d9d9e0}
+        @media (prefers-color-scheme: dark){.panel{color:#edeef0;background:rgba(40,40,44,.9);box-shadow:0 0 0 1px #363a3f}
+          input{background:rgba(255,255,255,.08)!important;color:#f0f0f3!important} .sec{background:rgba(255,255,255,.12)!important;color:#f0f0f3!important}}
         .t{font-weight:600;font-size:13px;margin-bottom:6px}
         .hint{opacity:.7;margin-bottom:8px}
-        input{width:100%;box-sizing:border-box;border:none;border-radius:8px;padding:6px 8px;font:12px ui-monospace,Consolas,monospace;background:rgba(118,118,128,.12);color:#1d1d1f;outline:none}
+        input{width:100%;box-sizing:border-box;border:none;border-radius:8px;padding:6px 8px;font:12px ui-monospace,Consolas,monospace;background:rgba(118,118,128,.12);color:#1c2024;outline:none}
         .row{display:flex;gap:6px;align-items:center;margin-top:8px}
         .n{flex:1;opacity:.7}
         button{border:none;border-radius:8px;padding:5px 10px;font-weight:600;font-size:12px;font-family:inherit;cursor:pointer}
-        .pri{background:#0066cc;color:#fff} .sec{background:rgba(118,118,128,.16);color:#1d1d1f}
+        .pri{background:#0062eb;color:#fff} .sec{background:rgba(118,118,128,.16);color:#1c2024}
         button:disabled{opacity:.4;cursor:default}`;
       try { const sh = new CSSStyleSheet(); sh.replaceSync(PICKER_CSS); root.adoptedStyleSheets = [sh]; }
       catch (e) { const st = document.createElement('style'); st.textContent = PICKER_CSS; root.appendChild(st); }
