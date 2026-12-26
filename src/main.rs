@@ -3172,8 +3172,8 @@ fn set_frame_theme(window: &Window, dark: bool) {
     use tao::platform::windows::WindowExtWindows;
     use windows::Win32::Foundation::HWND;
     use windows::Win32::Graphics::Gdi::InvalidateRect;
-    // Matches --surface in ui_chrome.rs: #FFFFFF light, #1C1C1E dark.
-    let c: u32 = if dark { 0x001E_1C1C } else { 0x00FF_FFFF };
+    // Matches --surface in ui_chrome.rs: #ffffff light, #272729 dark.
+    let c: u32 = if dark { 0x0029_2727 } else { 0x00FF_FFFF };
     if FRAME_COLOR.swap(c, Ordering::Relaxed) != c {
         unsafe {
             let _ = InvalidateRect(HWND(window.hwnd() as isize), None, true);
@@ -3566,7 +3566,7 @@ fn apply_theme(window: &Window, tabs: &[BrowserTab], dark: bool) {
 
 /// Default background shown before a page paints (no white flash in dark mode).
 fn page_background(dark: bool) -> (u8, u8, u8, u8) {
-    if dark { (0x1C, 0x1C, 0x1E, 255) } else { (255, 255, 255, 255) }
+    if dark { (0x27, 0x27, 0x29, 255) } else { (255, 255, 255, 255) }
 }
 
 fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
@@ -4333,7 +4333,7 @@ fn main() -> wry::Result<()> {
             size: LogicalSize::new(1240.0, CHROME_BAR_HEIGHT).into(),
         })
         .with_transparent(true)
-        .with_html(ui_chrome::CHROME_HTML)
+        .with_html(ui_chrome::chrome_html())
         .with_ipc_handler(move |req| {
             let _ = chrome_proxy.send_event(AppEvent::ChromeIpcW(1, req.body().clone()));
         })
@@ -4911,7 +4911,7 @@ fn main() -> wry::Result<()> {
                             .with_web_context(&mut web_context)
                             .with_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, CHROME_BAR_HEIGHT).into() })
                             .with_transparent(true)
-                            .with_html(ui_chrome::CHROME_HTML)
+                            .with_html(ui_chrome::chrome_html())
                             .with_ipc_handler(move |req| {
                                 let _ = cp.send_event(AppEvent::ChromeIpcW(key, req.body().clone()));
                             })

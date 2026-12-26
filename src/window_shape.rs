@@ -1,4 +1,4 @@
-//! The browser window's own shape: 16 px corners and the shadow around them.
+//! The browser window's own shape: 18 px corners and the shadow around them.
 //!
 //! Windows 11 rounds a window at 8 px and offers no other size, so the window is cut with a region.
 //! A region has hard (stepped) edges, and Windows draws no shadow for a window that has one. Both
@@ -8,7 +8,7 @@
 //! windows are square, as in Windows itself.
 
 /// Corner radius in logical px; `--win-r` in ui_chrome.rs is the same.
-pub const RADIUS: f64 = 16.0;
+pub const RADIUS: f64 = 18.0;
 /// How far the shadow reaches, logical px.
 const REACH: f64 = 30.0;
 /// The shadow is a little lower than the window, logical px.

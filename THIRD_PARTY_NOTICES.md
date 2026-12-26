@@ -21,6 +21,11 @@ Runtime components fetched on demand (not bundled):
 - yt-dlp from github.com/yt-dlp/yt-dlp (Unlicense). Downloaded and run as a separate program.
 - Filter lists you switch on in the Content Blocker panel (EasyList, EasyPrivacy, the Fanboy and IndianList lists: GPLv3 / CC BY-SA 3.0; uBlock filters: GPLv3; Peter Lowe's list), downloaded from their publishers every 4 days by default. Used as data, not bundled. Shunno's scriptlets are its own code.
 
+## Inter (latin subset)
+
+Used by the toolbar, menus and Settings (`assets/fonts/inter-latin.woff2`, from @fontsource-variable/inter 6.0.0, unmodified).
+Copyright the Inter Project Authors (https://github.com/rsms/inter). SIL Open Font License 1.1; full text in `assets/fonts/Inter-LICENSE.txt`.
+
 ## Mozilla Readability 0.6.0
 
 Used by Reader (`assets/js/readability.min.js`, and `isProbablyReaderable` in `assets/js/content_guard.js`), minified, otherwise unmodified.

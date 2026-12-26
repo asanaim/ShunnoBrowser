@@ -1462,8 +1462,8 @@ fn the_menu_is_short_and_settings_has_sections() {
     let main_rs = include_str!("../src/main.rs");
     assert!(main_rs.contains("strip_prefix(\"SET_DEFAULT_THREADS:\")") && ui.contains("onchange=\"send('SET_DEFAULT_THREADS:' + this.value)\""));
     assert!(!ui.contains("ENQUEUE_DL:16") && !main_rs.contains("val.get(\"threads\")"));
-    // Every surface has the corner of the browser window, which is 16 px.
-    assert!(ui.contains("--win-r: 16px;") && window_shape::RADIUS == 16.0 && ui.matches("border-radius: var(--win-r)").count() >= 18);
+    // Every surface has the corner of the browser window, which is 18 px.
+    assert!(ui.contains("--win-r: 18px;") && window_shape::RADIUS == 18.0 && ui.matches("border-radius: var(--win-r)").count() >= 18);
     // It can be moved, stays inside the window and below the tab strip.
     assert!(settings.contains("id=\"st-bar\"") && ui.contains("SETTINGS_TOP = 42") && ui.contains("grip.setPointerCapture(e.pointerId)"));
     // Handlers and renderers look these up by id.
@@ -1507,7 +1507,7 @@ fn encrypted_dns_settings_are_written_safely() {
     assert!(updated_local_state(None, Some("https://x.example/q")).is_some(), "first start");
     // Written before the engine starts.
     let main = include_str!("../src/main.rs");
-    assert!(main.find("secure_dns::apply(").unwrap() < main.find("with_html(ui_chrome::CHROME_HTML)").unwrap());
+    assert!(main.find("secure_dns::apply(").unwrap() < main.find("with_html(ui_chrome::chrome_html())").unwrap());
     let old: GlobalSettings = serde_json::from_value({
         let mut v = serde_json::to_value(GlobalSettings::default()).unwrap();
         v.as_object_mut().unwrap().remove("dns_provider");
@@ -2203,4 +2203,29 @@ fn a_tabs_answer_is_checked_before_it_is_trusted() {
     let h = r#"{"currentIndex":3,"entries":[{"url":"about:blank"},{"url":"https://a/1"},{"url":"javascript:x"},{"url":"https://a/3"},{"url":"https://a/4"}]}"#;
     assert_eq!(earlier_pages(h), vec!["https://a/1".to_string()]);
     assert!(earlier_pages("").is_empty() && earlier_pages(r#"{"currentIndex":9}"#).is_empty());
+}
+
+#[test]
+fn the_interface_follows_the_design_tokens() {
+    let ui = include_str!("../src/ui_chrome.rs");
+    let css = &ui[ui.find("<style>").unwrap()..ui.find("</style>").unwrap()];
+    // One accent, and none of the colours it replaced.
+    for old in ["#0A84FF", "#30D158", "#FF9F0A", "#34C759", "var(--green", "var(--orange", "c-indigo"] {
+        assert!(!css.contains(old), "{old}");
+    }
+    assert!(css.contains("--primary: #0066cc;") && css.contains("--focus: #0071e3;") && css.contains("--link: #2997ff;"));
+    let after = |key: &str| css.match_indices(key).map(|(i, _)| css[i + key.len()..].split([';', '}']).next().unwrap().trim().to_string()).collect::<Vec<_>>();
+    // The type ladder, without weight 500.
+    for v in after("font-size: ") { assert!(["10px", "12px", "14px", "17px", "21px"].iter().any(|k| v.starts_with(k)), "font-size {v}"); }
+    for v in after("font-weight: ") { assert!(["400", "600", "100 900"].contains(&v.as_str()), "font-weight {v}"); }
+    // Shadows are for product photographs: here only rings, hairlines and inset marks.
+    for v in after("box-shadow: ") {
+        assert!(["0 0 0 ", "inset", "none", "-3px 0 0 0", "3px 0 0 0", "0 1px 0 var(--border)"].iter().any(|k| v.starts_with(k)), "box-shadow {v}");
+    }
+    // Gradients only as masks that soften a scrolling edge.
+    for (i, _) in css.match_indices("linear-gradient(") {
+        assert!(css[..i].rfind("mask-image").unwrap_or(0) > css[..i].rfind("background").unwrap_or(0), "{}", &css[i..i + 60]);
+    }
+    let html = include_str!("../src/main.rs");
+    assert!(ui.contains("__INTER_WOFF2__") && !html.contains("with_html(ui_chrome::CHROME_HTML)"));
 }
