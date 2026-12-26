@@ -637,7 +637,7 @@ fn profiles_ids_dirs_and_sanitizing() {
     let ids: Vec<&str> = list.iter().map(|q| q.id.as_str()).collect();
     assert_eq!(ids, ["default", "work", "home"]);
     assert_eq!(list[1].name, "Work");
-    assert_eq!(list[2].color, PROFILE_COLORS[0]);
+    assert_eq!((list[1].color.as_str(), list[2].color.as_str()), ("#ffc53d", PROFILE_COLORS[0]));
 
 }
 
@@ -676,7 +676,9 @@ fn tab_groups_order_and_drop() {
     // Ungrouped tab at the edge of a group stays ungrouped.
     assert_eq!(group_after_drop(&[Some(2), n, n], 1), None);
     // Names are trimmed and capped; unknown colours fall back.
-    assert_eq!(clean_group("  Design  ", "#BF5AF2"), ("Design".to_string(), "#BF5AF2".to_string()));
+    assert_eq!(clean_group("  Design  ", "#8e4ec6"), ("Design".to_string(), "#8e4ec6".to_string()));
+    // Saved before v2.55: the same hue in the new set.
+    assert_eq!(clean_group("Design", "#BF5AF2").1, "#8e4ec6");
     assert_eq!(clean_group(&"x".repeat(50), "javascript:"), ("x".repeat(30), GROUP_COLORS[0].to_string()));
     // Old sessions without groups still load.
     let t: SavedTab = serde_json::from_str(r#"{"title":"a","url":"https://a.b","space":0}"#).unwrap();
@@ -1462,8 +1464,8 @@ fn the_menu_is_short_and_settings_has_sections() {
     let main_rs = include_str!("../src/main.rs");
     assert!(main_rs.contains("strip_prefix(\"SET_DEFAULT_THREADS:\")") && ui.contains("onchange=\"send('SET_DEFAULT_THREADS:' + this.value)\""));
     assert!(!ui.contains("ENQUEUE_DL:16") && !main_rs.contains("val.get(\"threads\")"));
-    // Every surface has the corner of the browser window, which is 18 px.
-    assert!(ui.contains("--win-r: 18px;") && window_shape::RADIUS == 18.0 && ui.matches("border-radius: var(--win-r)").count() >= 18);
+    // Every surface has the corner of the browser window, which is 16 px.
+    assert!(ui.contains("--win-r: 16px;") && window_shape::RADIUS == 16.0 && ui.matches("border-radius: var(--win-r)").count() >= 18);
     // It can be moved, stays inside the window and below the tab strip.
     assert!(settings.contains("id=\"st-bar\"") && ui.contains("SETTINGS_TOP = 42") && ui.contains("grip.setPointerCapture(e.pointerId)"));
     // Handlers and renderers look these up by id.
@@ -2213,7 +2215,13 @@ fn the_interface_follows_the_design_tokens() {
     for old in ["#0A84FF", "#30D158", "#FF9F0A", "#34C759", "var(--green", "var(--orange", "c-indigo"] {
         assert!(!css.contains(old), "{old}");
     }
-    assert!(css.contains("--primary: #0066cc;") && css.contains("--focus: #0071e3;") && css.contains("--link: #2997ff;"));
+    assert!(css.contains("--primary: #0062eb;") && css.contains("--link: #70b8ff;"));
+    // Inspired by Apple's design, not a copy of it: none of its fonts or colour values, anywhere.
+    let all = [ui, include_str!("../src/little.rs"), include_str!("../src/https_guard.rs"), include_str!("../assets/js/content_guard.js"),
+        include_str!("../assets/js/offline_page.js"), include_str!("../assets/js/reader.js")].join("\n").to_lowercase();
+    for theirs in ["sf pro", "-apple-system", "#0066cc", "#0071e3", "#2997ff", "#0a84ff", "#007aff", "#1d1d1f", "#f5f5f7", "#1c1c1e", "#2c2c2e"] {
+        assert!(!all.contains(theirs), "{theirs}");
+    }
     let after = |key: &str| css.match_indices(key).map(|(i, _)| css[i + key.len()..].split([';', '}']).next().unwrap().trim().to_string()).collect::<Vec<_>>();
     // The type ladder, without weight 500.
     for v in after("font-size: ") { assert!(["10px", "12px", "14px", "17px", "21px"].iter().any(|k| v.starts_with(k)), "font-size {v}"); }

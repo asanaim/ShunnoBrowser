@@ -1,4 +1,4 @@
-# Shunno Browser (শূন্য ব্রাউজার) — v2.54.0
+# Shunno Browser (শূন্য ব্রাউজার) — v2.55.0
 
 A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about 4.5 MB, a built-in ad and tracker blocker, and a download manager that uses several connections per file. No account and no telemetry of its own.
 

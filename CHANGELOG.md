@@ -1,3 +1,12 @@
+## v2.55.0
+
+### Changed
+- Shunno's own look, inspired by Apple's design but not copied from it (docs/DESIGN.md):
+  - The accent is the blue of Shunno's logo. Greys, reds and the colours of tab groups are Radix Colors. No Apple colour values or font names remain.
+  - Every interface icon is from Lucide, in place of the earlier drawings.
+  - Corners are 16 px again, the browser window included.
+- Tab groups and profiles saved with the earlier colours keep their hue.
+
 ## v2.54.0
 
 ### Changed
