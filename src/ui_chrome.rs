@@ -1371,6 +1371,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <section class="ss" id="ss-tabs"><h2>Tabs</h2>
               <div class="sg" id="sg-tabs"></div>
               <div class="sg">
+              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
               <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
               </div>
             </section>
@@ -3810,6 +3811,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     };
     tool('btn-ffmpeg-setup', state.ffmpeg_status, !!state.ffmpeg_available);
     tool('btn-ytdlp-setup', state.ytdlp_status, ['Ready', 'Installed!'].includes(state.ytdlp_status));
+    const unloadEl = document.getElementById('unload-select');
+    if (document.activeElement !== unloadEl) unloadEl.value = String(state.global.unload_after_mins ?? 60);
     const archEl = document.getElementById('auto-archive-select');
     if (archEl && document.activeElement !== archEl) archEl.value = String(state.global.auto_archive_hours || 0);
     const thrEl = document.getElementById('dl-threads-select');

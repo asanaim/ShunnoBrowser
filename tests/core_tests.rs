@@ -2,6 +2,8 @@
 
 #[path = "../src/state.rs"]
 mod state;
+#[path = "../src/tab_memory.rs"]
+mod tab_memory;
 #[path = "../src/window_shape.rs"]
 mod window_shape;
 #[path = "../src/sanitizer.rs"]
@@ -1831,7 +1833,7 @@ fn reset_settings_restores_defaults_and_keeps_content() {
     assert!(r.favorites_migrated);
     let main = include_str!("../src/main.rs");
     let h = main.split("} else if cmd == \"RESET_SETTINGS\" {").nth(1).unwrap().split("} else if cmd == \"CHECK_UPDATES\" {").next().unwrap();
-    for needle in ["reset_keeping_content()", "site_policies.clear();", "blocker::global().reset_settings();", "https_guard::global().set_enabled(", "apply_tab_zoom(&tab.webview, 1.0);", "state::bump_guard_generation();"] {
+    for needle in ["reset_keeping_content()", "site_policies.clear();", "blocker::global().reset_settings();", "https_guard::global().set_enabled(", "apply_tab_zoom(wv, 1.0);", "state::bump_guard_generation();"] {
         assert!(h.contains(needle), "{needle}");
     }
     let ui = include_str!("../src/ui_chrome.rs");
@@ -2164,4 +2166,41 @@ fn window_corners_are_round_and_smooth() {
     assert_eq!(at(e, h - 5), at(w - 1 - e, h - 5));
     // A window too small for its corners is left alone.
     halo_pixels(&mut px, (0, 0, 80, 80), 20, 20, m, r, 7, 0, 0, 1.0);
+}
+
+#[test]
+fn only_tabs_that_lose_nothing_are_unloaded() {
+    use tab_memory::{may_unload, Probe};
+    let ok = || Probe { idle_secs: 3600, visible: false, pinned: false, playing_audio: false, incognito: false, paused: true, safe: true, url: "https://a.b/" };
+    assert!(may_unload(60, &ok()));
+    assert!(!may_unload(0, &ok()), "0 is never");
+    assert!(!may_unload(61, &ok()));
+    for p in [
+        Probe { visible: true, ..ok() }, Probe { pinned: true, ..ok() }, Probe { playing_audio: true, ..ok() }, Probe { incognito: true, ..ok() },
+        Probe { paused: false, ..ok() }, Probe { safe: false, ..ok() }, Probe { url: "shunno://newtab", ..ok() }, Probe { url: "file:///c:/a.html", ..ok() },
+        Probe { url: "chrome-extension://x/y.html", ..ok() },
+    ] {
+        assert!(!may_unload(60, &p), "{} {}", p.url, p.idle_secs);
+    }
+    // A setting below the pause time (an edited settings file) cannot unload an unasked tab early.
+    assert!(!may_unload(1, &Probe { idle_secs: 100, ..ok() }));
+}
+
+#[test]
+fn a_tabs_answer_is_checked_before_it_is_trusted() {
+    use tab_memory::{earlier_pages, read_answer, restore_script, Answer};
+    let wrap = |a: &Answer| serde_json::to_string(&serde_json::to_string(a).unwrap()).unwrap();
+    let a = Answer { origin: "https://a.b".into(), y: 420.0, session: vec![("k".into(), "</script>\u{2028}'\"".into())], ..Default::default() };
+    assert_eq!(read_answer(&wrap(&a)), Some(a.clone()));
+    assert_eq!(read_answer(&wrap(&Answer { keep: true, ..a.clone() })), None);
+    assert_eq!(read_answer(&wrap(&Answer { origin: "null".into(), ..a.clone() })), None);
+    assert_eq!(read_answer(&wrap(&Answer { session: vec![("k".into(), "x".repeat(600_000))], ..a.clone() })), None);
+    for bad in ["", "null", "\"\"", "{}", "\"{}\""] {
+        assert_eq!(read_answer(bad), None, "{bad}");
+    }
+    let js = restore_script(&a);
+    assert!(js.starts_with("(function (a)") && js.ends_with(");") && !js.contains("</script>"));
+    let h = r#"{"currentIndex":3,"entries":[{"url":"about:blank"},{"url":"https://a/1"},{"url":"javascript:x"},{"url":"https://a/3"},{"url":"https://a/4"}]}"#;
+    assert_eq!(earlier_pages(h), vec!["https://a/1".to_string()]);
+    assert!(earlier_pages("").is_empty() && earlier_pages(r#"{"currentIndex":9}"#).is_empty());
 }

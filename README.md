@@ -1,4 +1,4 @@
-# Shunno Browser (শূন্য ব্রাউজার) — v2.52.1
+# Shunno Browser (শূন্য ব্রাউজার) — v2.53.0
 
 A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about 4.5 MB, a built-in ad and tracker blocker, and a download manager that uses several connections per file. No account and no telemetry of its own.
 
@@ -15,7 +15,7 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 - Peek: Shift+click a link to preview it. Little Window: a small quick window from any app (Ctrl+Alt+N).
 - Reader (F9), find in page, command palette (Ctrl+K), PDF export, Picture in Picture, playback speed.
 - Light and dark appearance, or follow Windows.
-- Background tabs can sleep (Ctrl+Shift+S) or close after a time you choose.
+- Background tabs use little memory after a minute, pause after 15 and unload after an hour (Settings, Tabs). They can also sleep at once (Ctrl+Shift+S) or close after a time you choose.
 - Import from other browsers. Chrome extensions as far as WebView2 supports them.
 
 **Privacy**
