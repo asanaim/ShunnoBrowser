@@ -142,12 +142,12 @@ def tree(names):
 def mem(label,names):
     best=None
     for _ in range(3):
-        t=n=0
+        t=n=c=0
         for q in tree(names):
-            try: t+=q.memory_full_info().uss; n+=1
+            try: t+=q.memory_full_info().uss; c+=q.memory_info().private; n+=1
             except Exception: pass
-        best=(t,n) if best is None or t<best[0] else best; time.sleep(2)
-    print(f'MEM {label}: {best[0]/1048576:.0f} MB private in RAM, {best[1]} processes'); return best
+        best=(t,n,c) if best is None or t<best[0] else best; time.sleep(2)
+    print(f'MEM {label}: {best[0]/1048576:.0f} MB private in RAM, {best[2]/1048576:.0f} MB reserved in all, {best[1]} processes'); return best
 SH=('new.exe','msedgewebview2.exe')
 URLS=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://www.youtube.com/watch?v=kJQP7kiw5Fk','https://www.thedailystar.net/','https://www.prothomalo.com/','https://news.ycombinator.com/']
 def shot(n): time.sleep(.8); ImageGrab.grab().save(f'out/{n}.png')
@@ -191,10 +191,14 @@ with sync_playwright() as p:
     wi=[i for i,x in enumerate(s) if 'Bangladesh' in x[1]][0]; t0=time.time(); bar.evaluate(f"send('SWITCH_TAB:{wi}')")
     for _ in range(60):
         try:
-            w=f('wikipedia')
+            w0=f('wikipedia')
+            w=w0
             if w.evaluate("document.readyState")=='complete': break
         except Exception: pass
         time.sleep(.1)
+    print('pages now',[k for k in ptabs(b)]); print(st(bar)[wi],bar.evaluate('lastState.active_tab_idx')); shot('m_back0'); time.sleep(5); print('pages later',[k for k in ptabs(b)])
+    if 'w' not in globals():
+        b.close(); b,bar=conn(); print('after a new connection',[k for k in ptabs(b)]); w=f('wikipedia')
     print('wikipedia back after s',round(time.time()-t0,2)); time.sleep(2); print('scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')")); shot('m_back'); print(st(bar)[wi])
     w.evaluate("sessionStorage.clear();scrollTo(0,0);location.reload()"); time.sleep(4); w=f('wikipedia'); print('after a reload: scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')"),'(0 and None: restored only once)')
     di=[i for i,x in enumerate(st(bar)) if 'threading' in x[1].lower() or 'docs.python' in x[1].lower()]; print('python tab',di)
