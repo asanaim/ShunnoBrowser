@@ -165,30 +165,15 @@ def ptabs(b):
         except Exception: pass
     return out
 with sync_playwright() as p:
-    BASE['vertical_tabs']=False; shunno('','ui_m')
-    for i in range(90):
-        if os.path.exists(APP+'/filters/resources.json') and glob.glob(APP+'/filters/engine-*'): break
-        time.sleep(1)
-    time.sleep(15)
-    def conn():
-        b=p.chromium.connect_over_cdp('http://127.0.0.1:9222')
-        for _ in range(20):
+    for dark in(False,True):
+        BASE['vertical_tabs']=False; BASE['full_dark_mode']=dark; n='d' if dark else 'l'
+        t0=time.time(); shunno('','ui_'+n)
+        b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar=None
+        for _ in range(30):
             bar=pages(b)[0]
-            if bar: return b,bar
+            if bar: break
             time.sleep(1)
-    AD=['https://googleads.g.doubleclick.net/pagead/id','https://static.doubleclick.net/instream/ad_status.js','https://www.googletagmanager.com/gtag/js?id=G-1','https://www.youtube.com/robots.txt']
-    def check(label,part):
-        b,bar=conn(); g=next(q for k,q in ptabs(b).items() if part in k); got=[]
-        g.on('response',lambda x:got.append((x.url[8:44],x.status))); g.on('requestfailed',lambda x:got.append((x.url[8:44],str(x.failure)[:40])))
-        for u in AD: g.evaluate("u=>{fetch(u,{mode:'no-cors',cache:'no-store'}).catch(()=>0)}",u)
-        time.sleep(3); print(label,g.url[:45],[x for x in got if any(z in x[0] for z in('doubleclick','tagmanager','robots'))]); b.close()
-    b,bar=conn()
-    for u in ('https://www.youtube.com/watch?v=kJQP7kiw5Fk','https://docs.python.org/3/library/asyncio.html','https://example.com/'): bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',u); time.sleep(8)
-    print(st(bar)); b.close()
-    def sw(i,w=7):
-        b,bar=conn(); bar.evaluate("i=>{setTimeout(()=>send('SWITCH_TAB:'+i),1000)}",i); b.close(); time.sleep(w+1)
-    n=0
-    sw(0); check('fresh','youtube'); sw(1); check('fresh','docs.python'); sw(2)
-    lab(LOW=1,PAUSE=1); time.sleep(20); lab(UNLOAD=1); time.sleep(15); lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b,bar=conn(); print('loaded',list(ptabs(b))); b.close()
-    sw(0); check('loaded again','youtube'); sw(1); check('loaded again','docs.python')
-    kill()
+        print('font',bar.evaluate("[document.fonts.check('14px Inter'),[...document.fonts].map(f=>f.family+' '+f.status),document.body.className,getComputedStyle(document.body).fontFamily]"),'first paint ms',bar.evaluate("performance.getEntriesByType('paint').map(x=>[x.name,Math.round(x.startTime)])"))
+        time.sleep(1); shot(n+'_home'); bar.evaluate('u=>send("NAV:"+u)','https://example.com/'); time.sleep(5); shot(n+'_page')
+        bar.evaluate("toggleDrawer('controls',document.getElementById('btn-controls'))"); shot(n+'_menu'); bar.evaluate('closeDrawer()'); time.sleep(.5); bar.evaluate("openSettings('general')"); time.sleep(.5); shot(n+'_set')
+        kill()

@@ -9,10 +9,6 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Lab only: times from files, so the test can walk through the steps.
-pub fn lab(name: &str, normal: u64) -> u64 {
-    std::fs::read_to_string(format!("lab_{name}.txt")).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(normal)
-}
 pub const LOW_AFTER_SECS: u64 = 60;
 pub const PAUSE_AFTER_SECS: u64 = 900;
 /// More session storage than this is not copied; such a tab stays loaded.
@@ -76,7 +72,7 @@ pub struct Probe<'a> {
 /// May this tab be unloaded now? A private tab never is: the last one closing ends its session.
 pub fn may_unload(after_mins: u32, t: &Probe) -> bool {
     after_mins > 0
-        && t.idle_secs >= lab("UNLOAD", 3600)
+        && t.idle_secs >= (after_mins as u64 * 60).max(PAUSE_AFTER_SECS)
         && t.paused
         && t.safe
         && !(t.visible || t.pinned || t.playing_audio || t.incognito)
