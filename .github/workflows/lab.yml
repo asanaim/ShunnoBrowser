@@ -15,7 +15,7 @@ jobs:
       - shell: pwsh
         run: |
           python lab/patch.py .
-          $env:CARGO_TARGET_DIR = "$pwd\target_new"
+          $env:PYTHONUTF8 = "1"; $env:CARGO_TARGET_DIR = "$pwd\target_new"
           cargo build --release --locked --bin ShunnoBrowser; if ($LASTEXITCODE -ne 0) { throw "new build" }
           copy target_new\release\ShunnoBrowser.exe new.exe
           pip install -q playwright pillow psutil

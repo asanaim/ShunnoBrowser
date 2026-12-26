@@ -1,3 +1,4 @@
+import sys; sys.stdout.reconfigure(encoding="utf8",errors="replace")
 import json,os,subprocess,time,threading,http.server,urllib.request,glob,statistics,collections
 from playwright.sync_api import sync_playwright
 from PIL import ImageGrab
