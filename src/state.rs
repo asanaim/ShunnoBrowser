@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 /// Stored history entries (newest first).
 pub const HISTORY_CAP: usize = 250;
 
-pub const APP_VERSION: &str = "v2.52.0";
+pub const APP_VERSION: &str = "v2.52.1";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -327,6 +327,9 @@ pub struct GlobalSettings {
     /// Close tabs unused for this many hours (Arc-style auto-archive). 0 = never.
     #[serde(default)]
     pub auto_archive_hours: u32,
+    /// Unload background tabs unused for this many minutes (tab_memory.rs). 0 = never.
+    #[serde(default = "default_unload_mins")]
+    pub unload_after_mins: u32,
     /// Shift+click a link opens it in a floating Peek preview (Arc-style).
     #[serde(default = "default_true")]
     pub peek_links: bool,
@@ -379,6 +382,9 @@ fn default_dns() -> String {
     "system".to_string()
 }
 
+fn default_unload_mins() -> u32 {
+    60
+}
 fn default_true() -> bool {
     true
 }
@@ -428,6 +434,7 @@ impl Default for GlobalSettings {
             auto_update: true,
             strict_tracking: false,
             auto_archive_hours: 0,
+            unload_after_mins: default_unload_mins(),
             peek_links: true,
             show_favorites_bar: false,
             vertical_tabs: false,

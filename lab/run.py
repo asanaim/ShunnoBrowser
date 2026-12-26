@@ -132,93 +132,119 @@ def find(*g):
     for x in g:
         h=glob.glob(x)
         if h: return h[0]
-import ctypes
-from ctypes import wintypes as W
-U=ctypes.windll.user32; U.SetProcessDPIAware()
-def rect(h):
-    r=W.RECT(); U.GetWindowRect(h,ctypes.byref(r)); return r.left,r.top,r.right-r.left,r.bottom-r.top
-def shunno_wins():
-    out=[]
-    @ctypes.WINFUNCTYPE(ctypes.c_bool,W.HWND,W.LPARAM)
-    def cb(h,l):
-        b=ctypes.create_unicode_buffer(200); U.GetWindowTextW(h,b,200); q=rect(h)
-        if U.IsWindowVisible(h) and 'hunno' in b.value and q[2]>300: out.append((h,b.value))
-        return True
-    U.EnumWindows(cb,0); return out
-def shot(n): time.sleep(.6); ImageGrab.grab().save(f'out/{n}.png')
-def drag(x,y,dx,dy):
-    U.SetCursorPos(int(x),int(y)); time.sleep(.1); U.mouse_event(2,0,0,0,0)
-    for k in range(1,21): U.SetCursorPos(int(x+dx*k/20),int(y+dy*k/20)); time.sleep(.012)
-    U.mouse_event(4,0,0,0,0); time.sleep(.2)
+import psutil,re,base64
+def tree(names):
+    ps=[]
+    for q in psutil.process_iter(['name']):
+        if (q.info['name'] or '').lower() in names: ps.append(q)
+    return ps
+def mem(label,names):
+    best=None
+    for _ in range(3):
+        t=n=0
+        for q in tree(names):
+            try: t+=q.memory_full_info().uss; n+=1
+            except Exception: pass
+        best=(t,n) if best is None or t<best[0] else best; time.sleep(2)
+    print(f'MEM {label}: {best[0]/1048576:.0f} MB private in RAM, {best[1]} processes'); return best
+SH=('new.exe','msedgewebview2.exe')
+URLS=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://www.youtube.com/watch?v=kJQP7kiw5Fk','https://www.thedailystar.net/','https://www.prothomalo.com/','https://news.ycombinator.com/']
+def shot(n): time.sleep(.8); ImageGrab.grab().save(f'out/{n}.png')
+def lab(**k):
+    for a,v in k.items(): open(f'lab_{a}.txt','w').write(str(v))
+def st(bar): return bar.evaluate("lastState.tabs.map((t,i)=>[i,t.title.slice(0,28),t.sleeping])")
+lab(LOW=999999,PAUSE=999999,UNLOAD=999999)
+def ptabs(b):
+    out={}
+    for q in [q for c in b.contexts for q in c.pages]:
+        try: out[q.url[:60]]=q
+        except Exception: pass
+    return out
 with sync_playwright() as p:
-    shunno('','ui_c'); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar=None
-    for _ in range(30):
-        bar=pages(b)[0]
-        if bar: break
+    BASE['vertical_tabs']=False; shunno('','ui_m')
+    for i in range(90):
+        if os.path.exists(APP+'/filters/resources.json') and glob.glob(APP+'/filters/engine-*'): break
         time.sleep(1)
-    w=shunno_wins(); print('windows',w); h=w[0][0]
-    U.ShowWindow(h,9); time.sleep(1); U.SetWindowPos(h,0,200,80,1300,820,0x40); U.SetForegroundWindow(h); time.sleep(1); print('window',rect(h))
-    bar.evaluate('u=>send("NAV:"+u)','https://example.com/'); time.sleep(5); shot('c_plain')
-    def halo():
-        out=[]
-        @ctypes.WINFUNCTYPE(ctypes.c_bool,W.HWND,W.LPARAM)
-        def cb(q,l):
-            b=ctypes.create_unicode_buffer(60); U.GetClassNameW(q,b,60)
-            if b.value=='ShunnoWindowShadow': out.append((rect(q),bool(U.IsWindowVisible(q)),U.GetWindow(h,2)==q))
-            return True
-        U.EnumWindows(cb,0); return out
-    G=ctypes.windll.gdi32
-    def rgn():
-        a=G.CreateRectRgn(0,0,0,0); return U.GetWindowRgn(h,a)
-    print('normal',halo(),'region',rgn())
-    bar.evaluate("openSettings('general')"); time.sleep(.6); shot('c_settings'); bar.keyboard.press('Escape'); time.sleep(.4)
-    bar.evaluate("toggleDrawer('controls',document.getElementById('btn-controls'))"); shot('c_menu'); bar.keyboard.press('Escape'); time.sleep(.4)
-    t=[]
-    for k in range(60):
-        a=time.perf_counter(); U.SetWindowPos(h,0,200,80,1300+k*4,820+k*2,0x14); t.append((time.perf_counter()-a)*1e3)
-    t.sort(); print('one resize step ms: median',round(t[30],1),'p95',round(t[57],1)); time.sleep(1); shot('c_bigger'); print('after resize',rect(h),halo())
-    t=[]
-    for k in range(60):
-        a=time.perf_counter(); U.SetWindowPos(h,0,200+k*3,80+k,0,0,0x15); t.append((time.perf_counter()-a)*1e3)
-    t.sort(); print('one move step ms: median',round(t[30],1),'p95',round(t[57],1),rect(h),halo())
-    U.ShowWindow(h,3); time.sleep(1.5); shot('c_max'); print('maximized',halo(),'region',rgn())
-    U.ShowWindow(h,9); time.sleep(1.5); print('restored',rect(h),halo(),'region',rgn())
-    U.ShowWindow(h,6); time.sleep(1); shot('c_min'); print('minimized',halo()); U.ShowWindow(h,9); time.sleep(1.5); print('back',halo(),'region',rgn())
-    U.SetForegroundWindow(h); time.sleep(.5)
-    def fg(n):
-        q=U.GetForegroundWindow(); b=ctypes.create_unicode_buffer(80); U.GetClassNameW(q,b,80); t=ctypes.create_unicode_buffer(80); U.GetWindowTextW(q,t,80); print(n,'ours' if q==h else (q,h,b.value,t.value))
-    fg('foreground after restore')
-    class GI(ctypes.Structure): _fields_=[('s',W.DWORD),('f',W.DWORD),('a',W.HWND),('fo',W.HWND),('c',W.HWND),('m',W.HWND),('mv',W.HWND),('ca',W.HWND),('r',W.RECT)]
-    q=rect(h); U.SetCursorPos(q[0]+700,q[1]+500); time.sleep(.2); U.mouse_event(2,0,0,0,0); U.mouse_event(4,0,0,0,0); time.sleep(.6); fg('after a click in the page')
-    U.WindowFromPoint.argtypes=[W.POINT]; hit=U.WindowFromPoint(W.POINT(q[0]+700,q[1]+500)); print('under the pointer',hit,U.GetAncestor(hit,2)==h)
-    hw=shunno_wins(); print('windows',hw)
-    U.keybd_event(0x5B,0,0,0); U.keybd_event(0x25,0,0,0); U.keybd_event(0x25,0,2,0); U.keybd_event(0x5B,0,2,0); time.sleep(2); shot('c_snap'); print('snapped',rect(h),halo(),'region',rgn())
-    U.keybd_event(0x1B,0,0,0); U.keybd_event(0x1B,0,2,0); U.ShowWindow(h,9); U.SetWindowPos(h,0,200,80,1300,820,0x40); time.sleep(1.5)
-    bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('full screen',rect(h),halo(),'region',rgn()); shot('c_full'); bar.evaluate("send('TOGGLE_FULLSCREEN')"); time.sleep(2.5); print('left',rect(h),halo(),'region',rgn())
-    bar.evaluate("send('TOGGLE_GLOBAL:full_dark')"); time.sleep(2); shot('c_dark')
-    bar.evaluate("send('TOGGLE_GLOBAL:vertical_tabs')"); time.sleep(1.5); shot('c_dark_tabs')
-    x,y,w1,h1=rect(h); drag(x+w1-22,y+h1-2,-120,-90); print('resized by the corner',rect(h)); drag(x+500,y+16,80,60); time.sleep(1); print('moved',rect(h),halo()); shot('c_end')
-    bar.evaluate("send('NEW_WINDOW')"); time.sleep(5); print('two windows',len(shunno_wins()),halo()); shot('c_two')
-    for q,_ in shunno_wins():
-        if q!=h: U.PostMessageW(q,0x10,0,0)
-    time.sleep(2); print('one closed',halo()); kill()
-
-def steps(name):
-    with sync_playwright() as p:
-        shunno('','ui_'+name); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222')
-        for _ in range(30):
-            if pages(b)[0]: break
+    time.sleep(15)
+    def conn():
+        b=p.chromium.connect_over_cdp('http://127.0.0.1:9222')
+        for _ in range(20):
+            bar=pages(b)[0]
+            if bar: return b,bar
             time.sleep(1)
-        h=shunno_wins()[0][0]; U.ShowWindow(h,9); time.sleep(1); U.SetWindowPos(h,0,200,80,1300,820,0x40); time.sleep(2); pages(b)[0].evaluate('u=>send("NAV:"+u)','https://example.com/'); time.sleep(5)
-        for rnd in(1,2):
-            t=[]
-            for k in range(60): a=time.perf_counter(); U.SetWindowPos(h,0,200,80,1300+k*4,820+k*2,0x14); t.append((time.perf_counter()-a)*1e3); time.sleep(.02)
-            t.sort(); print(name,'resize step ms median',round(t[30],1),'p95',round(t[57],1))
-        kill()
-steps('shape'); os.environ['SHUNNO_LAB_NOSHAPE']='1'; steps('noshape'); del os.environ['SHUNNO_LAB_NOSHAPE']; steps('shape again')
-
-os.environ['SHUNNO_LAB_NOSHAPE']='1'
-with sync_playwright() as p:
-    shunno('','ui_f'); time.sleep(8); h=shunno_wins()[0][0]; fg('noshape at start'); U.ShowWindow(h,6); time.sleep(1); U.ShowWindow(h,9); time.sleep(1.5); fg('noshape after restore')
-    q=rect(h); U.SetCursorPos(q[0]+700,q[1]+500); time.sleep(.2); U.mouse_event(2,0,0,0,0); U.mouse_event(4,0,0,0,0); time.sleep(.6); fg('noshape after a click')
-    kill()
+    b,bar=conn(); mem('Shunno, one empty tab',SH)
+    for u in URLS: bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',u); time.sleep(7)
+    t=ptabs(b); print('open',list(t))
+    f=lambda s:next(q for k,q in ptabs(b).items() if s in k)
+    f('wikipedia').evaluate("scrollTo(0,6000);sessionStorage.setItem('shunnotest','kept')")
+    f('docs.python').evaluate("location.href='https://docs.python.org/3/library/threading.html'"); time.sleep(4)
+    m=f('developer.mozilla'); m.evaluate("(()=>{const e=document.createElement('textarea');e.id='zz';document.body.prepend(e)})()")
+    idx={x[1]:x[0] for x in st(bar)}; print(st(bar))
+    mi=[i for i,x in enumerate(st(bar)) if 'JavaScript' in x[1]][0]; bar.evaluate(f"send('SWITCH_TAB:{mi}')"); time.sleep(1.5); m.click('#zz'); m.keyboard.type('unsaved words'); time.sleep(.5)
+    bar.evaluate(f"send('SWITCH_TAB:{len(st(bar))-1}')"); time.sleep(1); b.close()
+    time.sleep(30); mem('Shunno, 10 tabs, all awake',SH)
+    lab(LOW=1); time.sleep(20); mem('Shunno, background tabs low memory',SH)
+    lab(PAUSE=1); time.sleep(25); mem('Shunno, background tabs paused',SH)
+    lab(UNLOAD=1); time.sleep(25); mem('Shunno, background tabs unloaded',SH); shot('m_unloaded')
+    lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b,bar=conn(); print('still loaded',[k for k in ptabs(b) if k.startswith('http')]); s=st(bar); print(s)
+    wi=[i for i,x in enumerate(s) if 'Bangladesh' in x[1]][0]; t0=time.time(); bar.evaluate(f"send('SWITCH_TAB:{wi}')")
+    for _ in range(60):
+        try:
+            w=f('wikipedia')
+            if w.evaluate("document.readyState")=='complete': break
+        except Exception: pass
+        time.sleep(.1)
+    print('wikipedia back after s',round(time.time()-t0,2)); time.sleep(2); print('scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')")); shot('m_back'); print(st(bar)[wi])
+    w.evaluate("sessionStorage.clear();scrollTo(0,0);location.reload()"); time.sleep(4); w=f('wikipedia'); print('after a reload: scroll',w.evaluate('scrollY'),'session',w.evaluate("sessionStorage.getItem('shunnotest')"),'(0 and None: restored only once)')
+    di=[i for i,x in enumerate(st(bar)) if 'threading' in x[1].lower() or 'docs.python' in x[1].lower()]; print('python tab',di)
+    if di:
+        bar.evaluate(f"send('SWITCH_TAB:{di[0]}')"); time.sleep(4); print('at',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(4); print('back to',f('docs.python').url); bar.evaluate("send('BACK')"); time.sleep(2); print('back again',f('docs.python').url)
+        f('docs.python').evaluate("location.href='https://docs.python.org/3/library/os.html'"); time.sleep(3); bar.evaluate("send('BACK')"); time.sleep(3); print('forward then back',f('docs.python').url)
+    bar.evaluate(f"send('SWITCH_TAB:{mi}')"); time.sleep(1.5); print('typed text',f('developer.mozilla').evaluate("document.getElementById('zz').value"))
+    yi=[i for i,x in enumerate(st(bar)) if 'YouTube' in x[1] or 'youtube' in x[1].lower() or 'Despacito' in x[1]]; print('yt',yi)
+    if yi: bar.evaluate(f"send('SWITCH_TAB:{yi[0]}')"); time.sleep(8); shot('m_yt'); print('yt url',f('youtube').url)
+    ads=[]; g=f('youtube') if yi else w; g.on('response',lambda x:ads.append((x.url[8:40],x.status))); g.evaluate("fetch('https://googleads.g.doubleclick.net/pagead/id',{mode:'no-cors'}).catch(()=>0)"); time.sleep(2); print('blocking works in a tab loaded again',[a for a in ads if 'doubleclick' in a[0]])
+    b.close(); print('running',subprocess.run('tasklist /FI "IMAGENAME eq new.exe"',capture_output=True,text=True).stdout[-90:]); kill()
+    # Brave, Edge: the same ten pages
+    for name,exe,ns in(('Brave',next(iter(glob.glob('C:/Program Files*/BraveSoftware/Brave-Browser/Application/brave.exe')),None),('brave.exe',)),('Edge',next(iter(glob.glob('C:/Program Files*/Microsoft/Edge/Application/msedge.exe')),None),('msedge.exe',))):
+        if not exe: print(name,'missing'); continue
+        kill(); prof=os.path.abspath('prof_'+name); subprocess.Popen([exe,'--remote-debugging-port=9222','--user-data-dir='+prof,'--no-first-run','--no-default-browser-check','about:blank']); wait(9222); time.sleep(40 if name=='Brave' else 8)
+        mem(name+', one empty tab',ns); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); c=b.contexts[0]
+        for u in URLS:
+            q=c.new_page()
+            try: q.goto(u,wait_until='commit',timeout=20000)
+            except Exception as e: print(name,u,str(e)[:60])
+            time.sleep(7)
+        b.close(); time.sleep(30); mem(name+', 10 tabs, all awake',ns); kill()
+# Servo
+def api(u): return json.load(urllib.request.urlopen(urllib.request.Request(u,headers={'User-Agent':'lab'}),timeout=60))
+try:
+    rel=[x for x in api('https://api.github.com/repos/servo/servo/releases?per_page=12') if not x['draft']]
+    print('servo releases',[(x['tag_name'],x['published_at'][:10]) for x in rel][:6])
+    hit=next((x,a) for x in rel for a in x['assets'] if 'windows' in a['name'].lower() and a['name'].endswith(('.zip','.exe')))
+    print('servo asset',hit[0]['tag_name'],[(a['name'],a['size']>>20) for a in hit[0]['assets'] if 'windows' in a['name'].lower()])
+    a=next((a for a in hit[0]['assets'] if 'windows' in a['name'].lower() and a['name'].endswith('.zip')),hit[1]); os.makedirs('servo',exist_ok=True); fn='servo/'+a['name']; urllib.request.urlretrieve(a['browser_download_url'],fn)
+    if fn.endswith('.zip'):
+        import zipfile; zipfile.ZipFile(fn).extractall('servo')
+    else: subprocess.run([os.path.abspath(fn),'/S','/quiet','/norestart'],timeout=240)
+    ex=[x for x in glob.glob('servo/**/*.exe',recursive=True)+glob.glob('C:/Program Files*/Servo/**/*.exe',recursive=True)+glob.glob(os.environ['LOCALAPPDATA']+'/**/servo*.exe',recursive=True) if re.search(r'servo(shell)?\.exe$',x,re.I)]
+    print('servo exe',ex,[round(sum(os.path.getsize(os.path.join(d,f)) for d,_,fs in os.walk(os.path.dirname(x)) for f in fs)/1048576) for x in ex],'MB on disk')
+    exe=os.path.abspath(ex[0]); nm=(os.path.basename(exe).lower(),)
+    log=open('out/servo_log.txt','w'); pr=subprocess.Popen([exe,'--webdriver=7000','about:blank'],stdout=log,stderr=log); time.sleep(12); print('servo runs',pr.poll())
+    def wd(m,u,d=None):
+        q=urllib.request.Request('http://127.0.0.1:7000'+u,method=m,data=None if d is None else json.dumps(d).encode(),headers={'Content-Type':'application/json'}); return json.load(urllib.request.urlopen(q,timeout=45))['value']
+    mem('Servo, one empty tab',nm); sid=wd('POST','/session',{'capabilities':{}})['sessionId']; S0='/session/'+sid
+    for k,u in enumerate(URLS):
+        try:
+            if k: h=wd('POST',S0+'/window/new',{'type':'tab'}); wd('POST',S0+'/window',{'handle':h['handle']})
+            t0=time.time()
+            try: wd('POST',S0+'/url',{'url':u})
+            except Exception as e: print('  servo load',u,str(e)[:70])
+            dt=time.time()-t0; time.sleep(5); r=wd('POST',S0+'/execute/sync',{'script':"var v=document.querySelector('video');return [document.title,document.body?document.body.innerText.length:0,document.images.length,v?[v.readyState,v.currentTime,String(v.error&&v.error.code)]:null,typeof WebAssembly,!!window.MediaSource]",'args':[]}); print('  servo',u[8:40],round(dt,1),'s',r)
+            if k in(0,1,3,6,8): open(f'out/s{k}.png','wb').write(base64.b64decode(wd('GET',S0+'/screenshot')))
+        except Exception as e: print('  servo FAIL',u,str(e)[:120],'exit',pr.poll())
+        if pr.poll() is not None: print('servo ended at',u,pr.poll()); break
+    if pr.poll() is None: time.sleep(30); mem('Servo, 10 tabs',nm); shot('s_window')
+    pr.kill()
+except Exception as e:
+    import traceback; traceback.print_exc()

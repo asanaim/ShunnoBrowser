@@ -167,7 +167,7 @@ mod native {
 
     /// Start shaping this window. `top` and `bottom`: the colours at its corners.
     pub fn attach(main: HWND, bottom: u32) {
-        if get(main).is_some() || std::env::var_os("SHUNNO_LAB_NOSHAPE").is_some() {
+        if get(main).is_some() {
             return;
         }
         unsafe {

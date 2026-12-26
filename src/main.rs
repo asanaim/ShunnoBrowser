@@ -16,6 +16,7 @@ mod secure_dns;
 mod state;
 mod ui_chrome;
 mod userscripts;
+mod tab_memory;
 mod window_shape;
 
 use downloader::{DownloadTask, EnqueueOutcome, NativeDownloadEngine, StreamProbeResult};
@@ -638,7 +639,35 @@ struct BrowserTab {
     sleeping: bool,
     last_active_secs: u64,
     zoom: f64,
-    webview: WebView,
+    /// Told to use little memory while out of sight.
+    low_memory: bool,
+    /// Pages before the ones in the web view's own history: that history ends when a tab is unloaded.
+    past: Vec<String>,
+    webview: TabView,
+}
+
+/// A tab's web view, or none while the tab is unloaded. The calls below do nothing then.
+struct TabView(Option<WebView>);
+
+impl TabView {
+    fn get(&self) -> Option<&WebView> {
+        self.0.as_ref()
+    }
+    fn evaluate_script(&self, js: &str) -> wry::Result<()> {
+        self.0.as_ref().map_or(Ok(()), |w| w.evaluate_script(js))
+    }
+    fn load_url(&self, url: &str) -> wry::Result<()> {
+        self.0.as_ref().map_or(Ok(()), |w| w.load_url(url))
+    }
+    fn set_visible(&self, on: bool) -> wry::Result<()> {
+        self.0.as_ref().map_or(Ok(()), |w| w.set_visible(on))
+    }
+    fn set_bounds(&self, b: Rect) -> wry::Result<()> {
+        self.0.as_ref().map_or(Ok(()), |w| w.set_bounds(b))
+    }
+    fn url(&self) -> wry::Result<String> {
+        self.0.as_ref().map_or(Ok(String::new()), |w| w.url())
+    }
 }
 
 /// A browser window that is not the one the event loop is working on right now. The loop works on
@@ -1012,27 +1041,148 @@ fn now_epoch_secs() -> u64 {
 #[cfg(windows)]
 const OFFLINE_PAGE_JS: &str = include_str!("../assets/js/offline_page.js");
 
+thread_local! {
+    /// Paused tabs that may be unloaded: what the page needs back, and the pages before it.
+    static TAB_ANSWERS: std::cell::RefCell<HashMap<usize, (tab_memory::Answer, Vec<String>)>> = std::cell::RefCell::new(HashMap::new());
+    /// Set just before a tab is loaded again: the script for its first page (see create_tab_webview).
+    static WAKE_SCRIPT: std::cell::RefCell<Option<(usize, String)>> = const { std::cell::RefCell::new(None) };
+    /// Its id once installed, so it can be removed after that page.
+    static WAKE_IDS: std::cell::RefCell<HashMap<usize, String>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Pause a hidden tab. First the page is asked what unloading it would lose, because a paused page
+/// cannot answer; its earlier pages are noted too.
 #[cfg(windows)]
-fn suspend_tab_webview(webview: &WebView) {
+fn pause_tab(webview: &WebView, tab_id: usize) {
     use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2_3;
-    use webview2_com::TrySuspendCompletedHandler;
-    use windows::core::Interface;
+    use webview2_com::{CallDevToolsProtocolMethodCompletedHandler, ExecuteScriptCompletedHandler, TrySuspendCompletedHandler};
+    use windows::core::{Interface, HSTRING};
     use wry::WebViewExtWindows;
 
     let _ = webview.set_visible(false);
-    let controller = webview.controller();
+    TAB_ANSWERS.with(|a| a.borrow_mut().remove(&tab_id));
+    let Ok(core) = (unsafe { webview.controller().CoreWebView2() }) else { return };
+    let core2 = core.clone();
+    let answered = ExecuteScriptCompletedHandler::create(Box::new(move |_, raw| {
+        let answer = tab_memory::read_answer(&raw);
+        let core3 = core2.clone();
+        let listed = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, raw| {
+            if let Some(a) = answer {
+                TAB_ANSWERS.with(|t| t.borrow_mut().insert(tab_id, (a, tab_memory::earlier_pages(&raw))));
+            }
+            // Refused by WebView2 when the tab has been opened meanwhile.
+            if let Ok(c) = core3.cast::<ICoreWebView2_3>() {
+                let done = TrySuspendCompletedHandler::create(Box::new(move |_res, _ok| Ok(())));
+                unsafe {
+                    let _ = c.TrySuspend(&done);
+                }
+            }
+            Ok(())
+        }));
+        unsafe {
+            let _ = core2.CallDevToolsProtocolMethod(&HSTRING::from("Page.getNavigationHistory"), &HSTRING::from("{}"), &listed);
+        }
+        Ok(())
+    }));
     unsafe {
-        if let Ok(core) = controller.CoreWebView2() {
-            if let Ok(core3) = core.cast::<ICoreWebView2_3>() {
-                let handler = TrySuspendCompletedHandler::create(Box::new(move |_res, _ok| Ok(())));
-                let _ = core3.TrySuspend(&handler);
+        let _ = core.ExecuteScript(&HSTRING::from(tab_memory::PROBE_JS), &answered);
+    }
+}
+
+#[cfg(not(windows))]
+fn pause_tab(_webview: &WebView, _tab_id: usize) {}
+
+/// WebView2's memory target: low lets the page's processes drop caches and give memory back.
+#[cfg(windows)]
+fn set_low_memory(webview: &WebView, low: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL,
+    };
+    use windows::core::Interface;
+    use wry::WebViewExtWindows;
+    unsafe {
+        if let Ok(c) = webview.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
+            let _ = c.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+        }
+    }
+}
+
+#[cfg(not(windows))]
+fn set_low_memory(_webview: &WebView, _low: bool) {}
+
+#[cfg(windows)]
+fn can_go_back(webview: &WebView) -> bool {
+    use wry::WebViewExtWindows;
+    let mut can = windows::Win32::Foundation::BOOL(0);
+    unsafe { webview.controller().CoreWebView2().and_then(|c| c.CanGoBack(&mut can)).is_ok() && can.as_bool() }
+}
+
+#[cfg(not(windows))]
+fn can_go_back(_webview: &WebView) -> bool {
+    true
+}
+
+/// Forget what belongs to a tab's closed web view; the next one starts clean under the same id.
+#[cfg(windows)]
+fn forget_tab_view(tab_id: usize) {
+    MAIN_NAV.with(|m| m.borrow_mut().remove(&tab_id));
+    TAB_NET_POLICY.with(|m| m.borrow_mut().remove(&tab_id));
+    TAB_NET_FILTERS.with(|m| m.borrow_mut().remove(&tab_id));
+    // The sequence goes on, so an answer still on its way to the old view is not taken for the new one's.
+    SCRIPTLET_IDS.with(|m| if let Some(e) = m.borrow_mut().get_mut(&tab_id) { *e = (e.0 + 1, None) });
+    GUARD_IDS.with(|m| if let Some(e) = m.borrow_mut().get_mut(&tab_id) { *e = (e.0 + 1, None) });
+    TAB_APPLIED.with(|m| m.borrow_mut().remove(&tab_id));
+    WAKE_IDS.with(|m| m.borrow_mut().remove(&tab_id));
+}
+
+#[cfg(not(windows))]
+fn forget_tab_view(_tab_id: usize) {}
+
+/// Install the one-time script of a tab that is loaded again; it goes in before the page opens.
+#[cfg(windows)]
+fn install_wake_script(wv: &WebView, tab_id: usize) {
+    use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
+    use wry::WebViewExtWindows;
+    let Some((_, script)) = WAKE_SCRIPT.with(|w| w.borrow_mut().take_if(|w| w.0 == tab_id)) else { return };
+    let Ok(core) = (unsafe { wv.controller().CoreWebView2() }) else { return };
+    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, id| {
+        WAKE_IDS.with(|m| m.borrow_mut().insert(tab_id, id));
+        Ok(())
+    }));
+    unsafe {
+        let _ = core.AddScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(script), &handler);
+    }
+}
+
+#[cfg(not(windows))]
+fn install_wake_script(_wv: &WebView, _tab_id: usize) {}
+
+/// Its page has loaded: the script must not run for the next one.
+#[cfg(windows)]
+fn remove_wake_script(tab: &BrowserTab) {
+    use wry::WebViewExtWindows;
+    if let (Some(id), Some(wv)) = (WAKE_IDS.with(|m| m.borrow_mut().remove(&tab.id)), tab.webview.get()) {
+        if let Ok(core) = unsafe { wv.controller().CoreWebView2() } {
+            unsafe {
+                let _ = core.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(id));
             }
         }
     }
 }
 
 #[cfg(not(windows))]
-fn suspend_tab_webview(_webview: &WebView) {}
+fn remove_wake_script(_tab: &BrowserTab) {}
+
+/// A download that WebView2 runs itself ends when the web view that started it closes.
+#[cfg(windows)]
+fn webview_downloads_running() -> bool {
+    NATIVE_OPS.with(|o| !o.borrow().is_empty())
+}
+
+#[cfg(not(windows))]
+fn webview_downloads_running() -> bool {
+    false
+}
 
 #[cfg(windows)]
 fn resume_tab_webview(webview: &WebView) {
@@ -2789,6 +2939,7 @@ fn create_tab_webview(
         // hooks that would break the extension's interface).
         let _ = wv.load_url(url);
     } else {
+        install_wake_script(&wv, tab_id);
         install_content_guard(&wv, tab_id, &init_script, Some(first.to_string()));
     }
     let _ = wv.set_visible(true);
@@ -3401,7 +3552,9 @@ fn apply_theme(window: &Window, tabs: &[BrowserTab], dark: bool) {
             let _ = wv.set_background_color(page_background(dark));
         };
         for t in tabs {
-            each(&t.webview);
+            if let Some(wv) = t.webview.get() {
+                each(wv);
+            }
         }
         PEEK.with(|p| {
             if let Some(k) = p.borrow().as_ref() {
@@ -4033,8 +4186,8 @@ fn layout_webviews(
 
     // Stacking: the toolbar view on top; the page the user should see in front of the one it replaces.
     if !is_fs {
-        let cur = tabs.get(active_idx).filter(|_| page_tab(active_idx)).map(|t| &t.webview);
-        let prev = prev_idx.map(|pi| &tabs[pi].webview);
+        let cur = tabs.get(active_idx).filter(|_| page_tab(active_idx)).and_then(|t| t.webview.get());
+        let prev = prev_idx.and_then(|pi| tabs[pi].webview.get());
         let mut order: Vec<&WebView> = Vec::new();
         if wait_home || wait_page {
             // The page on screen stays in front until its replacement has drawn.
@@ -4302,7 +4455,9 @@ fn main() -> wry::Result<()> {
                 sleeping: false,
                 last_active_secs: now_epoch_secs(),
                 zoom: pol.zoom,
-                webview: wv,
+                low_memory: false,
+                past: Vec::new(),
+                webview: TabView(Some(wv)),
             });
         }
     }
@@ -4346,7 +4501,7 @@ fn main() -> wry::Result<()> {
         loop {
             tokio::time::sleep(Duration::from_millis(750)).await;
             sleep_ticks = sleep_ticks.wrapping_add(1);
-            if sleep_ticks % 80 == 0 {
+            if sleep_ticks % 6 == 0 {
                 let _ = ticker_proxy.send_event(AppEvent::SleepCheck);
             }
             ticker_engine.pump_scheduler(&ticker_rt);
@@ -4624,7 +4779,9 @@ fn main() -> wry::Result<()> {
             let script = build_content_init_script(&SitePolicy::default(), &global_settings, &ipc_token, &user_js);
             let mut views: Vec<(&WebView, usize)> = Vec::new();
             for t in tabs.iter().chain(parked.iter().flat_map(|p| p.tabs.iter())) {
-                views.push((&t.webview, t.id));
+                if let Some(wv) = t.webview.get() {
+                    views.push((wv, t.id));
+                }
             }
             for p in parked.iter().filter_map(|p| p.peek.as_ref()) {
                 views.push((&p.webview, p.id));
@@ -4925,6 +5082,61 @@ fn main() -> wry::Result<()> {
         }
         refresh_window_locals!();
 
+        // The tabs on screen are loaded and use normal memory, whichever way they got there.
+        if let Event::MainEventsCleared = event {
+            let wants = |tabs: &[BrowserTab], at: usize, split: Option<usize>| {
+                [Some(at), split].into_iter().flatten().any(|i| tabs.get(i).is_some_and(|t| t.low_memory || t.sleeping || t.webview.get().is_none()))
+            };
+            if !wants(&tabs, active_tab_idx, split_tab_idx) {
+                let Some(k) = parked.iter().find(|p| wants(&p.tabs, p.active_tab_idx, p.split_tab_idx)).map(|p| p.key) else { return };
+                switch_to!(k);
+                refresh_window_locals!();
+            }
+            let mut failed = false;
+            for i in [Some(active_tab_idx), split_tab_idx].into_iter().flatten() {
+                let Some(tab) = tabs.get_mut(i) else { continue };
+                if let Some(wv) = tab.webview.get() {
+                    if std::mem::take(&mut tab.low_memory) {
+                        set_low_memory(wv, false);
+                    }
+                    if std::mem::take(&mut tab.sleeping) {
+                        resume_tab_webview(wv);
+                    }
+                    continue;
+                }
+                let answer = TAB_ANSWERS.with(|a| a.borrow_mut().remove(&tab.id)).map(|x| x.0).unwrap_or_default();
+                WAKE_SCRIPT.with(|w| *w.borrow_mut() = Some((tab.id, tab_memory::restore_script(&answer))));
+                let pol = site_policies.get(&extract_host(&tab.url)).cloned().unwrap_or_default();
+                match create_tab_webview(&window, &mut web_context, tab.id, &tab.url, &pol, &global_settings, &ipc_token, proxy.clone(), tab.incognito) {
+                    Ok(wv) => {
+                        if (tab.zoom - pol.zoom).abs() > 0.01 {
+                            apply_tab_zoom(&wv, tab.zoom);
+                        }
+                        if tab.muted {
+                            set_webview_muted(&wv, true);
+                        }
+                        tab.webview.0 = Some(wv);
+                        tab.sleeping = false;
+                        tab.last_active_secs = now_epoch_secs();
+                    }
+                    Err(e) => {
+                        // Another tab is shown; this one is tried again when it is next opened.
+                        eprintln!("[tabs] could not load the tab again: {e}");
+                        active_tab_idx = tabs.iter().position(|t| t.webview.get().is_some()).unwrap_or(0);
+                        split_tab_idx = None;
+                        failed = true;
+                        break;
+                    }
+                }
+            }
+            layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
+            // Not after a failure: the event would bring us straight back here.
+            if !failed {
+                let _ = proxy.send_event(AppEvent::RefreshChrome);
+            }
+            return;
+        }
+
         // Little Shunno's own window events never reach the main window's handlers.
         if let Event::WindowEvent { window_id, event: ref wev, .. } = event {
             if little.as_ref().map(|l| l.window.id()) == Some(window_id) {
@@ -5108,11 +5320,46 @@ fn main() -> wry::Result<()> {
                         && !tab.playing_audio
                         && !tab.sleeping
                         && tab.url != "shunno://newtab"
-                        && now.saturating_sub(tab.last_active_secs) >= 900
+                        && now.saturating_sub(tab.last_active_secs) >= tab_memory::lab("PAUSE", 900)
                     {
-                        suspend_tab_webview(&tab.webview);
+                        if let Some(wv) = tab.webview.get() {
+                            pause_tab(wv, tab.id);
+                        }
                         tab.sleeping = true;
                         changed = true;
+                    }
+                }
+                let downloads = webview_downloads_running();
+                // A closed tab's note goes with it.
+                TAB_ANSWERS.with(|a| {
+                    a.borrow_mut().retain(|id, _| tabs.iter().chain(parked.iter().flat_map(|p| p.tabs.iter())).any(|t| t.id == *id))
+                });
+                for (idx, tab) in tabs.iter_mut().enumerate() {
+                    let visible = idx == active_tab_idx || split_tab_idx == Some(idx);
+                    let idle = now.saturating_sub(tab.last_active_secs);
+                    if !visible && !tab.playing_audio && !tab.low_memory && idle >= tab_memory::lab("LOW", 60) {
+                        if let Some(wv) = tab.webview.get() {
+                            set_low_memory(wv, true);
+                            tab.low_memory = true;
+                        }
+                    }
+                    let probe = tab_memory::Probe {
+                        idle_secs: idle,
+                        visible,
+                        pinned: tab.pinned,
+                        playing_audio: tab.playing_audio,
+                        incognito: tab.incognito,
+                        paused: tab.sleeping,
+                        safe: TAB_ANSWERS.with(|a| a.borrow().contains_key(&tab.id)),
+                        url: &tab.url,
+                    };
+                    if !downloads && tab.webview.get().is_some() && tab_memory::may_unload(global_settings.unload_after_mins, &probe) {
+                        // The answer stays for the day the tab is opened again; only its page list moves.
+                        TAB_ANSWERS.with(|a| if let Some(x) = a.borrow_mut().get_mut(&tab.id) { tab.past.append(&mut x.1) });
+                        tab.webview.0 = None;
+                        tab.low_memory = false;
+                        tab.reader_active = false;
+                        forget_tab_view(tab.id);
                     }
                 }
                 if changed {
@@ -5170,7 +5417,9 @@ fn main() -> wry::Result<()> {
                 if is_fullscreen {
                     if let Some(tab) = tabs.get(active_tab_idx) {
                         if tab.url != "shunno://newtab" {
-                            focus_webview_programmatically(&tab.webview);
+                            if let Some(wv) = tab.webview.get() {
+                                focus_webview_programmatically(wv);
+                            }
                         } else {
                             focus_webview_programmatically(&chrome_wv);
                         }
@@ -5320,7 +5569,9 @@ fn main() -> wry::Result<()> {
                         let saved_zoom = site_policies.get(&h).map(|p| p.zoom).unwrap_or(1.0);
                         if (tab.zoom - saved_zoom).abs() > 0.01 {
                             tab.zoom = saved_zoom;
-                            apply_tab_zoom(&tab.webview, saved_zoom);
+                            if let Some(wv) = tab.webview.get() {
+                                apply_tab_zoom(wv, saved_zoom);
+                            }
                         }
                     }
                 }
@@ -5674,11 +5925,12 @@ fn main() -> wry::Result<()> {
                     return;
                 }
                 let Some(tab) = tabs.iter().find(|t| t.id == tab_id && !t.incognito) else { return };
+                let Some(tab_view) = tab.webview.get() else { return };
                 let referer = tab.webview.url().ok().filter(|u| u.starts_with("http"));
                 let px = proxy.clone();
                 let url_c = url.clone();
                 collect_cookie_header(
-                    &tab.webview,
+                    tab_view,
                     &url,
                     Box::new(move |cookie| {
                         let _ = px.send_event(AppEvent::TakeoverCookies { native_id, url: url_c, referer, cookie, file_name, total });
@@ -5831,7 +6083,9 @@ fn main() -> wry::Result<()> {
                             sleeping: false,
                             last_active_secs: now_epoch_secs(),
                             zoom: 1.0,
-                            webview: content,
+                            low_memory: false,
+                            past: Vec::new(),
+                            webview: TabView(Some(content)),
                         });
                         active_tab_idx = tabs.len() - 1;
                         drop(bar);
@@ -5916,7 +6170,9 @@ fn main() -> wry::Result<()> {
                                 sleeping: false,
                                 last_active_secs: now_epoch_secs(),
                                 zoom: pol.zoom,
-                                webview: wv,
+                                low_memory: false,
+                                past: Vec::new(),
+                                webview: TabView(Some(wv)),
                             });
                         }
                     }
@@ -5969,6 +6225,9 @@ fn main() -> wry::Result<()> {
             }
 
             Event::UserEvent(AppEvent::NavigationDone(tab_id, success, cancelled)) => {
+                if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
+                    remove_wake_script(tab);
+                }
                 if let Some(insecure) = https_guard::global().on_navigation_done(tab_id, success, cancelled) {
                     let _ = proxy.send_event(AppEvent::HttpsInterstitial(tab_id, insecure));
                 }
@@ -5978,7 +6237,9 @@ fn main() -> wry::Result<()> {
                 if let Some(allow) = https_guard::global().issue_allow_link(&insecure) {
                     let html = https_guard::interstitial_html(&insecure, &allow);
                     if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
-                        show_html_in_tab(&tab.webview, &html);
+                        if let Some(wv) = tab.webview.get() {
+                            show_html_in_tab(wv, &html);
+                        }
                     } else if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
                         show_html_in_tab(&l.content, &html);
                     } else {
@@ -6002,7 +6263,7 @@ fn main() -> wry::Result<()> {
                     return;
                 }
                 let (ref_url, cookie_val, wv_opt) = active_tab
-                    .map(|t| (Some(t.url.clone()), t.cookie.clone(), Some(&t.webview)))
+                    .map(|t| (Some(t.url.clone()), t.cookie.clone(), t.webview.get()))
                     .unwrap_or((None, None, None));
                 dispatch_download_with_httponly_cookies(
                     wv_opt,
@@ -6093,7 +6354,9 @@ fn main() -> wry::Result<()> {
                             sleeping: false,
                             last_active_secs: now_epoch_secs(),
                             zoom: pol.zoom,
-                            webview: wv,
+                            low_memory: false,
+                            past: Vec::new(),
+                            webview: TabView(Some(wv)),
                         });
                         active_tab_idx = tabs.len() - 1;
                         layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
@@ -6265,7 +6528,7 @@ fn main() -> wry::Result<()> {
                         let referer = val.get("referer").and_then(|v| v.as_str()).map(|s| s.to_string());
                         let cookie = val.get("cookie").and_then(|v| v.as_str()).filter(|s| !s.is_empty()).map(|s| s.to_string());
                         if dl_url.starts_with("http") && page_may_target(page_url.as_deref(), &dl_url) {
-                            let wv_opt = tabs.iter().find(|t| t.id == tab_id).map(|t| &t.webview);
+                            let wv_opt = tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.webview.get());
                             let routed = match route_prefix { Some(p) => format!("{p}{dl_url}"), None => dl_url };
                             dispatch_download_with_httponly_cookies(
                                 wv_opt,
@@ -6285,19 +6548,25 @@ fn main() -> wry::Result<()> {
                         "zoom_in" => {
                             if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
                                 tab.zoom = (tab.zoom + 0.1).min(3.0);
-                                apply_tab_zoom(&tab.webview, tab.zoom);
+                                if let Some(wv) = tab.webview.get() {
+                                    apply_tab_zoom(wv, tab.zoom);
+                                }
                             }
                         }
                         "zoom_out" => {
                             if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
                                 tab.zoom = (tab.zoom - 0.1).max(0.4);
-                                apply_tab_zoom(&tab.webview, tab.zoom);
+                                if let Some(wv) = tab.webview.get() {
+                                    apply_tab_zoom(wv, tab.zoom);
+                                }
                             }
                         }
                         "zoom_reset" => {
                             if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
                                 tab.zoom = 1.0;
-                                apply_tab_zoom(&tab.webview, tab.zoom);
+                                if let Some(wv) = tab.webview.get() {
+                                    apply_tab_zoom(wv, tab.zoom);
+                                }
                             }
                         }
                         "f11" => {
@@ -6555,7 +6824,9 @@ fn main() -> wry::Result<()> {
                             sleeping: false,
                             last_active_secs: now_epoch_secs(),
                             zoom: 1.0,
-                            webview: peek.webview,
+                            low_memory: false,
+                            past: Vec::new(),
+                            webview: TabView(Some(peek.webview)),
                         });
                         active_tab_idx = tabs.len() - 1;
                         layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
@@ -6585,7 +6856,9 @@ fn main() -> wry::Result<()> {
                         } else {
                             tab.zoom = 1.0;
                         }
-                        apply_tab_zoom(&tab.webview, tab.zoom);
+                        if let Some(wv) = tab.webview.get() {
+                            apply_tab_zoom(wv, tab.zoom);
+                        }
                         let host = extract_host(&tab.url);
                         if !host.is_empty() && tab.url != "shunno://newtab" {
                             site_policies.entry(host).or_default().zoom = tab.zoom;
@@ -6643,8 +6916,14 @@ fn main() -> wry::Result<()> {
                         let _ = tab.webview.evaluate_script("if (window.__shunnoTogglePiP) window.__shunnoTogglePiP();");
                     }
                 } else if cmd == "BACK" {
-                    if let Some(tab) = tabs.get(active_tab_idx) {
-                        let _ = tab.webview.evaluate_script("history.back();");
+                    if let Some(tab) = tabs.get_mut(active_tab_idx) {
+                        // Before an unload the tab had pages this web view does not know. Opened with
+                        // replace(), so the page being left does not become the one before it.
+                        if tab.webview.get().is_some_and(can_go_back) || tab.past.is_empty() {
+                            let _ = tab.webview.evaluate_script("history.back();");
+                        } else if let Some(u) = tab.past.pop() {
+                            let _ = tab.webview.evaluate_script(&format!("location.replace({})", serde_json::to_string(&u).unwrap_or_default()));
+                        }
                     }
                 } else if cmd == "FORWARD" {
                     if let Some(tab) = tabs.get(active_tab_idx) {
@@ -6710,7 +6989,9 @@ fn main() -> wry::Result<()> {
                             sleeping: false,
                             last_active_secs: now_epoch_secs(),
                             zoom: 1.0,
-                            webview: wv,
+                            low_memory: false,
+                            past: Vec::new(),
+                            webview: TabView(Some(wv)),
                         });
                         active_tab_idx = tabs.len() - 1;
                         layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
@@ -6730,7 +7011,9 @@ fn main() -> wry::Result<()> {
                         }
                         let t = &mut tabs[active_tab_idx];
                         if t.sleeping {
-                            resume_tab_webview(&t.webview);
+                            if let Some(wv) = t.webview.get() {
+                                resume_tab_webview(wv);
+                            }
                             t.sleeping = false;
                         }
                         t.last_active_secs = now_epoch_secs();
@@ -6783,7 +7066,9 @@ fn main() -> wry::Result<()> {
                                 split_tab_idx = None;
                             }
                             if tabs[idx].sleeping {
-                                resume_tab_webview(&tabs[idx].webview);
+                                if let Some(wv) = tabs[idx].webview.get() {
+                                resume_tab_webview(wv);
+                            }
                                 tabs[idx].sleeping = false;
                             }
                             tabs[idx].last_active_secs = now_epoch_secs();
@@ -6794,7 +7079,9 @@ fn main() -> wry::Result<()> {
                     if let Ok(idx) = idx_str.parse::<usize>() {
                         if let Some(tab) = tabs.get_mut(idx) {
                             tab.muted = !tab.muted;
-                            set_webview_muted(&tab.webview, tab.muted);
+                            if let Some(wv) = tab.webview.get() {
+                                set_webview_muted(wv, tab.muted);
+                            }
                         }
                     }
                 } else if cmd == "CLOSE_ACTIVE_TAB" {
@@ -6863,7 +7150,9 @@ fn main() -> wry::Result<()> {
                                 sleeping: false,
                                 last_active_secs: now_epoch_secs(),
                                 zoom: pol.zoom,
-                                webview: wv,
+                                low_memory: false,
+                                past: Vec::new(),
+                                webview: TabView(Some(wv)),
                             });
                             active_tab_idx = tabs.len() - 1;
                             layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
@@ -6976,11 +7265,9 @@ fn main() -> wry::Result<()> {
                                 global_settings.strict_tracking = !global_settings.strict_tracking;
                             }
                             for tab in tabs.iter() {
-                                apply_privacy_settings(
-                                    &tab.webview,
-                                    global_settings.save_passwords && !tab.incognito,
-                                    global_settings.strict_tracking,
-                                );
+                                if let Some(wv) = tab.webview.get() {
+                                    apply_privacy_settings(wv, global_settings.save_passwords && !tab.incognito, global_settings.strict_tracking);
+                                }
                             }
                         }
                         _ => {}
@@ -7001,8 +7288,12 @@ fn main() -> wry::Result<()> {
                     engine.speed_limit_bps.store(global_settings.speed_limit_bps, Ordering::SeqCst);
                     let peek_js = format!("window.__shunnoPeekOn = {};", global_settings.peek_links);
                     for tab in tabs.iter().chain(parked.iter().flat_map(|p| p.tabs.iter())) {
-                        apply_privacy_settings(&tab.webview, global_settings.save_passwords && !tab.incognito, global_settings.strict_tracking);
-                        apply_tab_zoom(&tab.webview, 1.0);
+                        if let Some(wv) = tab.webview.get() {
+                            apply_privacy_settings(wv, global_settings.save_passwords && !tab.incognito, global_settings.strict_tracking);
+                        }
+                        if let Some(wv) = tab.webview.get() {
+                            apply_tab_zoom(wv, 1.0);
+                        }
                         let _ = tab.webview.evaluate_script(&peek_js);
                     }
                     // Per-site settings (switches and zoom) are settings too.
@@ -7236,8 +7527,8 @@ fn main() -> wry::Result<()> {
                         passwords::global().set_status(msg);
                     }
                 } else if cmd == "CLEAR_PASSWORDS" {
-                    if let Some(tab) = tabs.iter().find(|t| !t.incognito) {
-                        clear_saved_passwords(&tab.webview);
+                    if let Some(wv) = tabs.iter().filter(|t| !t.incognito).find_map(|t| t.webview.get()) {
+                        clear_saved_passwords(wv);
                     }
                 } else if let Some(skey) = cmd.strip_prefix("TOGGLE_SITE:") {
                     if let Some(tab) = tabs.get(active_tab_idx) {
@@ -7281,7 +7572,9 @@ fn main() -> wry::Result<()> {
                                 sleeping: false,
                                 last_active_secs: now_epoch_secs(),
                                 zoom: tab.zoom,
-                                webview: new_wv,
+                                low_memory: false,
+                                past: tab.past.clone(),
+                                webview: TabView(Some(new_wv)),
                             };
                             layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                         }
@@ -7296,7 +7589,12 @@ fn main() -> wry::Result<()> {
                 } else if cmd == "CLEAR_SITE_DATA" {
                     if let Some(tab) = tabs.get_mut(active_tab_idx) {
                         tab.cookie = None;
-                        clear_httponly_cookies_for_url(&tab.webview, &tab.url);
+                        // Unloaded tabs of the site must not bring their stored data back.
+                        let site = extract_host(&tab.url);
+                        TAB_ANSWERS.with(|a| a.borrow_mut().values_mut().filter(|x| extract_host(&x.0.origin) == site).for_each(|x| x.0.session.clear()));
+                        if let Some(wv) = tab.webview.get() {
+                            clear_httponly_cookies_for_url(wv, &tab.url);
+                        }
                         let _ = tab.webview.evaluate_script("if (window.__shunnoClearSiteStorage) window.__shunnoClearSiteStorage();");
                     }
                 } else if cmd == "READER_MODE" {
@@ -7319,7 +7617,9 @@ fn main() -> wry::Result<()> {
                     } else if tabs.len() >= 2 {
                         let peer = if active_tab_idx + 1 < tabs.len() { active_tab_idx + 1 } else { active_tab_idx - 1 };
                         if tabs[peer].sleeping {
-                            resume_tab_webview(&tabs[peer].webview);
+                            if let Some(wv) = tabs[peer].webview.get() {
+                                resume_tab_webview(wv);
+                            }
                             tabs[peer].sleeping = false;
                         }
                         tabs[peer].last_active_secs = now_epoch_secs();
@@ -7331,7 +7631,9 @@ fn main() -> wry::Result<()> {
                     for (idx, tab) in tabs.iter_mut().enumerate() {
                         let is_visible_pane = idx == active_tab_idx || split_tab_idx == Some(idx);
                         if !is_visible_pane && !tab.pinned && !tab.playing_audio && !tab.sleeping && tab.url != "shunno://newtab" {
-                            suspend_tab_webview(&tab.webview);
+                            if let Some(wv) = tab.webview.get() {
+                            pause_tab(wv, tab.id);
+                        }
                             tab.sleeping = true;
                         }
                     }
@@ -7541,7 +7843,9 @@ fn main() -> wry::Result<()> {
                             let mut t = Some(t);
                             if open_window!(pos) {
                                 let t = t.take().expect("tab");
-                                adopt_webview!(t.webview);
+                                if let Some(wv) = t.webview.get() {
+                                    adopt_webview!(wv);
+                                }
                                 tabs.push(t);
                                 active_tab_idx = 0;
                                 let _ = tabs[0].webview.set_visible(true);
@@ -7573,7 +7877,9 @@ fn main() -> wry::Result<()> {
                                     let _ = proxy.send_event(AppEvent::RefreshChrome);
                                 }
                                 switch_to!(k);
-                                adopt_webview!(t.webview);
+                                if let Some(wv) = t.webview.get() {
+                                    adopt_webview!(wv);
+                                }
                                 tabs.push(t);
                                 active_tab_idx = tabs.len() - 1;
                                 focused_key = current_key;
@@ -7749,6 +8055,11 @@ fn main() -> wry::Result<()> {
                         global_settings.auto_archive_hours = h.min(24 * 30);
                         BrowserStorage::save_global_settings(&global_settings);
                     }
+                } else if let Some(m) = cmd.strip_prefix("SET_UNLOAD_AFTER:") {
+                    if let Ok(m) = m.trim().parse::<u32>() {
+                        global_settings.unload_after_mins = m.min(24 * 60);
+                        BrowserStorage::save_global_settings(&global_settings);
+                    }
                 } else if let Some(n) = cmd.strip_prefix("SET_DEFAULT_THREADS:") {
                     if let Ok(n) = n.trim().parse::<usize>() {
                         global_settings.default_threads = n.clamp(1, 32);
@@ -7879,6 +8190,10 @@ fn main() -> wry::Result<()> {
                         });
                     }
                 } else if cmd == "CLEAR_HISTORY" {
+                    for t in tabs.iter_mut().chain(parked.iter_mut().flat_map(|p| p.tabs.iter_mut())) {
+                        t.past.clear();
+                    }
+                    TAB_ANSWERS.with(|a| a.borrow_mut().values_mut().for_each(|x| x.1.clear()));
                     history.clear();
                     // Ordered with background saves: an older snapshot finishing late must not bring it back.
                     save_history_ordered(None, Vec::new());
@@ -7912,13 +8227,17 @@ fn main() -> wry::Result<()> {
                 } else if cmd == "PRINT_TO_PDF" {
                     if let Some(tab) = tabs.get(active_tab_idx) {
                         if tab.url != "shunno://newtab" {
-                            print_tab_to_pdf(&tab.webview, &tab.title);
+                            if let Some(wv) = tab.webview.get() {
+                                print_tab_to_pdf(wv, &tab.title);
+                            }
                         }
                     }
                 } else if cmd == "CAPTURE_SCREENSHOT" {
                     if let Some(tab) = tabs.get(active_tab_idx) {
                         if tab.url != "shunno://newtab" {
-                            capture_tab_screenshot_to_file(&tab.webview);
+                            if let Some(wv) = tab.webview.get() {
+                                capture_tab_screenshot_to_file(wv);
+                            }
                         }
                     }
                 } else if let Some(dir_str) = cmd.strip_prefix("SET_DOWNLOAD_DIR:") {
@@ -7960,7 +8279,9 @@ fn main() -> wry::Result<()> {
                                 sleeping: false,
                                 last_active_secs: now_epoch_secs(),
                                 zoom: pol.zoom,
-                                webview: wv,
+                                low_memory: false,
+                                past: Vec::new(),
+                                webview: TabView(Some(wv)),
                             });
                             active_tab_idx = insert_at;
                             // A duplicate sits next to its source, so it joins the source's group.
@@ -7976,7 +8297,7 @@ fn main() -> wry::Result<()> {
                     duplicate_alert = None;
                     let (ref_url, cookie_val, wv_opt) = tabs
                         .get(active_tab_idx)
-                        .map(|t| (Some(t.url.clone()), t.cookie.clone(), Some(&t.webview)))
+                        .map(|t| (Some(t.url.clone()), t.cookie.clone(), t.webview.get()))
                         .unwrap_or((None, None, None));
                     dispatch_download_with_httponly_cookies(
                         wv_opt,
@@ -7993,7 +8314,7 @@ fn main() -> wry::Result<()> {
                     duplicate_alert = None;
                     let (ref_url, cookie_val, wv_opt) = tabs
                         .get(active_tab_idx)
-                        .map(|t| (Some(t.url.clone()), t.cookie.clone(), Some(&t.webview)))
+                        .map(|t| (Some(t.url.clone()), t.cookie.clone(), t.webview.get()))
                         .unwrap_or((None, None, None));
                     dispatch_download_with_httponly_cookies(
                         wv_opt,
@@ -8014,7 +8335,7 @@ fn main() -> wry::Result<()> {
                         let raw_urls = parts[2];
                         let (ref_url, cookie_val, wv_opt) = tabs
                             .get(active_tab_idx)
-                            .map(|t| (Some(t.url.clone()), t.cookie.clone(), Some(&t.webview)))
+                            .map(|t| (Some(t.url.clone()), t.cookie.clone(), t.webview.get()))
                             .unwrap_or((None, None, None));
                         // The Get box advertises batch patterns like track_[01-12].flac, so expand them here too.
                         let expanded: Vec<String> = raw_urls
@@ -8063,7 +8384,7 @@ fn main() -> wry::Result<()> {
                         let threads = threads_str.parse::<usize>().unwrap_or(16);
                         let (ref_url, cookie_val, wv_opt) = tabs
                             .get(active_tab_idx)
-                            .map(|t| (Some(t.url.clone()), t.cookie.clone(), Some(&t.webview)))
+                            .map(|t| (Some(t.url.clone()), t.cookie.clone(), t.webview.get()))
                             .unwrap_or((None, None, None));
                         for line in raw_urls.lines().map(|l| l.trim()).filter(|l| !l.is_empty()) {
                             if let Some(expanded_urls) = expand_wildcard_range(line) {
