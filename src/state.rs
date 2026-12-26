@@ -8,7 +8,7 @@ use std::sync::{Mutex, OnceLock};
 /// Stored history entries (newest first).
 pub const HISTORY_CAP: usize = 250;
 
-pub const APP_VERSION: &str = "v2.54.0";
+pub const APP_VERSION: &str = "v2.55.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -236,12 +236,21 @@ pub struct TabGroup {
     pub collapsed: bool,
 }
 
-pub const GROUP_COLORS: &[&str] = &["#0A84FF", "#30D158", "#FF9F0A", "#FF375F", "#BF5AF2", "#64D2FF", "#FFD60A", "#8E8E93"];
+/// Radix Colors (MIT), step 9 of eight hues.
+pub const GROUP_COLORS: &[&str] = &["#0090ff", "#30a46c", "#ffc53d", "#e93d82", "#8e4ec6", "#00a2c7", "#ffe629", "#8b8d98"];
+/// The colours used up to v2.54, in the same order: groups and profiles saved with them keep their hue.
+const OLD_COLORS: &[&str] = &["#0A84FF", "#30D158", "#FF9F0A", "#FF375F", "#BF5AF2", "#64D2FF", "#FFD60A", "#8E8E93"];
+
+/// A known colour as it is, an older one as its successor, anything else as the first.
+pub fn known_color(color: &str) -> &'static str {
+    let at = |list: &[&str]| list.iter().position(|c| c.eq_ignore_ascii_case(color));
+    GROUP_COLORS[at(GROUP_COLORS).or_else(|| at(OLD_COLORS)).unwrap_or(0)]
+}
 
 /// Trim a group name (may be empty: an unnamed group shows as a coloured dot) and check the colour.
 pub fn clean_group(name: &str, color: &str) -> (String, String) {
     let n: String = name.trim().chars().take(30).collect();
-    let c = if GROUP_COLORS.contains(&color) { color.to_string() } else { GROUP_COLORS[0].to_string() };
+    let c = known_color(color).to_string();
     (n, c)
 }
 
@@ -526,7 +535,7 @@ pub struct Profile {
 }
 
 /// Swatches offered for profiles (also accepted when saved).
-pub const PROFILE_COLORS: &[&str] = &["#0A84FF", "#30D158", "#FF9F0A", "#FF375F", "#BF5AF2", "#64D2FF", "#8E8E93"];
+pub const PROFILE_COLORS: &[&str] = &["#0090ff", "#30a46c", "#ffc53d", "#e93d82", "#8e4ec6", "#00a2c7", "#8b8d98"];
 
 pub fn default_profiles() -> Vec<Profile> {
     vec![Profile { id: DEFAULT_PROFILE.into(), name: "Personal".into(), color: PROFILE_COLORS[0].into() }]
@@ -541,6 +550,7 @@ pub fn sanitize_profiles(list: Vec<Profile>) -> Vec<Profile> {
         if !valid_profile_id(&p.id) || p.name.is_empty() || out.iter().any(|q| q.id == p.id) {
             continue;
         }
+        p.color = known_color(&p.color).into();
         if !PROFILE_COLORS.contains(&p.color.as_str()) {
             p.color = PROFILE_COLORS[0].into();
         }

@@ -166,7 +166,7 @@ def ptabs(b):
     return out
 with sync_playwright() as p:
     for dark in(False,True):
-        BASE['vertical_tabs']=False; BASE['full_dark_mode']=dark; n='d' if dark else 'l'
+        BASE['vertical_tabs']=False; BASE['full_dark_mode']=dark; n='d' if dark else 'l'; subprocess.run(['reg','add',r'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize','/v','AppsUseLightTheme','/t','REG_DWORD','/d','0' if dark else '1','/f'],capture_output=True)
         t0=time.time(); shunno('','ui_'+n)
         b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar=None
         for _ in range(30):
