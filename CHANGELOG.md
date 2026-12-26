@@ -1,3 +1,15 @@
+## v2.53.0
+
+### Added
+- Background tabs give their memory back in three steps (src/tab_memory.rs):
+  - After one minute out of sight, WebView2's low memory mode.
+  - After 15 minutes the tab is paused, as before.
+  - After one hour it is unloaded: its page is closed and loads again when you open the tab, at the same scroll position, with its session data and its earlier pages (toolbar Back button). Settings, Tabs: Never, 30 minutes, 1 hour or 4 hours.
+- Never unloaded: tabs that are pinned, playing, private or on screen, tabs with text you typed, tabs in a call or in Picture in Picture, and any tab while WebView2 itself runs a download.
+
+### Known limits
+- After an unload, Alt+Left and Forward do not reach the pages from before it; the toolbar Back button does.
+
 ## v2.52.1
 
 ### Changed

@@ -942,6 +942,14 @@
     }));
   }
 
+  // Fields the user typed in, for tab_probe.js: a tab with text in one of them is not unloaded.
+  const typedIn = new Set();
+  document.addEventListener('input', (e) => {
+    if (!e.isTrusted) return;
+    if (typedIn.size > 40) typedIn.forEach(x => { if (!x.isConnected) typedIn.delete(x); });
+    typedIn.add(e.composedPath()[0]);
+  }, true);
+  fixedFn('__shunnoTyped', () => [...typedIn]);
   fixedFn('__shunnoTogglePiP', async function() {
     try {
       if (document.pictureInPictureElement) {
