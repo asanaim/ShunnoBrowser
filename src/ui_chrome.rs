@@ -1145,7 +1145,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .sr .switch.on > i { transform: translateX(14px); } .sr .switch:active > i { width: 21px; } .sr .switch.on:active > i { transform: translateX(11px); }
   .sb { border: none; border-radius: var(--r-sm); padding: 5px 12px; font-size: 12px; font-weight: 400; background: rgba(118,118,128,0.14); color: var(--text); cursor: pointer; flex: 0 0 auto; white-space: nowrap;
     transition: background 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring); }
-  .sb:hover { background: rgba(118,118,128,0.24); } .sb:active { transform: scale(0.95); } .sb.red { color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); } .sb.pri { background: var(--blue); color: #fff; }
+  .sb:hover { background: rgba(118,118,128,0.24); } .sb:active { transform: scale(0.95); } .sb.red { color: var(--red); background: color-mix(in srgb, var(--red) 4%, transparent); } .sb.pri { background: var(--blue); color: #fff; }
   .sr kbd { font: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .sfoot { font-size: 12px; line-height: 1.45; color: var(--muted); margin: -6px 12px 14px; }
   .dg { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
@@ -4101,7 +4101,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       return '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.2c-.2-.7-.4-1.4-.4-2.2s.2-1.5.4-2.2V6.7H1.2C.4 8.3 0 10.1 0 12s.4 3.7 1.2 5.3l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.7l4 3.1c.9-2.9 3.6-5 6.8-5z"/></svg>';
     }
     if (n.includes('duck')) {
-      return '<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#DE5833"/><circle cx="12" cy="12" r="6" fill="#FFF"/><circle cx="13.5" cy="10.5" r="1.5" fill="#1C1C1E"/><path d="M15 13c2 0 3.5.8 3.5 1.8S17 16.5 15 16.5s-3-.7-3-1.7S13 13 15 13z" fill="#FBB03B"/></svg>';
+      return '<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#DE5833"/><circle cx="12" cy="12" r="6" fill="#FFF"/><circle cx="13.5" cy="10.5" r="1.5" fill="#1c2024"/><path d="M15 13c2 0 3.5.8 3.5 1.8S17 16.5 15 16.5s-3-.7-3-1.7S13 13 15 13z" fill="#FBB03B"/></svg>';
     }
     if (n.includes('bing')) {
       return '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="#008373" d="M5 3v16.5l4.2 2.5 9.8-5.6v-4.6l-6.8-2.4 2.1 5.1-4.3 2.5V5.4L5 3z"/></svg>';

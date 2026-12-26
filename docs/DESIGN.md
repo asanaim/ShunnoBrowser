@@ -41,7 +41,7 @@ Defined in `:root`, `body` and `body.dark` of `src/ui_chrome.rs`; components use
 - **Corners:** 16 px for every surface, the browser window included; 8 px for compact controls; pills for search and the main action.
 - **Type:** 10, 12, 14, 17 and 21 px, in weights 400 and 600.
 - **Press:** every button shrinks to 95 percent.
-- **Contrast:** interface text has at least 4.5 to 1.
+- **Contrast:** interface text has at least 4.5 to 1; letter tiles that stand in for site icons are the exception.
 
 Native colours that must match: `set_frame_theme` and `page_background` (main.rs), `RADIUS` (window_shape.rs).
 `the_interface_follows_the_design_tokens` in `tests/core_tests.rs` checks sizes, weights, shadows, gradients
