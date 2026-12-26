@@ -19,7 +19,6 @@ jobs:
           cargo build --release --locked --bin ShunnoBrowser; if ($LASTEXITCODE -ne 0) { throw "new build" }
           copy target_new\release\ShunnoBrowser.exe new.exe
           pip install -q playwright pillow psutil
-          choco install brave -y --no-progress | Select-Object -Last 2
           New-Item -ItemType Directory out | Out-Null
           Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
           python -u -W ignore lab/run.py 2>&1 | Tee-Object out/log.txt

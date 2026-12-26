@@ -176,55 +176,19 @@ with sync_playwright() as p:
             bar=pages(b)[0]
             if bar: return b,bar
             time.sleep(1)
-    b,bar=conn(); mem('Shunno, one empty tab',SH)
-    for u in [WAKE]+URLS: bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',u); time.sleep(7)
-    t=ptabs(b); print('open',list(t))
-    try:
-        f=lambda s:next(q for k,q in ptabs(b).items() if s in k)
-        f('bench.test').evaluate("scrollTo(0,6000);sessionStorage.setItem('shunnotest','kept')")
-        f('docs.python').evaluate("location.href='https://docs.python.org/3/library/threading.html'"); time.sleep(4)
-        m=f('developer.mozilla'); m.evaluate("(()=>{const e=document.createElement('textarea');e.id='zz';document.body.prepend(e)})()")
-        idx={x[1]:x[0] for x in st(bar)}; print(st(bar))
-        mi=[i for i,x in enumerate(st(bar)) if 'JavaScript' in x[1]][0]; bar.evaluate(f"send('SWITCH_TAB:{mi}')"); time.sleep(1.5); m.click('#zz'); m.keyboard.type('unsaved words'); time.sleep(.5)
-        bar.evaluate(f"send('SWITCH_TAB:{len(st(bar))-1}')"); time.sleep(1); b.close()
-        time.sleep(30); mem('Shunno, 10 tabs, all awake',SH)
-        lab(LOW=1); time.sleep(20); mem('Shunno, background tabs low memory',SH)
-        lab(PAUSE=1); time.sleep(25); mem('Shunno, background tabs paused',SH)
-        lab(UNLOAD=1); time.sleep(25); mem('Shunno, background tabs unloaded',SH); shot('m_unloaded')
-        lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b,bar=conn(); print('still loaded',[k for k in ptabs(b) if k.startswith('http')]); s=st(bar); print(s)
-        def go(cmd,wait=5):
-            global b,bar
-            bar.evaluate("c=>{setTimeout(()=>send(c),1200)}",cmd); b.close(); time.sleep(1.2+wait); b,bar=conn()
-        def step(n,fn):
-            try: print(n,fn())
-            except Exception as x: print(n,'FAILED',repr(x)[:160])
-        ix=lambda *q:[i for i,x in enumerate(st(bar)) if any(z in x[1].lower() for z in q)][0]
-        go('SWITCH_TAB:0'); shot('m_back'); step('scroll, session',lambda:f('bench.test').evaluate("[scrollY,sessionStorage.getItem('shunnotest')]"))
-        f('bench.test').evaluate("sessionStorage.clear();scrollTo(0,0);setTimeout(()=>location.reload(),50);0"); time.sleep(4); shot('m_top'); step('after a reload (0 and None: restored once only)',lambda:f('bench.test').evaluate("[scrollY,sessionStorage.getItem('shunnotest')]"))
-        go(f"SWITCH_TAB:{ix('threading')}"); step('at',lambda:f('docs.python').url); go('BACK',4); step('back to',lambda:f('docs.python').url); go('BACK',3); step('back again',lambda:f('docs.python').url)
-        f('docs.python').evaluate("setTimeout(()=>{location.href='https://docs.python.org/3/library/os.html'},50);0"); time.sleep(4); go('BACK',4); step('a new page, then back',lambda:f('docs.python').url)
-        go(f"SWITCH_TAB:{ix('javascript')}",2); step('typed text',lambda:f('developer.mozilla').evaluate("document.getElementById('zz').value"))
-        go(f"SWITCH_TAB:{ix('despacito','youtube')}",9); shot('m_yt'); g=f('youtube'); step('yt',lambda:[g.url,g.title()])
-        ads=[]; g.on('response',lambda x:ads.append((x.url[8:40],x.status))); g.evaluate("fetch('https://googleads.g.doubleclick.net/pagead/id',{mode:'no-cors'}).catch(()=>0);0"); time.sleep(2); print('blocking in a tab loaded again',[a for a in ads if 'doubleclick' in a[0]])
-        go('NEW_WINDOW',4); print('second window, still running',len(tree(('new.exe',)))); kill()
-    except Exception:
-        import traceback; traceback.print_exc()
-    # HOWLONG a tab asks its server for the page, with no debugger attached: loaded again, and simply new
-    shunno('','ui_k'); time.sleep(20); b,bar=conn()
-    for k in range(6): bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',WAKE+'?'+str(k)); time.sleep(2)
-    bar.evaluate('send("NAV_NEW_TAB:https://example.com/")'); time.sleep(4); b.close(); lab(LOW=1,PAUSE=1); time.sleep(20); lab(UNLOAD=1); time.sleep(15); lab(LOW=999999,PAUSE=999999,UNLOAD=999999)
-    b,bar=conn(); print('before',st(bar),len(ptabs(b))); HITS.clear()
-    t0=time.time(); bar.evaluate("[0,1,2,3].forEach(k=>setTimeout(()=>{send('SWITCH_TAB:'+(k+1))},4000+k*5000))"); b.close(); time.sleep(26); print('loaded again: request after s',[round(t-t0-4-5*k,2) for k,(u,t) in enumerate(HITS)],[u for u,_ in HITS])
-    b,bar=conn(); HITS.clear(); t0=time.time(); bar.evaluate("[0,1,2,3].forEach(k=>setTimeout(()=>{send('NAV_NEW_TAB:'+'"+WAKE+"?n'+k)},4000+k*5000))"); b.close(); time.sleep(26); print('new tab: request after s',[round(t-t0-4-5*k,2) for k,(u,t) in enumerate(HITS)])
+    AD=['https://googleads.g.doubleclick.net/pagead/id','https://static.doubleclick.net/instream/ad_status.js','https://www.googletagmanager.com/gtag/js?id=G-1','https://www.youtube.com/robots.txt']
+    def check(label,part):
+        b,bar=conn(); g=next(q for k,q in ptabs(b).items() if part in k); got=[]
+        g.on('response',lambda x:got.append((x.url[8:44],x.status))); g.on('requestfailed',lambda x:got.append((x.url[8:44],str(x.failure)[:40])))
+        for u in AD: g.evaluate("u=>{fetch(u,{mode:'no-cors',cache:'no-store'}).catch(()=>0)}",u)
+        time.sleep(3); print(label,g.url[:45],[x for x in got if any(z in x[0] for z in('doubleclick','tagmanager','robots'))]); b.close()
+    b,bar=conn()
+    for u in ('https://www.youtube.com/watch?v=kJQP7kiw5Fk','https://docs.python.org/3/library/asyncio.html','https://example.com/'): bar.evaluate('u=>send("NAV_NEW_TAB:"+u)',u); time.sleep(8)
+    print(st(bar)); b.close()
+    def sw(i,w=7):
+        b,bar=conn(); bar.evaluate("i=>{setTimeout(()=>send('SWITCH_TAB:'+i),1000)}",i); b.close(); time.sleep(w+1)
+    n=0
+    sw(0); check('fresh','youtube'); sw(1); check('fresh','docs.python'); sw(2)
+    lab(LOW=1,PAUSE=1); time.sleep(20); lab(UNLOAD=1); time.sleep(15); lab(LOW=999999,PAUSE=999999,UNLOAD=999999); b,bar=conn(); print('loaded',list(ptabs(b))); b.close()
+    sw(0); check('loaded again','youtube'); sw(1); check('loaded again','docs.python')
     kill()
-    # Brave, Edge: the same ten pages
-    for name,exe,ns in(('Brave',next(iter([x for d in(os.environ['PROGRAMFILES'],os.environ['PROGRAMFILES(X86)'],os.environ['LOCALAPPDATA']) for x in glob.glob(d+'/BraveSoftware/Brave-Browser/Application/**/brave.exe',recursive=True)]),None),('brave.exe',)),):
-        if not exe: print(name,'missing'); continue
-        kill(); prof=os.path.abspath('prof_'+name); subprocess.Popen([exe,'--remote-debugging-port=9222','--user-data-dir='+prof,'--no-first-run','--no-default-browser-check','about:blank']); wait(9222); time.sleep(40 if name=='Brave' else 8)
-        mem(name+', one empty tab',ns); b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); c=b.contexts[0]
-        for u in URLS:
-            q=c.new_page()
-            try: q.goto(u,wait_until='commit',timeout=20000)
-            except Exception as e: print(name,u,str(e)[:60])
-            time.sleep(7)
-        b.close(); time.sleep(30); mem(name+', 10 tabs, all awake',ns); kill()
