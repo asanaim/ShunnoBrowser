@@ -1003,7 +1003,7 @@
         padding: 2px 5px;
         border-radius: 6px;
       }
-      .pill-main:hover { background: #0A84FF; }
+      .pill-main:hover { background: #0066cc; }
       .pip-btn {
         background: rgba(255,255,255,0.14);
         color: #fff;
@@ -1037,7 +1037,7 @@
         background: rgba(20, 20, 24, 0.97);
         color: #fff;
         border: 1px solid rgba(255, 255, 255, 0.25);
-        border-radius: 16px;
+        border-radius: 18px;
         padding: 10px;
         font-family: system-ui, "Segoe UI", sans-serif;
         font-size: 12px;
@@ -1072,7 +1072,7 @@
         font-size: 11.5px;
       }
       .go {
-        background: #0A84FF;
+        background: #0066cc;
         color: #fff;
         border: none;
         border-radius: 6px;
@@ -1961,11 +1961,11 @@
       const root = host.attachShadow({ mode: 'closed' });
       // Constructable stylesheet: not blocked by a page's style-src CSP, unlike a <style> element.
       const PICKER_CSS = `
-        .box{position:fixed;pointer-events:none;border:2px solid #0A84FF;background:rgba(10,132,255,.16);border-radius:3px;transition:all .08s ease-out;display:none}
-        .panel{position:fixed;right:16px;bottom:16px;width:340px;box-sizing:border-box;padding:12px;border-radius:16px;cursor:default;
+        .box{position:fixed;pointer-events:none;border:2px solid #0066cc;background:rgba(0,102,204,.16);border-radius:3px;transition:all .08s ease-out;display:none}
+        .panel{position:fixed;right:16px;bottom:16px;width:340px;box-sizing:border-box;padding:12px;border-radius:18px;cursor:default;
           font:12.5px/1.4 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#1d1d1f;background:rgba(250,250,252,.92);
-          backdrop-filter:blur(24px) saturate(180%);box-shadow:0 12px 40px rgba(0,0,0,.28),0 0 0 .5px rgba(0,0,0,.12)}
-        @media (prefers-color-scheme: dark){.panel{color:#f5f5f7;background:rgba(40,40,44,.9);box-shadow:0 12px 40px rgba(0,0,0,.5),0 0 0 .5px rgba(255,255,255,.12)}
+          backdrop-filter:blur(24px) saturate(180%);box-shadow:0 0 0 1px #e0e0e0}
+        @media (prefers-color-scheme: dark){.panel{color:#f5f5f7;background:rgba(40,40,44,.9);box-shadow:0 0 0 1px #3a3a3c}
           input{background:rgba(255,255,255,.08)!important;color:#f5f5f7!important} .sec{background:rgba(255,255,255,.12)!important;color:#f5f5f7!important}}
         .t{font-weight:600;font-size:13px;margin-bottom:6px}
         .hint{opacity:.7;margin-bottom:8px}
@@ -1973,7 +1973,7 @@
         .row{display:flex;gap:6px;align-items:center;margin-top:8px}
         .n{flex:1;opacity:.7}
         button{border:none;border-radius:8px;padding:5px 10px;font-weight:600;font-size:12px;font-family:inherit;cursor:pointer}
-        .pri{background:#0A84FF;color:#fff} .sec{background:rgba(118,118,128,.16);color:#1d1d1f}
+        .pri{background:#0066cc;color:#fff} .sec{background:rgba(118,118,128,.16);color:#1d1d1f}
         button:disabled{opacity:.4;cursor:default}`;
       try { const sh = new CSSStyleSheet(); sh.replaceSync(PICKER_CSS); root.adoptedStyleSheets = [sh]; }
       catch (e) { const st = document.createElement('style'); st.textContent = PICKER_CSS; root.appendChild(st); }

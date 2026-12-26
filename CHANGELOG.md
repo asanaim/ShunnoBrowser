@@ -1,3 +1,15 @@
+## v2.54.0
+
+### Changed
+- The interface follows the project's DESIGN.md:
+  - One accent, Action Blue. Switches, progress and icons no longer use green, orange or coloured tiles. Red stays for errors and deleting, which DESIGN.md does not cover.
+  - Inter in place of Segoe UI (the stand-in DESIGN.md names for SF Pro), in sizes 10, 12, 14, 17 and 21 and weights 400 and 600.
+  - Surfaces have 18 px corners, the browser window included (before, 16). Compact controls 8 px, search fields and main actions are pills.
+  - No shadows or gradients on the interface: layers are separated by colour and a hairline. The window keeps its shadow on the desktop.
+  - Every button shrinks to 95 percent when pressed. Keyboard focus is a 2 px blue outline.
+  - Dark mode uses its dark tile colours and Sky Link Blue; the tab strip is black.
+- Parts of DESIGN.md that describe a shop website (product tiles, 56 px headlines, footer, 80 px spacing) have no counterpart in a browser and are not used.
+
 ## v2.53.0
 
 ### Added
