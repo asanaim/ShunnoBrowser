@@ -257,6 +257,8 @@ pub struct Place {
     /// A window that a page opened (window.open): that page can write in it while it is empty.
     pub of_page: bool,
     pub loading: bool,
+    /// The site whose zoom the view has.
+    site: String,
 }
 
 #[derive(Default)]
@@ -355,6 +357,15 @@ impl Place {
             self.go_back();
             self.loading = false;
         }
+    }
+
+    /// Is this another site than the one before it on screen?
+    pub fn new_site(&mut self, host: &str) -> bool {
+        let new = self.site != host;
+        if new {
+            self.site = host.to_string();
+        }
+        new
     }
 
     /// The address to show, given the engine's (`source`). None: the one the user asked for stays.

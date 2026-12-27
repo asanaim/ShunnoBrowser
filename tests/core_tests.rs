@@ -3094,6 +3094,20 @@ fn a_panel_the_browser_closes_is_closed_in_the_toolbar_too() {
     assert!(meta.contains("tab.url != \"shunno://newtab\" && "));
 }
 
+/// The zoom belongs to a site: it is set when another site is on screen, whichever way it came there,
+/// and not again while the page moves within the site (a private tab's own zoom is saved nowhere).
+#[test]
+fn the_zoom_is_set_when_another_site_comes() {
+    let mut p = state::Place::default();
+    assert!(p.new_site("a.example"));
+    assert!(!p.new_site("a.example"));
+    assert!(p.new_site("b.example") && p.new_site("a.example"));
+    let main = include_str!("../src/main.rs");
+    let h = main.split("Event::UserEvent(AppEvent::TabUrlChanged(tab_id, source)) => {").nth(1).unwrap().split("\n            Event::UserEvent(").next().unwrap();
+    let (changed, zoom) = (h.split("if tab.url != url {").nth(1).unwrap().split("\n                    }\n").next().unwrap(), h.split("p.new_site(&h)").nth(1).unwrap());
+    assert!(!changed.contains("apply_tab_zoom") && zoom.contains("apply_tab_zoom(wv, saved_zoom)"));
+}
+
 /// WebView2 takes back a zoom made with the wheel when the next page comes. Shunno would take that for
 /// the user's wish and save it for one of the two sites, so it makes the zoom its own before.
 #[test]

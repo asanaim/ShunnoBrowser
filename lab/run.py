@@ -121,7 +121,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['the address','a video fills','Esc while','zoom by','Little Shunno','pop-ups','links behind','Back, Forward','compare']
+ONLY=['the address','zoom by','pop-ups','a video fills']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -240,9 +240,9 @@ if True:
         q.evaluate("setTimeout(()=>location.href='/hang?script',50)"); print('by script, no answer yet',a()); cmd(bar,'STOP'); print('stopped',a())
         cmd(bar,'NAV:'+U+'/hang?typed'); print('typed, no answer yet',a(.4)); q.evaluate("setTimeout(()=>location.href='/hang?instead',50)"); print('the page starts something else by script',a(1.5)); cmd(bar,'STOP'); print('stopped',a())
         cmd(bar,'NAV:'+U+'/w?arrives'); print('typed and there',a(2))
-        cmd(bar,'NAV:'+U+'/w?arrives#place'); print('a place on the same page',a(1.5)); print('three seconds later',a(3))
+        cmd(bar,'NAV:'+U+'/w?arrives#place'); print('a place on the same page',a(1.5)); print('title',bar.evaluate('lastState.tabs[lastState.active_tab].title')); print('three seconds later',a(3))
         q=nav(b,bar,U+'/dl'); time.sleep(1); q.click('#a'); print('a link that is a download',a(3))
-        cmd(bar,'NAV:'+U+'/file/two?t=2'); print('a typed download',a(3))
+        cmd(bar,'NAV:'+U+'/file/two?t=2'); print('a typed download',a(3));print('title',bar.evaluate('lastState.tabs[lastState.active_tab].title'))
         cmd(bar,'NEW_TAB'); print('new tab',a(2),[t for t in tabs(bar) if t[2]]); cmd(bar,'NAV:'+U+'/file/three?t=3'); print('download typed there',a(3),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'),[t for t in tabs(bar) if t[2]])
         nav(b,bar,U+'/w?fromnew'); print('page',a()); cmd(bar,'BACK'); print('back to the new tab',a(2),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'),[t for t in tabs(bar) if t[2]]); shot('back_home'); cmd(bar,'FORWARD'); print('forward',a(2),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'))
         q=nav(b,bar,U+'/leave'); q.click('#b'); time.sleep(.5); cmd(bar,'NAV:'+U+'/w?left'); print('"Leave?" is asked',a(.6)); shot('leave'); print('later',a(4))
@@ -339,6 +339,7 @@ if True:
         cmd(bar,'BACK'); time.sleep(3); print('back',z('/w?z1'))
         nav(b,bar,V+'/w?z3'); time.sleep(2); print('typed, the other site',z('/w?z3')); wheel(page(b,'/w?z3'),-1); time.sleep(1.5); print('Ctrl+wheel 1 down',z('/w?z3'))
         nav(b,bar,U+'/w?z4'); time.sleep(2); print('typed, the first site',z('/w?z4')); nav(b,bar,V+'/w?z5'); time.sleep(2); print('and the other',z('/w?z5'))
+        cmd(bar,'NEW_INCOGNITO'); time.sleep(1.5); nav(b,bar,V+'/w?p1'); time.sleep(2); print('private tab',z('/w?p1')); wheel(page(b,'/w?p1'),2); time.sleep(1.5); print('Ctrl+wheel 2 up',z('/w?p1')); page(b,'/w?p1').evaluate("history.pushState(0,'','/w?p2')"); time.sleep(1.5); print('moved within the site',z('/w?p2')); cmd(bar,'CLOSE_TAB:1'); time.sleep(1)
         cmd(bar,'ZOOM_RESET'); time.sleep(1); nav(b,bar,U+'/w?z6'); time.sleep(2); cmd(bar,'ZOOM_RESET'); time.sleep(1); print('reset',z('/w?z6'))
     go(f)
     def f():

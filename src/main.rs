@@ -6401,27 +6401,27 @@ fn main() -> wry::Result<()> {
                 }
                 let mut home = false;
                 if let (Some(url), Some(tab)) = (address, tabs.iter_mut().find(|t| t.id == tab_id)) {
+                    let h = extract_host(&url);
                     if tab.url != url {
                         // The picker belongs to the page it was started on.
                         pending_picks.remove(&tab_id);
                         home = (url == "shunno://newtab") != (tab.url == "shunno://newtab");
                         tab.url = url;
-                        if let Some(title) = tab.webview.get().filter(|_| back).and_then(title_of) {
-                            tab.title = title;
-                        }
-                        let h = extract_host(&tab.url);
-                        if tab.url == "shunno://newtab" {
-                            tab.title = if tab.incognito { "Private Tab" } else { "New Tab" }.to_string();
-                        } else if !h.is_empty() {
-                            if tab.title.is_empty() || tab.title == "New Tab" || tab.title.starts_with("http") {
-                                tab.title = h.clone();
-                            }
-                            let saved_zoom = site_policies.get(&h).map(|p| p.zoom).unwrap_or(1.0);
-                            if (tab.zoom - saved_zoom).abs() > 0.01 {
-                                tab.zoom = saved_zoom;
-                                if let Some(wv) = tab.webview.get() {
-                                    apply_tab_zoom(wv, saved_zoom);
-                                }
+                    }
+                    if let Some(title) = tab.webview.get().filter(|_| back).and_then(title_of) {
+                        tab.title = title;
+                    }
+                    if tab.url == "shunno://newtab" {
+                        tab.title = if tab.incognito { "Private Tab" } else { "New Tab" }.to_string();
+                    } else if !h.is_empty() && (tab.title.is_empty() || tab.title == "New Tab" || tab.title.starts_with("http")) {
+                        tab.title = h.clone();
+                    }
+                    if !h.is_empty() && place(tab_id, |p| p.new_site(&h)) {
+                        let saved_zoom = site_policies.get(&h).map(|p| p.zoom).unwrap_or(1.0);
+                        if (tab.zoom - saved_zoom).abs() > 0.01 {
+                            tab.zoom = saved_zoom;
+                            if let Some(wv) = tab.webview.get() {
+                                apply_tab_zoom(wv, saved_zoom);
                             }
                         }
                     }
