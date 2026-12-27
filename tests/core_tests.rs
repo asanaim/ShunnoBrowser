@@ -237,11 +237,25 @@ fn test_https_only_guard() {
     assert!(matches!(g.decide(4, "http://bank.example.com/#shunno-allow-http-0123456789abcdef"), Decision::Upgrade(_)));
     let _ = g.on_navigation_done(4, true, false);
     let link = g.issue_allow_link("http://nossl.example.net/x").unwrap();
-    assert_eq!(g.decide(5, &link), Decision::Allow);
+    // The mark is Shunno's own: the page opens at its address without it (address bar, history, the site).
+    assert_eq!(g.decide(5, &link), Decision::Continue("http://nossl.example.net/x".into()));
+    assert_eq!(g.decide(5, "http://nossl.example.net/x"), Decision::Allow);
     assert_eq!(g.decide(5, "http://nossl.example.net/other"), Decision::Allow, "host stays allowed for the session");
-    // Replaying the same nonce for a different host grants nothing.
-    let other = link.replace("nossl.example.net", "bank.example.com");
+    // The link is good once, and for nothing but its own site.
+    assert_eq!(g.decide(5, &link), Decision::Allow, "used up: the site is allowed anyway");
+    let link = g.issue_allow_link("http://nossl2.example.net/x").unwrap();
+    let other = link.replace("nossl2.example.net", "bank.example.com");
     assert!(matches!(g.decide(6, &other), Decision::Upgrade(_)));
+    assert!(matches!(g.decide(7, &link), Decision::Upgrade(_)), "used up by the wrong site");
+    // The place the address names is kept; a mark that a page made up is not.
+    let link = g.issue_allow_link("http://docs.example.net/a?b=1#part-2").unwrap();
+    assert_eq!(g.decide(8, &link), Decision::Continue("http://docs.example.net/a?b=1#part-2".into()));
+    let link = g.issue_allow_link("http://made.example.net/a#shunno-allow-http-00").unwrap();
+    assert_eq!(g.decide(9, &link), Decision::Continue("http://made.example.net/a".into()));
+    // Switched off while the warning is on screen: the link still opens the page without the mark.
+    let link = g.issue_allow_link("http://late.example.net/").unwrap();
+    g.set_enabled(false);
+    assert_eq!(g.decide(10, &link), Decision::Continue("http://late.example.net/".into()));
 
     let html = https_guard::interstitial_html("http://a.example/<x>", "http://a.example/#shunno-allow-http-1");
     assert!(html.contains("a.example") && !html.contains("<x>"));
@@ -1969,6 +1983,95 @@ fn b64(s: &str) -> String {
     o
 }
 
+/// A page that sets no background counts on white. The dark colour under a page is only for the time
+/// before it draws.
+#[test]
+fn pages_without_a_background_stay_readable_in_dark_mode() {
+    let main = include_str!("../src/main.rs");
+    let after = |mark: &str| main.split(mark).nth(1).unwrap_or_else(|| panic!("{mark}"));
+    assert!(after("ContentLoadingEventHandler::create(").split("add_ContentLoading").next().unwrap().contains("page_base(&cl_controller, false);"));
+    assert!(after("NavigationCompletedEventHandler::create(").split("add_NavigationCompleted").next().unwrap().contains("page_base(&nc_controller, true);"));
+    assert!(after("msg == \"PAINTED\"").split("} else {").next().unwrap().contains("page_base(&controller, true);"));
+    // A window that a page opened can be written in without any navigation.
+    assert!(after("p.of_page = true").split("Then::Become").next().unwrap().contains("page_base(&wv.controller(), true);"));
+    // Changing the theme leaves what is under a page alone.
+    let theme = after("fn apply_theme(").split("\nfn ").next().unwrap();
+    assert!(theme.contains("DARK.store(dark") && !theme.contains("background_color"));
+}
+
+/// Closing the tab in front leads back to the tab it was opened from, as in Chrome, unless the user has
+/// gone to another one by himself since.
+#[test]
+fn closing_a_tab_leads_back_to_where_the_user_was() {
+    let mut c = state::CameFrom::default();
+    c.opened(2, Some(1)); // Ctrl+T, or a link that opens a tab
+    assert_eq!(c.closed(2), Some(1));
+    assert_eq!(c.closed(2), None);
+    c.opened(3, Some(1));
+    c.switched();
+    assert_eq!(c.closed(3), None, "the neighbour, as before");
+    c.opened(4, Some(1));
+    c.opened(5, Some(4));
+    assert_eq!((c.closed(5), c.closed(4)), (Some(4), Some(1)), "one after the other");
+    c.opened(6, Some(1));
+    c.opened(7, Some(6));
+    c.closed(6); // meanwhile, in the back
+    assert_eq!(c.closed(7), Some(1));
+    c.opened(8, None);
+    assert_eq!(c.closed(8), None);
+    let main = include_str!("../src/main.rs");
+    let part = |from: &str, to: &str| main.split(from).nth(1).unwrap().split(to).next().unwrap().to_string();
+    assert!(part("macro_rules! open_tab {", "active_tab_idx = tabs.len() - 1;").contains("CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));"));
+    assert!(part("cmd == \"NEW_TAB\" || cmd == \"NEW_INCOGNITO\" {", "active_tab_idx = tabs.len() - 1;").contains("CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));"));
+    assert!(part("cmd == \"NEXT_TAB\" || cmd == \"PREV_TAB\" {", "layout_webviews(").contains("CAME_FROM.with(|c| c.borrow_mut().switched());"));
+    assert!(part("cmd.strip_prefix(\"SWITCH_TAB:\") {", "layout_webviews(").contains("CAME_FROM.with(|c| c.borrow_mut().switched());"));
+    assert!(part("cmd.strip_prefix(\"CLOSE_TAB:\") {", "layout_webviews(").contains("CAME_FROM.with(|c| c.borrow_mut().closed(removed.id))"));
+}
+
+/// The toolbar page draws Peek's card around the page. It starts `grip` pixels from the window's edge,
+/// so the card's place is counted from there.
+#[test]
+fn peeks_card_is_where_its_page_is() {
+    let main = include_str!("../src/main.rs");
+    let layout = main.split("\nfn layout_webviews(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(layout.contains("position: LogicalPosition::new(grip, 0.0).into()"), "where the toolbar starts");
+    assert!(layout.contains("PEEK_RECT.with(|r| r.set([x - grip, y, pw, ph]));"));
+}
+
+/// Private pages leave no history, and neither does an address that did not load (as in Chrome).
+#[test]
+fn only_pages_that_came_are_in_the_history() {
+    use state::belongs_in_history as keep;
+    assert!(keep("https://a.example/x", false, false) && keep("http://a.example/", false, false) && keep("file:///C:/a.html", false, false));
+    assert!(!keep("https://a.example/x", true, false), "private");
+    assert!(!keep("https://a.example/x", false, true), "the engine's error page");
+    for own in ["about:blank", "shunno://newtab", "blob:https://a.example/1", "data:text/html,x", ""] {
+        assert!(!keep(own, false, false), "{own}");
+    }
+    let main = include_str!("../src/main.rs");
+    let meta = main.split("msg.strip_prefix(\"META:\")").nth(1).unwrap().split("state::note_visit(").next().unwrap();
+    assert!(meta.contains("if state::belongs_in_history(&from, tab.incognito, place(tab_id, |p| p.failed)) {"));
+    assert!(main.contains("a.IsErrorPage(&mut failed)"));
+}
+
+/// Until v2.55.0 a visit was written several times (load, title, address): what is on the PC from then
+/// is read as one visit too.
+#[test]
+fn repeats_written_by_older_versions_are_read_as_one_visit() {
+    let e = |url: &str, title: &str, at: u64| state::HistoryEntry { title: title.into(), url: url.into(), visited_at: at };
+    let mut h = vec![
+        e("https://a.example/", "A", 9_000),
+        e("https://a.example/", "https://a.example/", 8_990),
+        e("https://b.example/", "B", 8_000),
+        e("https://a.example/", "A", 7_990),
+        e("https://a.example/", "A", 1_000), // much earlier: a visit of its own
+    ];
+    state::join_repeats(&mut h);
+    let left: Vec<(&str, u64)> = h.iter().map(|x| (x.title.as_str(), x.visited_at)).collect();
+    assert_eq!(left, [("A", 9_000), ("B", 8_000), ("A", 7_990), ("A", 1_000)]);
+    assert!(include_str!("../src/state.rs").split("pub fn load_history()").nth(1).unwrap().split("\n    }\n").next().unwrap().contains("join_repeats(&mut h);"));
+}
+
 /// uBlock Origin's lists hold parts for other browsers between `!#if` and `!#endif`. The engine takes
 /// those marks for comments, so unless they are resolved first it uses every part. One Firefox only
 /// rule for YouTube, used that way, made YouTube show its "ad blockers" wall (v2.49.6 to v2.55.0).
@@ -2716,7 +2819,7 @@ fn a_link_can_open_behind_the_page() {
     let main = include_str!("../src/main.rs");
     let nw = main.split("Event::UserEvent(AppEvent::NewWindow(id, opener_id)) => {").nth(1).unwrap().split("AppEvent::CloseSelf(tab_id)").next().unwrap();
     assert!(nw.contains("let behind = w.behind ||") && nw.matches(", behind);").count() == 2);
-    assert!(main.contains("if !$behind {\n                        active_tab_idx = tabs.len() - 1;"));
+    assert!(main.split("if !$behind {").nth(1).unwrap().split('}').next().unwrap().contains("active_tab_idx = tabs.len() - 1;"));
 }
 
 /// The notices of the open source parts go with the EXE, and the app says where they are.

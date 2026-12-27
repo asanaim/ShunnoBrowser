@@ -284,6 +284,20 @@ def cookies_and_addresses_never_leave_the_page(b):
 
 
 @test
+def the_browser_learns_when_a_page_has_drawn(b):
+    """Until then it keeps the theme's colour under the page, afterwards white, which many pages count on."""
+    g = Page(b, "<!doctype html><title>x</title><p>text")
+    g.wait(500)
+    assert g.said("PAINTED") == ["PAINTED"], g.log
+    g.p.evaluate("() => document.body.append(new Image(), 'more text')")
+    g.wait(300)
+    assert g.said("PAINTED") == ["PAINTED"], "once for each page"
+    empty = Page(b, "<!doctype html><title>x</title>")
+    empty.wait(300)
+    assert empty.said("PAINTED") == [], "nothing drawn yet"
+
+
+@test
 def pages_do_not_see_the_browsers_name(b):
     """Nothing on the page names Shunno, so no site can single it out by that."""
     g = Page(b, "<!doctype html><title>t</title><body><video src=x.mp4 style='width:300px;height:200px'></video></body>")

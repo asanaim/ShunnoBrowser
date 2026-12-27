@@ -20,7 +20,12 @@
 - The hiding rules of the filter lists work in Peek and in the Little Window.
 - Names in the filter bar of Downloads were cut off (now All, Active, Done, Paused, Failed).
 - After "Restart to Update" Shunno could stay closed.
+- After "Continue" on a site without encryption, the address had a mark of Shunno's in it and had lost its own place (`#...`).
+- Visits that older versions wrote several times into the history show once, and addresses that did not load are left out.
+- Dark mode: pages that set no background of their own had black text on dark grey. They are white now, as in other browsers.
 - A piece of a panel stayed in the toolbar after opening an extension store from it, or a bookmark with the middle button.
+- Closing a tab leads back to the tab it was opened from, as in Chrome, unless you have gone to another one since.
+- The frame of Peek sat three pixels beside its page.
 
 ### Added
 - A thin line under the address while a page loads, and Reload becomes Stop. Back and Forward are dimmed when there is nowhere to go.

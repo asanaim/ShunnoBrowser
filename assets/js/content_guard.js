@@ -1168,6 +1168,11 @@
   window.addEventListener('load', sendPageMeta);
   onAddressChange(() => setTimeout(sendPageMeta, 30));
 
+  // The browser keeps the theme's colour under a page until it draws (no white flash in dark mode).
+  try {
+    new PerformanceObserver((list, o) => { o.disconnect(); postSecure('PAINTED'); }).observe({ type: 'paint', buffered: true });
+  } catch (e) {}
+
   // Zoom keys in the toolbar's own steps. The other shortcuts never reach a page: the browser takes
   // them first (AcceleratorKeyPressed).
   document.addEventListener('keydown', (e) => {

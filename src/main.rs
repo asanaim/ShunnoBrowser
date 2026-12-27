@@ -291,6 +291,8 @@ thread_local! {
     static OPEN_BEHIND: std::cell::Cell<Option<(usize, std::time::Instant)>> = const { std::cell::Cell::new(None) };
     /// Tab -> the tab whose page opened it: where the user goes back to when it closes itself.
     static OPENERS: std::cell::RefCell<HashMap<usize, usize>> = std::cell::RefCell::new(HashMap::new());
+    /// Where the user goes back to when he closes the tab in front.
+    static CAME_FROM: std::cell::RefCell<state::CameFrom> = std::cell::RefCell::new(state::CameFrom::default());
 }
 
 #[cfg(windows)]
@@ -1924,6 +1926,7 @@ fn listen_to_page(webview: &WebView, tab_id: usize, ipc_token: &str, proxy: Even
     use windows::core::PWSTR;
     use wry::WebViewExtWindows;
     let token = ipc_token.to_string();
+    let controller = webview.controller();
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else { return Ok(()) };
         let (mut from, mut text) = (PWSTR::null(), PWSTR::null());
@@ -1936,7 +1939,11 @@ fn listen_to_page(webview: &WebView, tab_id: usize, ipc_token: &str, proxy: Even
         // Every message must carry the per-launch token. There is deliberately no exception: a page
         // reaches this channel too, so a message without it is a message from any site.
         if let Some((_, msg)) = text.split_once('|').filter(|(t, _)| constant_time_eq(t, &token)) {
-            let _ = proxy.send_event(AppEvent::ContentIpc(tab_id, from, msg.to_string()));
+            if msg == "PAINTED" {
+                page_base(&controller, true);
+            } else {
+                let _ = proxy.send_event(AppEvent::ContentIpc(tab_id, from, msg.to_string()));
+            }
         }
         Ok(())
     }));
@@ -2426,7 +2433,9 @@ fn attach_native_webview2_hooks(
         use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
         let mut nav_done_token = Default::default();
         let nav_done_proxy = proxy.clone();
+        let nc_controller = controller.clone();
         let nav_done_handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+            page_base(&nc_controller, true);
             if let Some(args) = args.as_ref() {
                 let mut id = 0u64;
                 if args.NavigationId(&mut id).is_ok() {
@@ -2529,10 +2538,15 @@ fn attach_native_webview2_hooks(
         // A new document at the same address, too.
         let mut cl_token = Default::default();
         let cl_proxy = proxy.clone();
+        let cl_controller = controller.clone();
         let cl_handler = ContentLoadingEventHandler::create(Box::new(move |sender, args| {
-            let mut id = 0u64;
-            if args.is_some_and(|a| a.NavigationId(&mut id).is_ok()) {
-                place(tab_id, |p| p.arrives(Some(id)));
+            page_base(&cl_controller, false);
+            let (mut id, mut failed) = (0u64, windows::Win32::Foundation::BOOL(0));
+            if args.is_some_and(|a| a.NavigationId(&mut id).is_ok() && a.IsErrorPage(&mut failed).is_ok()) {
+                place(tab_id, |p| {
+                    p.arrives(Some(id));
+                    p.failed = failed.as_bool();
+                });
             }
             if let Some(url) = sender.and_then(|wv| source_of(&wv)) {
                 let _ = cl_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
@@ -3334,8 +3348,8 @@ fn create_tab_webview(
         })
         .with_navigation_handler(move |nav_url| {
             match https_guard::global().decide(tab_id, &nav_url) {
-                https_guard::Decision::Upgrade(secure) => {
-                    let _ = nav_proxy.send_event(AppEvent::NavigateTab(tab_id, secure));
+                https_guard::Decision::Upgrade(to) | https_guard::Decision::Continue(to) => {
+                    let _ = nav_proxy.send_event(AppEvent::NavigateTab(tab_id, to));
                     return false;
                 }
                 https_guard::Decision::Interstitial(insecure) => {
@@ -3377,6 +3391,10 @@ fn create_tab_webview(
         let then = match ADOPT_WINDOW.with(|a| a.borrow_mut().take()) {
             Some(w) => {
                 place(tab_id, |p| p.of_page = true);
+                {
+                    use wry::WebViewExtWindows;
+                    page_base(&wv.controller(), true); // its opener can write in it as it is
+                }
                 Then::Become(w)
             }
             None => {
@@ -4140,15 +4158,18 @@ fn page_theme(dark: bool) -> wry::Theme {
     if dark { wry::Theme::Dark } else { wry::Theme::Light }
 }
 
-/// Apply light/dark everywhere: window frame, pages' preferred colour scheme, pre-paint background.
+/// The theme in use, for what shows under a page that has not drawn yet.
+static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Apply light/dark everywhere: window frame, pages' preferred colour scheme.
 fn apply_theme(window: &Window, tabs: &[BrowserTab], dark: bool) {
+    DARK.store(dark, Ordering::Relaxed);
     set_frame_theme(window, dark);
     #[cfg(windows)]
     {
         use wry::WebViewExtWindows;
         let each = |wv: &WebView| {
             let _ = wv.set_theme(page_theme(dark));
-            let _ = wv.set_background_color(page_background(dark));
         };
         for t in tabs {
             if let Some(wv) = t.webview.get() {
@@ -4166,6 +4187,19 @@ fn apply_theme(window: &Window, tabs: &[BrowserTab], dark: bool) {
 /// Default background shown before a page paints (no white flash in dark mode).
 fn page_background(dark: bool) -> (u8, u8, u8, u8) {
     if dark { (0x21, 0x22, 0x25, 255) } else { (255, 255, 255, 255) }
+}
+
+/// What shows under a page: the theme's colour until it has drawn something, then white, as in every
+/// browser. A page that sets no background counts on that; one with a dark colour scheme gets its dark
+/// from the engine.
+#[cfg(windows)]
+fn page_base(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller, drawn: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_COLOR, ICoreWebView2Controller2};
+    use windows::core::Interface;
+    let (r, g, b, a) = page_background(!drawn && DARK.load(Ordering::Relaxed));
+    if let Ok(c) = controller.cast::<ICoreWebView2Controller2>() {
+        let _ = unsafe { c.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: a, R: r, G: g, B: b }) };
+    }
 }
 
 fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
@@ -4819,7 +4853,7 @@ fn layout_webviews(
             let y = top_bar_h + 14.0 + header;
             let pw = (web_w - side * 2.0).max(200.0);
             let ph = (inner_h - y - 18.0).max(120.0);
-            PEEK_RECT.with(|r| r.set([x, y, pw, ph]));
+            PEEK_RECT.with(|r| r.set([x - grip, y, pw, ph])); // as the toolbar page counts, which starts at the grip
             let _ = peek.webview.set_bounds(Rect {
                 position: LogicalPosition::new(x, y).into(),
                 size: LogicalSize::new(pw, ph).into(),
@@ -4900,6 +4934,7 @@ fn main() -> wry::Result<()> {
     }
     // full_dark_mode is the effective theme for this run (System follows Windows).
     global_settings.full_dark_mode = state::effective_dark(&global_settings.theme_mode, system_prefers_dark());
+    DARK.store(global_settings.full_dark_mode, Ordering::Relaxed);
     https_guard::global().set_enabled(global_settings.https_only);
     let mut site_policies = BrowserStorage::load_site_policies();
     let mut bookmarks = BrowserStorage::load_bookmarks();
@@ -5741,6 +5776,7 @@ fn main() -> wry::Result<()> {
                         webview: TabView(Some(wv)),
                     });
                     if !$behind {
+                        CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));
                         active_tab_idx = tabs.len() - 1;
                     }
                     layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
@@ -7656,7 +7692,7 @@ fn main() -> wry::Result<()> {
                             if !title.is_empty() && tab.url != "shunno://newtab" && tab.webview.url().is_ok_and(|u| u == from) {
                                 tab.title = title.clone();
                             }
-                            if (from.starts_with("http") || from.starts_with("file:")) && !tab.incognito {
+                            if state::belongs_in_history(&from, tab.incognito, place(tab_id, |p| p.failed)) {
                                 state::note_visit(&mut history, &from, &title, now_epoch_secs());
                                 // Written in five seconds, with whatever else comes until then.
                                 if !HISTORY_DUE.swap(true, Ordering::SeqCst) {
@@ -7907,6 +7943,7 @@ fn main() -> wry::Result<()> {
                             past: Vec::new(),
                             webview: TabView(Some(wv)),
                         });
+                        CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));
                         active_tab_idx = tabs.len() - 1;
                         layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                         // The new (hidden) page must not keep keyboard focus: give it to the start page,
@@ -7919,6 +7956,7 @@ fn main() -> wry::Result<()> {
                         let n = tabs.len();
                         let idx = if cmd == "NEXT_TAB" { (active_tab_idx + 1) % n } else { (active_tab_idx + n - 1) % n };
                         active_tab_idx = idx.min(tabs.len() - 1);
+                        CAME_FROM.with(|c| c.borrow_mut().switched());
                         // As SWITCH_TAB: wake a sleeping tab, restart its idle clock, open its group.
                         if split_tab_idx == Some(active_tab_idx) {
                             split_tab_idx = None;
@@ -7970,6 +8008,7 @@ fn main() -> wry::Result<()> {
                     if let Ok(idx) = idx_str.parse::<usize>() {
                         if idx < tabs.len() {
                             active_tab_idx = idx;
+                            CAME_FROM.with(|c| c.borrow_mut().switched());
                             // A tab in a collapsed group opens its group.
                             if let Some(g) = tab_group(tabs[idx].id) {
                                 if group_mut(g, |x| std::mem::replace(&mut x.collapsed, false)) == Some(true) {
@@ -8021,9 +8060,12 @@ fn main() -> wry::Result<()> {
                             if !removed.incognito && removed.url != "shunno://newtab" {
                                 closed_tabs.push(SavedTab { title: removed.title, url: removed.url, ..Default::default() });
                             }
+                            let back = CAME_FROM.with(|c| c.borrow_mut().closed(removed.id)).and_then(|id| tabs.iter().position(|t| t.id == id));
                             // Keep the same tab active when a tab to its left closes.
                             if idx < active_tab_idx {
                                 active_tab_idx -= 1;
+                            } else if let Some(back) = back.filter(|_| idx == active_tab_idx && split_tab_idx.is_none()) {
+                                active_tab_idx = back;
                             }
                             split_tab_idx = match split_tab_idx {
                                 Some(sp) if sp == idx => None,
