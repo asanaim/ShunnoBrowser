@@ -145,7 +145,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=None
+ONLY=['the address while','keys, links and files','compare the published']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -269,7 +269,7 @@ if True:
         cmd(bar,'NAV:'+U+'/file/two?t=2'); print('a typed download',a(3));print('title',bar.evaluate('lastState.tabs[lastState.active_tab].title'))
         cmd(bar,'NEW_TAB'); print('new tab',a(2),[t for t in tabs(bar) if t[2]]); cmd(bar,'NAV:'+U+'/file/three?t=3'); print('download typed there',a(3),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'),[t for t in tabs(bar) if t[2]])
         nav(b,bar,U+'/w?fromnew'); print('page',a()); cmd(bar,'BACK'); print('back to the new tab',a(2),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'),[t for t in tabs(bar) if t[2]]); shot('back_home'); cmd(bar,'FORWARD'); print('forward',a(2),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'))
-        q=nav(b,bar,U+'/leave'); q.click('#b'); time.sleep(.5); cmd(bar,'NAV:'+U+'/w?left'); print('"Leave?" is asked',a(.6)); shot('leave'); print('later',a(4))
+        q=nav(b,bar,U+'/leave'); time.sleep(1.5); q=page(b,'/leave'); q.click('#b'); time.sleep(.5); cmd(bar,'NAV:'+U+'/w?left'); print('"Leave?" is asked',a(.6)); shot('leave'); print('later',a(4))
         for k in(0x1B,): ctypes.windll.user32.keybd_event(k,0,0,0); time.sleep(.05); ctypes.windll.user32.keybd_event(k,0,2,0)
         print('stayed',a(1.5))
     go(f)
@@ -586,7 +586,7 @@ if True:
     def f():
         sect('keys, links and files from outside, a second profile')
         kill(); os.path.exists(APP+'/running') and os.remove(APP+'/running'); os.makedirs('C:/labfiles',exist_ok=True); open('C:/labfiles/a page.html','w').write('<title>local file</title><h1>local</h1>')
-        start([dict(title='k1',url=U+'/w?k1',active=True),dict(title='k2',url=U+'/w?k2')]); bar=bar_of(); st=lambda x: bar.evaluate('lastState.'+x); C,SH,ALT=0x11,0x10,0x12; n=lambda: [len(tabs(bar)),st('active_tab')]
+        start([dict(title='k1',url=U+'/w?k1',active=True),dict(title='k2',url=U+'/w?k2'),dict(title='k3',url=U+'/w?k3')]); bar=bar_of(); st=lambda x: bar.evaluate('lastState.'+x); C,SH,ALT=0x11,0x10,0x12; n=lambda: [len(tabs(bar)),st('active_tab')]
         def typed(t):
             for c in t:
                 v=ctypes.windll.user32.VkKeyScanW(ord(c)); (key(SH,v&0xff) if v>>8&1 else key(v&0xff)); time.sleep(.02)
@@ -594,7 +594,8 @@ if True:
         def k(name,*ks,look=None,w=1.0):
             key(*ks); time.sleep(w); r[name]=look() if look else n()
         drawer=lambda: bar.evaluate('typeof activeDrawer!=="undefined"?activeDrawer:null')
-        k('Ctrl+T',C,0x54); k('Ctrl+W',C,0x57); k('Ctrl+Shift+T',C,SH,0x54); k('Ctrl+W again',C,0x57); k('Ctrl+Tab',C,9); k('Ctrl+Shift+Tab',C,SH,9)
+        k('Ctrl+T from the first tab',C,0x54); k('Ctrl+W: back in the first',C,0x57); real(page(None,'/w?k1'),'h1'); k('Ctrl+Tab',C,9,w=2); real(page(None,'/w?k2'),'h1'); k('Ctrl+W after going there: the neighbour',C,0x57,w=2); real(page(None,'/w?k3'),'h1'); k('Ctrl+Shift+T',C,SH,0x54,look=lambda: n()+[tabs(bar)[-1][1]],w=2); real(page(None,'/w?k2'),'h1'); k('Ctrl+Shift+Tab',C,SH,9)
+        cmd(bar,'SWITCH_TAB:0'); time.sleep(1); g=nav(None,bar,U+'/links'); time.sleep(.6); g.click('#t'); time.sleep(2); a=n(); real(page(None,'/w?front'),'h1'); key(C,0x57); time.sleep(1.2); r['a link that opened a tab, then Ctrl+W']=[a,n()]; nav(None,bar,U+'/w?k1'); time.sleep(.5)
         real(page(None,'/w?k1'),'h1'); k('Ctrl+F',C,0x46,look=drawer); key(0x1b); time.sleep(.6); r['Esc']=drawer()
         for name,ks in(('Ctrl+H',(C,0x48)),('Ctrl+J',(C,0x4a)),('Ctrl+Shift+A',(C,SH,0x41)),('Ctrl+Shift+O',(C,SH,0x4f))): real(page(None,'/w?k1'),'h1'); k(name,*ks,look=drawer); key(0x1b); time.sleep(.6)
         real(page(None,'/w?k1'),'h1'); k('Ctrl+comma',C,0xbc,look=lambda: bar.evaluate('!!document.querySelector("#settings.open,.settings.open,#settings-win.open")||document.body.className')); shot('k_settings'); key(0x1b); time.sleep(.6)
@@ -722,7 +723,7 @@ if True:
         urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe'); print('EXE size',os.path.getsize('old.exe'),os.path.getsize('new.exe'))
         W=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://news.ycombinator.com/']
         for exe in('old.exe','new.exe'):
-            kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); json.dump([dict(title='f',url=U+'/fs?report'+exe[:3])],open(APP+'/session.json','w')); n0=len(HITS); x=subprocess.Popen([os.path.abspath(exe)]); time.sleep(12)
+            kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump(BASE,open(APP+'/global_settings.json','w')); json.dump([dict(title='f',url=U+'/fs?report'+exe[:3])],open(APP+'/session.json','w')); n0=len(HITS); x=subprocess.Popen([os.path.abspath(exe)]); time.sleep(12)
             import ctypes.wintypes as wt; r=wt.RECT(); ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())),ctypes.byref(r)); ctypes.windll.user32.SetCursorPos(r.left+150,r.top+130); time.sleep(.3); ctypes.windll.user32.mouse_event(2,0,0,0,0); time.sleep(.1); ctypes.windll.user32.mouse_event(4,0,0,0,0); time.sleep(4); shot('video_'+exe[:3]); print('  ',exe,"a video's own full screen button: page width, height, screen width, height, full screen",[h[0].split('?')[1] for h in HITS[n0:] if '/report' in h[0]])
         for u in('/made?same','/made?pdf','file:///C:/labfiles/a%20page.html'):
             for exe in('old.exe','new.exe'):
