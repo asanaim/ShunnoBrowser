@@ -827,6 +827,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .fs-exit-pill:hover { opacity: 1; }
   body.fullscreen .fs-exit-pill { display: inline-flex; }
+  /* A page has filled the screen (a video's own button): which one, and how to leave. The native side
+     shows exactly this rectangle over the page for four seconds (FS_NOTE_* in main.rs). */
+  .fs-note { display: none; position: fixed; z-index: 96; top: 16px; left: 50%; width: 400px; height: 44px; margin-left: -200px;
+    align-items: center; justify-content: center; padding: 0 18px; white-space: pre; background: rgb(24, 24, 28); color: #fff;
+    border-radius: 22px; font-size: 14px; }
+  .fs-note b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  body.fullscreen .fs-note.on { display: flex; }
 
   /* Pinned Compact Icon-Only Tabs */
   .tab.pinned {
@@ -1337,6 +1344,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     </div>
   </div>
   <button class="fs-exit-pill" onclick="send('TOGGLE_FULLSCREEN')">Exit Full Screen (F11)</button>
+  <div class="fs-note" id="fs-note" role="status"><b></b><span> is now full screen. Press Esc to leave.</span></div>
   <div class="palette-backdrop" id="cmd-palette" onclick="if(event.target===this) closePalette()">
     <div class="palette-box">
       <input class="palette-input" id="palette-input" placeholder="Search tabs, bookmarks, history, or actions... (Esc to close)"
@@ -2242,6 +2250,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
 
   let addressShown = null;
+  window.__fsNote = (site) => {
+    const note = document.getElementById('fs-note');
+    note.querySelector('b').textContent = site || 'This page';
+    note.classList.add('on');
+    document.body.classList.add('fullscreen');
+  };
+
   function drawAddress(url, site) {
     const input = document.getElementById('url-input');
     // The caret stays in the field when the user clicks into the page: what was typed waits there
@@ -3056,7 +3071,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
   }
   function ctxRow(label, cmd, extra) {
-    return `<button class="ctx-row ${extra && extra.danger ? 'danger' : ''}" onclick="${cmd}; closeDrawer()">${extra && extra.dot ? `<span class="dot" style="background:${extra.dot}"></span>` : ''}${escapeHtml(label)}</button>`;
+    return `<button class="ctx-row ${extra && extra.danger ? 'danger' : ''}" onclick="${cmd}; closeDrawer()">${extra && extra.dot ? `<span class="dot" style="background:${escapeHtml(extra.dot)}"></span>` : ''}${escapeHtml(label)}</button>`;
   }
   function openTabMenu(idx, anchor) {
     const st = lastState; const t = st && st.tabs[idx];
@@ -3907,11 +3922,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       document.getElementById('menu-update').style.display = due ? '' : 'none';
       document.getElementById('menu-update-t').textContent = k === 'ready' ? 'Restart to Update' : 'Update Available';
     }
-    if (state.is_fullscreen) {
-      document.body.classList.add('fullscreen');
-    } else {
-      document.body.classList.remove('fullscreen');
-    }
+    document.body.classList.toggle('fullscreen', !!state.is_fullscreen);
+    if (!state.is_fullscreen) document.getElementById('fs-note').classList.remove('on');
 
     const reopenBtn = document.getElementById('btn-reopen-tab');
     if (reopenBtn) {
@@ -4128,8 +4140,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ? '<div class="sr"><div class="sr-t"><b>No scripts</b><i>Put .js files in the scripts folder</i></div></div>'
       : state.userscripts.map(us => `
           <div class="sr">
-            <div class="sr-t"><b>${escapeHtml(us.file_name)}</b><i>${escapeHtml(us.match_pattern)}, SHA ${us.sha256.slice(0, 10)}</i></div>
-            <button class="sb ${us.approved ? '' : 'pri'}" onclick="send('TOGGLE_SCRIPT:${us.sha256}')">${us.approved ? 'Approved' : 'Approve'}</button>
+            <div class="sr-t"><b>${escapeHtml(us.file_name)}</b><i>${escapeHtml(us.match_pattern)}, SHA ${escapeHtml(us.sha256.slice(0, 10))}</i></div>
+            <button class="sb ${us.approved ? '' : 'pri'}" onclick="send('TOGGLE_SCRIPT:${encodeAttr(us.sha256)}')">${us.approved ? 'Approved' : 'Approve'}</button>
           </div>`).join('');
 
     document.getElementById('search-engines-list').innerHTML = (state.global.search_engines || []).map((se, i) => `

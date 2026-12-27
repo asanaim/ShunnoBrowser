@@ -706,5 +706,91 @@ def download_filter_names_are_not_cut_off(b):
             assert all(w <= c for _, w, c in cut), cut
 
 
+@test
+def the_full_screen_notice_names_the_site(b):
+    t = Toolbar(b, width=1600)
+    t.show("https://www.youtube.com/watch?v=x", is_fullscreen=True)
+    look = """() => { const e = document.getElementById('fs-note'), r = e.getBoundingClientRect(), s = getComputedStyle(e);
+      return { text: e.innerText.replace(/\\s+/g, ' ').trim(), at: [r.left, r.top, r.width, r.height], shown: s.display !== 'none',
+               solid: /^rgb\\(/.test(s.backgroundColor), fits: e.scrollWidth <= e.clientWidth }; }"""
+    assert not t.p.evaluate(look)["shown"]  # F11: the user did it, nothing to tell
+    t.p.evaluate("() => window.__fsNote('youtube.com')")
+    # src/main.rs cuts the toolbar to exactly this place (FS_NOTE_W, FS_NOTE_H, FS_NOTE_Y).
+    assert t.p.evaluate(look) == {"text": "youtube.com is now full screen. Press Esc to leave.", "at": [600, 16, 400, 44], "shown": True, "solid": True, "fits": True}, t.p.evaluate(look)
+    t.p.evaluate("(n) => window.__fsNote(n)", "a" * 60 + ".example")
+    assert t.p.evaluate(look)["fits"] and "Press Esc" in t.p.evaluate(look)["text"]
+    t.p.evaluate("() => window.__fsNote('<img src=x onerror=alert(1)>')")
+    assert t.p.evaluate("() => document.querySelectorAll('#fs-note img').length") == 0
+    t.p.evaluate("() => window.__fsNote('')")
+    assert t.p.evaluate(look)["text"].startswith("This page is now")
+    t.show("https://www.youtube.com/watch?v=x", is_fullscreen=False)
+    assert not t.p.evaluate(look)["shown"]
+
+
+# Text that would run as script if some place in the toolbar forgot to escape it.
+ATTACKS = [
+    """\"'><img src=x onerror=__x(1)>""", "');__x(2);//", "\\');__x(3);//", "&#39;);__x(4);//", "\u2028');__x(5);//", "</script><script>__x(6)</script>",
+    "${__x(7)}", '" onmouseover="__x(8)" onclick="__x(8)', "javascript:__x(9)", "\n');__x(10);//", "\\\\');__x(11);//", "%27);__x(12);//",
+    "x\\\" onclick=__x(13) y=\\\"",
+]
+
+
+@test
+def nothing_a_site_names_runs_in_the_toolbar(b):
+    t = Toolbar(b)
+    t.p.evaluate("() => { window.__hit = []; window.__x = (n) => window.__hit.push(n); }")
+    fields = {}
+    for bad in ATTACKS:
+        tab = {"id": 1, "title": bad, "url": bad, "favicon": bad, "incognito": False, "pinned": False, "sleeping": False, "playing_audio": True, "muted": False, "group": 1}
+        dl = {"id": 7, "url": bad, "file_name": bad, "total_bytes": 10, "downloaded_bytes": 5, "speed_bps": 1, "threads": 8, "category": bad, "supports_ranges": True,
+              "referer": bad, "cookie": None, "sha256": bad, "saved_path": bad, "error_message": bad, "segment_map": bad, "scheduled_start_epoch": None, "kind": bad}
+        settings = {"theme_mode": "light", "search_engines": [{"name": bad, "query_url": bad}, {"name": "x", "query_url": bad}], "active_search_engine": 0,
+                    "quick_shortcuts": [{"title": bad, "url": bad}], "speed_limit_bps": 0, "default_threads": 8, "reader_prefs": bad, "show_favorites_bar": True,
+                    "custom_downloads_dir": bad, "dns_provider": "custom", "dns_custom": bad, "on_queue_complete": "NONE", "approved_script_hashes": [bad]}
+        state = {
+            "tabs": [tab, {**tab, "id": 2, "pinned": True}, {**tab, "id": 3, "group": None}], "active_url": bad, "active_host": bad, "active_site": bad, "global": settings,
+            "downloads": [{**dl, "id": n, "status": s} for n, s in enumerate(["DOWNLOADING", "QUEUED", "PAUSED", "COMPLETED", "FAILED", "MUXING", bad])],
+            "streams": [{"url": bad, "name": bad, "size_label": bad}], "bookmarks": [{"title": bad, "url": bad, "folder": f, "created_at": 1} for f in (bad, "Favorites", "Other")],
+            "history": [{"title": bad, "url": bad, "visited_at": 1}], "userscripts": [{"file_name": bad, "sha256": bad, "match_pattern": bad, "approved": a} for a in (True, False)],
+            "filters": {"lists": [{"id": bad, "name": bad, "group": bad, "on": True, "have": False, "included_in": bad}], "auto_update": True, "interval_days": 4, "user_rules": 1,
+                        "user_count": 1, "status": bad, "notice": bad, "busy": False},
+            "passwords": [{"id": 1, "origin": bad, "username": bad}], "permissions": [{"origin": bad, "kind": bad, "label": bad, "icon": bad, "decision": "allow"}],
+            "extensions": [{"id": bad, "name": bad, "enabled": True, "version": bad, "description": bad, "icon": bad, "popup": True, "options": True}],
+            "tab_groups": [{"id": 1, "name": bad, "color": bad, "collapsed": False}], "other_windows": [{"key": 2, "title": bad}],
+            "import_sources": [{"browser": bad, "profile": bad, "has_bookmarks": True, "has_history": True}], "adblock_status": bad, "menu_note": bad, "update_label": bad,
+            "update_kind": "available", "ffmpeg_status": bad, "ytdlp_status": bad, "pw_status": bad, "pw_csv_pending": True, "import_status": bad, "ext_notice": bad,
+            "peek": {"url": bad, "rect": [10, 10, 100, 100]}, "pw_offer": {"origin": bad, "username": bad, "kind": "New"}, "has_closed_tabs": True,
+            "perm_prompt": {"id": 1, "origin": bad, "host": bad, "kind": bad, "label": bad, "icon": bad, "private": False}, "duplicate_alert": {**dl, "status": "COMPLETED"},
+        }
+        fields[bad] = state
+    panels = ["bookmarks", "controls", "downloads", "extensions", "streams", "tabsearch", "find"]
+    pages = ["about", "appearance", "blocker", "dns", "downloads", "general", "keys", "passwords", "permissions", "privacy", "scripts", "search", "site", "tabs"]
+    touch = """() => { let n = 0;
+      for (const e of [...document.querySelectorAll('*')]) {
+        for (const h of ['onclick', 'onauxclick', 'oncontextmenu', 'onmouseover', 'onmouseenter', 'onerror', 'ondblclick']) {
+          if (typeof e[h] !== 'function') continue;
+          n++;
+          try { e[h].call(e, new MouseEvent(h.slice(2), { button: h === 'onauxclick' ? 1 : 0, bubbles: true, cancelable: true })); } catch (x) {}
+        }
+      }
+      return n; }"""
+    seen = 0
+    for bad, state in fields.items():
+        for where in [None] + panels + ["s:" + p for p in pages]:
+            t.show(state["active_url"], **{k: v for k, v in state.items() if k != "active_url"})
+            t.p.evaluate("""(w) => { if (typeof askResolve !== 'undefined' && askResolve) askClose(null);
+              if (w && w.startsWith('s:')) openSettings(w.slice(2)); else if (w) { if (activeDrawer !== w) toggleDrawer(w); } }""", where)
+            t.p.wait_for_timeout(20)
+            strange = t.p.evaluate("() => document.querySelectorAll('img[src=\"x\"], [onmouseover*=\"__x\"], script:not([src]) + script').length")
+            hit = t.p.evaluate("() => window.__hit.slice()")
+            assert not hit and not strange, (bad, where, "drawn", hit, strange)
+            seen += t.p.evaluate(touch)
+            hit = t.p.evaluate("() => window.__hit.slice()")
+            assert not hit, (bad, where, "clicked", hit)
+    assert seen > 2000, seen
+    # An icon that is no "data:" picture is refused by the toolbar's own policy; nothing else complains.
+    assert not [e for e in t.errors if "img-src data:" not in e], [e for e in t.errors if "img-src data:" not in e][:3]
+
+
 if __name__ == "__main__":
     sys.exit(main())

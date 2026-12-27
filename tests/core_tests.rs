@@ -2837,8 +2837,11 @@ fn the_address_shown_is_that_of_the_page_on_screen() {
     t.asks("https://typed.example/file.zip");
     t.starts(7, true);
     assert_eq!(t.shown, "https://typed.example/file.zip");
+    assert!(!t.p.went_back());
     t.ends(7);
     assert_eq!(t.shown, "https://typed.example/home");
+    // Then the tab gets the title of the page on screen again (told once).
+    assert!(t.p.went_back() && !t.p.went_back());
 
     // The page on screen starts something else instead: what the user typed is not what comes.
     t.asks("https://bank.example/");
@@ -2854,14 +2857,20 @@ fn the_address_shown_is_that_of_the_page_on_screen() {
     assert!(t.p.not_started());
     t.tell();
     assert_eq!((t.shown.as_str(), t.p.loading), ("https://typed.example/home", false));
-    assert!(!t.p.not_started());
+    assert!(!t.p.not_started() && t.p.went_back());
+    t.asks("https://typed.example/other");
+    t.loads(11, "https://typed.example/other", true);
+    assert!(!t.p.went_back());
 
     // A place on the same page: no new document, and no start either.
+    t.asks("https://typed.example/home");
+    t.loads(12, "https://typed.example/home", true);
     t.asks("https://typed.example/home#x");
     t.there = "https://typed.example/home#x".into();
     t.p.moved();
     t.tell();
     assert_eq!((t.shown.as_str(), t.p.loading), ("https://typed.example/home#x", false));
+    assert!(t.p.went_back()); // the same page, and its title
     t.there = "https://typed.example/home#y".into();
     t.p.moved();
     t.tell();
@@ -2974,4 +2983,40 @@ fn loading_is_shown_and_can_be_stopped() {
     assert!(main.contains("loading: active_loading,") && main.contains("place(t.id, |p| p.loading)"));
     let stop = main.split("cmd == \"STOP\" {").nth(1).unwrap().split("} else if").next().unwrap();
     assert!(stop.contains("Go::Stop") && main.contains("Go::Stop => core.Stop(),"));
+}
+
+/// WebView2 enlarges a video only to its own view and tells the host. The host makes that the whole
+/// screen, says which site did it, and comes back when the page, the tab or the user leaves.
+#[test]
+fn a_page_can_fill_the_screen_and_the_user_is_told() {
+    let main = include_str!("../src/main.rs");
+    let hooks = main.split("fn attach_native_webview2_hooks(").nth(1).unwrap().split("#[cfg(not(windows))]").next().unwrap();
+    assert!(hooks.contains("add_ContainsFullScreenElementChanged(") && hooks.contains("AppEvent::PageFullscreen(tab_id, "));
+    let on = main.split("Event::UserEvent(AppEvent::PageFullscreen(tab_id, on)) => {").nth(1).unwrap();
+    let on = on.split("\n            Event::UserEvent(").next().unwrap();
+    assert!(on.contains("apply_native_fullscreen(&window, true)") && on.contains("__fsNote("));
+    // Another tab in front, or the tab closed: the window does not stay full screen for it.
+    assert!(main.contains("PAGE_FS.with(|c| c.get().tab).is_some_and(|id| tabs.get(active_tab_idx).map(|t| t.id) != Some(id))"));
+    // A page whose process ended cannot say that it leaves.
+    assert!(main.contains("move || Some(AppEvent::PageFullscreen(tab_id, false))"));
+    // The other half of a split does not cover the video.
+    let layout = main.split("\nfn layout_webviews(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(layout.contains("let solo = PAGE_FS"));
+}
+
+/// Keys pressed in Little Shunno or in a Peek are about that view, not about the tab in the main window.
+#[test]
+fn keys_in_a_small_window_do_not_reach_the_main_one() {
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("PageShortcut(usize, &'static str),") && main.contains("ToggleFullscreen(Option<usize>),"));
+    let keys = main.split("Event::UserEvent(AppEvent::PageShortcut(view, id)) => {").nth(1).unwrap();
+    let keys = keys.split("\n            Event::UserEvent(").next().unwrap();
+    let little = keys.split("if little.as_ref().map(|l| l.id) == Some(view) {").nth(1).unwrap().split("\n                }\n").next().unwrap();
+    assert!(little.contains("\"close-tab\" => little = None") && little.contains("return;"));
+    // What acts on a page or on tabs is not passed on; what opens something shows the main window.
+    assert!(little.contains("\"find\" | \"bookmark\" | \"save-page\" | \"next-tab\" | \"prev-tab\" | \"sleep-tabs\" | \"bookmarks-bar\" => return,"));
+    assert!(keys.contains("id == \"close-tab\" && peek_id() == Some(view)"));
+    let full = main.split("Event::UserEvent(AppEvent::ToggleFullscreen(view)) => {").nth(1).unwrap();
+    assert!(full.split("last_fs_toggle = ").next().unwrap().contains("elapsed()"));
+    assert!(full.split("\n            Event::UserEvent(").next().unwrap().contains("little_full("));
 }

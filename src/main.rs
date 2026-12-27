@@ -33,7 +33,6 @@ use tao::dpi::{LogicalPosition, LogicalSize};
 use tao::event::{ElementState, Event, WindowEvent};
 use tao::event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy};
 use tao::keyboard::KeyCode;
-#[cfg(not(windows))]
 use tao::window::Fullscreen;
 use tao::window::{Icon, Window, WindowBuilder};
 use userscripts::{list_user_scripts, load_approved_user_scripts, user_scripts_dir, UserScriptInfo};
@@ -608,7 +607,7 @@ enum AppEvent {
     /// Probe answered: Some(total) means Shunno's engine can fetch it with the same result.
     TakeoverDecision { native_id: u64, url: String, referer: Option<String>, cookie: Option<String>, file_name: String, ok: bool },
     /// A browser shortcut pressed while a page had focus (see page_shortcut_id).
-    PageShortcut(&'static str),
+    PageShortcut(usize, &'static str),
     /// Windows switched between light and dark app mode.
     SystemThemeChanged,
     /// Windows Hello answer for a Passwords panel action: (action, credential id, verified, hello unavailable).
@@ -705,7 +704,12 @@ enum AppEvent {
     /// The page the user asked for in this tab should have started to load by now.
     NotStarted(usize),
     TabZoomChanged(usize, f64),
-    ToggleFullscreen,
+    /// F11, in this view (None: in a toolbar).
+    ToggleFullscreen(Option<usize>),
+    /// An element of this tab's page (a video) has filled the page's view, or left it again.
+    PageFullscreen(usize, bool),
+    /// The next step of the notice about it, in the window with this key.
+    FullscreenNote(u64, u32, Note),
     SleepCheck,
     RefreshChrome,
     /// Send the toolbar of this window (key) the state that page events changed since the last one.
@@ -803,6 +807,38 @@ struct ParkedWindow {
     chrome_bar_h: f64,
     peek_rect: [f64; 4],
     tab_flow: TabFlow,
+    page_fs: PageFs,
+}
+
+/// A page that fills the screen (a video's own button, not F11).
+#[derive(Clone, Copy, Default)]
+struct PageFs {
+    tab: Option<usize>,
+    /// It was the right half of a split; the halves were exchanged for it.
+    swapped: bool,
+    /// The window was full screen before (F11), and stays so afterwards.
+    by_f11: bool,
+    note: Note,
+    /// Counts the notices, so that an old timer does not end a new one.
+    turn: u32,
+}
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+enum Note {
+    #[default]
+    Off,
+    /// The toolbar draws it, not on screen yet.
+    Drawing,
+    On,
+}
+const EXIT_FULLSCREEN_JS: &str = "document.fullscreenElement&&document.exitFullscreen().catch(()=>{})";
+/// Where the notice is, in logical pixels: this wide and high, this far from the top, in the middle
+/// (`.fs-note` in ui_chrome.rs).
+const FS_NOTE_W: f64 = 400.0;
+const FS_NOTE_H: f64 = 44.0;
+const FS_NOTE_Y: f64 = 16.0;
+thread_local! {
+    /// Of the current window (swapped with it).
+    static PAGE_FS: std::cell::Cell<PageFs> = const { std::cell::Cell::new(PageFs { tab: None, swapped: false, by_f11: false, note: Note::Off, turn: 0 }) };
 }
 
 /// Which tab an event is about, if any (to route it to that tab's window).
@@ -819,6 +855,8 @@ fn event_tab_id(e: &AppEvent) -> Option<usize> {
         | AppEvent::TabTitleChanged(t, _)
         | AppEvent::TabUrlChanged(t, _)
         | AppEvent::NotStarted(t)
+        | AppEvent::PageFullscreen(t, _)
+        | AppEvent::PageShortcut(t, _)
         | AppEvent::TabZoomChanged(t, _)
         | AppEvent::SearchSelection(t, _)
         | AppEvent::StartPicker(t)
@@ -827,6 +865,7 @@ fn event_tab_id(e: &AppEvent) -> Option<usize> {
         AppEvent::NavigationDone(t, _, _) => Some(*t),
         AppEvent::TakeoverCandidate { tab_id, .. } => Some(*tab_id),
         AppEvent::NewWindow(_, t) | AppEvent::CloseSelf(t) => Some(*t),
+        AppEvent::ToggleFullscreen(t) => *t,
         #[cfg(windows)]
         AppEvent::PermissionRequest(id) => PERM_PENDING.with(|q| q.borrow().iter().find(|p| p.id == *id).map(|p| p.tab_id)),
         _ => None,
@@ -1034,6 +1073,15 @@ thread_local! {
     /// Which address each view (tab, Peek, Little Shunno) shows.
     static PLACES: std::cell::RefCell<HashMap<usize, state::Place>> = std::cell::RefCell::new(HashMap::new());
 }
+/// `key`: the window; 0 for Little Shunno.
+fn fullscreen_note_later(proxy: &EventLoopProxy<AppEvent>, key: u64, turn: u32, note: Note, ms: u64) {
+    let px = proxy.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(ms));
+        let _ = px.send_event(AppEvent::FullscreenNote(key, turn, note));
+    });
+}
+
 fn place<R>(view: usize, f: impl FnOnce(&mut state::Place) -> R) -> R {
     PLACES.with(|p| f(p.borrow_mut().entry(view).or_default()))
 }
@@ -1842,6 +1890,19 @@ fn source_of(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2
     unsafe { core.Source(&mut p) }.ok().map(|_| webview2_com::take_pwstr(p))
 }
 
+/// The title of the page on screen, if it has one.
+#[cfg(windows)]
+fn title_of(webview: &WebView) -> Option<String> {
+    use wry::WebViewExtWindows;
+    let mut p = windows::core::PWSTR::null();
+    unsafe { webview.controller().CoreWebView2().and_then(|c| c.DocumentTitle(&mut p)) }.ok()?;
+    Some(webview2_com::take_pwstr(p)).filter(|t| !t.trim().is_empty())
+}
+#[cfg(not(windows))]
+fn title_of(_webview: &WebView) -> Option<String> {
+    None
+}
+
 /// Messages of the page script. Not through wry: it reads the page's address with a parser that
 /// refuses blob:, file:/// and very long ones, and ends the program then.
 #[cfg(windows)]
@@ -2035,15 +2096,9 @@ fn page_shortcut_id(vk: u32, ctrl: bool, shift: bool, alt: bool) -> Option<&'sta
     })
 }
 
-fn attach_f11_accelerator_hook(webview: &WebView, proxy: EventLoopProxy<AppEvent>) {
-    attach_accelerator_hook(webview, proxy, false);
-}
-
-fn attach_page_accelerator_hook(webview: &WebView, proxy: EventLoopProxy<AppEvent>) {
-    attach_accelerator_hook(webview, proxy, true);
-}
-
-fn attach_accelerator_hook(webview: &WebView, proxy: EventLoopProxy<AppEvent>, page_shortcuts: bool) {
+/// Keys of a page (`page`: its view) or of a toolbar (None).
+#[cfg(windows)]
+fn attach_accelerator_hook(webview: &WebView, proxy: EventLoopProxy<AppEvent>, page: Option<usize>) {
     fn ctrl_down() -> bool {
         use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL};
         unsafe { GetKeyState(VK_CONTROL.0 as i32) < 0 }
@@ -2065,25 +2120,31 @@ fn attach_accelerator_hook(webview: &WebView, proxy: EventLoopProxy<AppEvent>, p
                     let down = kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN || kind == COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN;
                     if vk == 0x7A && down {
                         let _ = args.SetHandled(true);
-                        let _ = proxy.send_event(AppEvent::ToggleFullscreen);
-                    } else if !page_shortcuts && kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && (vk == 0x74 || (vk == 0x52 && ctrl_down())) {
+                        let _ = proxy.send_event(AppEvent::ToggleFullscreen(page));
+                    } else if let (0x1B, true, Some(view)) = (vk, down, page) {
+                        // Esc ends a page's full screen. The engine does that itself; should the page
+                        // hang, the window comes back all the same.
+                        let px = proxy.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(250));
+                            let _ = px.send_event(AppEvent::PageFullscreen(view, false));
+                        });
+                    } else if page.is_none() && kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && (vk == 0x74 || (vk == 0x52 && ctrl_down())) {
                         // F5 and Ctrl+R while the toolbar has the keyboard: the page, not the toolbar.
                         let _ = args.SetHandled(true);
                         let _ = proxy.send_event(AppEvent::ChromeIpc("RELOAD".into()));
-                    } else if page_shortcuts && vk == 0x78 && kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN {
-                        // F9: Reader (as in Edge).
-                        let _ = args.SetHandled(true);
-                        let _ = proxy.send_event(AppEvent::PageShortcut("reader"));
-                    } else if page_shortcuts && kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN {
+                    } else if let (true, Some(view)) = (kind == COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN, page) {
                         use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT};
                         let pressed = |k: windows::Win32::UI::Input::KeyboardAndMouse::VIRTUAL_KEY| GetKeyState(k.0 as i32) < 0;
-                        if let Some(id) = page_shortcut_id(vk, pressed(VK_CONTROL), pressed(VK_SHIFT), pressed(VK_MENU)) {
+                        // F9: Reader (as in Edge).
+                        let id = if vk == 0x78 { Some("reader") } else { page_shortcut_id(vk, pressed(VK_CONTROL), pressed(VK_SHIFT), pressed(VK_MENU)) };
+                        if let Some(id) = id {
                             // Ignore auto-repeat so holding Ctrl+T opens one tab.
                             let mut status = Default::default();
                             let repeat = args.PhysicalKeyStatus(&mut status).is_ok() && status.WasKeyDown.as_bool();
                             let _ = args.SetHandled(true);
                             if !repeat {
-                                let _ = proxy.send_event(AppEvent::PageShortcut(id));
+                                let _ = proxy.send_event(AppEvent::PageShortcut(view, id));
                             }
                         }
                     }
@@ -2096,9 +2157,7 @@ fn attach_accelerator_hook(webview: &WebView, proxy: EventLoopProxy<AppEvent>, p
 }
 
 #[cfg(not(windows))]
-fn attach_f11_accelerator_hook(_webview: &WebView, _proxy: EventLoopProxy<AppEvent>) {}
-#[cfg(not(windows))]
-fn attach_page_accelerator_hook(_webview: &WebView, _proxy: EventLoopProxy<AppEvent>) {}
+fn attach_accelerator_hook(_webview: &WebView, _proxy: EventLoopProxy<AppEvent>, _page: Option<usize>) {}
 
 fn expand_wildcard_range(line: &str) -> Option<Vec<String>> {
     let open = line.find('[')?;
@@ -2182,7 +2241,7 @@ fn read_stream_capped(stream: &windows::Win32::System::Com::IStream, cap: usize)
 /// Notices when a process of the web engine ends or hangs behind this view, notes it in crash.log
 /// (never a page's address) and, when it was more than one page, brings Shunno back.
 #[cfg(windows)]
-fn watch_engine(webview: &WebView, whose: &'static str, toolbar_of: Option<u64>, proxy: EventLoopProxy<AppEvent>) {
+fn watch_engine(webview: &WebView, whose: &'static str, page_gone: impl Fn() -> Option<AppEvent> + 'static, proxy: EventLoopProxy<AppEvent>) {
     use webview2_com::Microsoft::Web::WebView2::Win32::*;
     use webview2_com::ProcessFailedEventHandler;
     use windows::core::Interface;
@@ -2216,8 +2275,8 @@ fn watch_engine(webview: &WebView, whose: &'static str, toolbar_of: Option<u64>,
                 }
             }
             COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED => {
-                if let Some(key) = toolbar_of {
-                    let _ = proxy.send_event(AppEvent::ToolbarGone(key));
+                if let Some(e) = page_gone() {
+                    let _ = proxy.send_event(e);
                 }
             }
             _ => {}
@@ -2232,7 +2291,7 @@ fn watch_engine(webview: &WebView, whose: &'static str, toolbar_of: Option<u64>,
     }
 }
 #[cfg(not(windows))]
-fn watch_engine(_webview: &WebView, _whose: &'static str, _toolbar_of: Option<u64>, _proxy: EventLoopProxy<AppEvent>) {}
+fn watch_engine(_webview: &WebView, _whose: &'static str, _page_gone: impl Fn() -> Option<AppEvent> + 'static, _proxy: EventLoopProxy<AppEvent>) {}
 
 /// Did this page come without encryption, or from a site with a wrong certificate?
 fn is_insecure(url: &str) -> bool {
@@ -2458,6 +2517,22 @@ fn attach_native_webview2_hooks(
             Ok(())
         }));
         let _ = core.add_ContentLoading(&cl_handler, &mut cl_token);
+
+        // 0c. A video goes full screen: the engine makes it as large as its own view and leaves the
+        // rest to Shunno.
+        {
+            use webview2_com::ContainsFullScreenElementChangedEventHandler;
+            let mut fs_token = Default::default();
+            let fs_proxy = proxy.clone();
+            let fs_handler = ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender, _| {
+                let mut on = BOOL::default();
+                if sender.is_some_and(|wv| wv.ContainsFullScreenElement(&mut on).is_ok()) {
+                    let _ = fs_proxy.send_event(AppEvent::PageFullscreen(tab_id, on.as_bool()));
+                }
+                Ok(())
+            }));
+            let _ = core.add_ContainsFullScreenElementChanged(&fs_handler, &mut fs_token);
+        }
 
         // 1. Native Tab Audio Playing State Listener (ICoreWebView2_8)
         if let Ok(core8) = core.cast::<ICoreWebView2_8>() {
@@ -3247,8 +3322,8 @@ fn create_tab_webview(
     // A tab that was unloaded gets a new view, which counts its navigations from the beginning.
     PLACES.with(|p| p.borrow_mut().insert(tab_id, state::Place::default()));
     listen_to_page(&wv, tab_id, ipc_token, proxy.clone());
-    attach_page_accelerator_hook(&wv, proxy.clone());
-    watch_engine(&wv, "a tab", None, proxy.clone());
+    attach_accelerator_hook(&wv, proxy.clone(), Some(tab_id));
+    watch_engine(&wv, "a tab", move || Some(AppEvent::PageFullscreen(tab_id, false)), proxy.clone());
     attach_native_webview2_hooks(&wv, tab_id, policy.adblock, !policy.images_enabled, proxy);
     apply_privacy_settings(&wv, global.save_passwords && !incognito, global.strict_tracking);
     apply_site_settings(&wv, policy);
@@ -3732,6 +3807,8 @@ struct MaxButton {
     rail_w: i32,
     /// The rail while it is widened over the page (pointer over it), physical px; 0 otherwise.
     rail_over: i32,
+    /// Only this rectangle (x, y, width, height) shows, with round ends: the full screen notice.
+    note: Option<[i32; 4]>,
 }
 /// Timer that steps the maximize button's theme fade (one per window, on the window itself).
 const MAXBTN_FADE_TIMER: usize = 0x5B17;
@@ -3835,6 +3912,22 @@ fn clip_chrome_view(window: &Window, h: f64, rail_w: f64) {
     }
     #[cfg(not(windows))]
     let _ = (window, h, rail_w);
+}
+/// Of the toolbar view, only this rectangle shows (`Some(Some(..))`), or nothing yet (`Some(None)`);
+/// `None`: as usual.
+fn set_fullscreen_note(window: &Window, note: Option<Option<[f64; 4]>>) {
+    #[cfg(windows)]
+    {
+        use tao::platform::windows::WindowExtWindows;
+        let main = window.hwnd() as isize;
+        let k = window.scale_factor();
+        let px = note.map(|r| r.map_or([0; 4], |r| r.map(|v| (v * k).round() as i32)));
+        if with_max_button(main, |b| std::mem::replace(&mut b.note, px) != px) {
+            apply_max_button_hole(main);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = (window, note);
 }
 /// Vertical tabs: while the pointer is over the icon rail it widens over the page (titles shown)
 /// without moving the page; the toolbar view must then take the mouse in that wider strip.
@@ -3953,12 +4046,18 @@ fn paint_max_button(main: windows::Win32::Foundation::HWND, hdc: windows::Win32:
 #[cfg(windows)]
 fn apply_max_button_hole(main_hwnd: isize) {
     use windows::Win32::Foundation::HWND;
-    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, DeleteObject, InvalidateRect, SetWindowRgn, RGN_DIFF, RGN_OR};
+    use windows::Win32::Graphics::Gdi::{CombineRgn, CreateRectRgn, CreateRoundRectRgn, DeleteObject, InvalidateRect, SetWindowRgn, RGN_DIFF, RGN_OR};
     let host = chrome_host_of(main_hwnd);
     if host == 0 {
         return;
     }
     let b = with_max_button(main_hwnd, |b| *b);
+    if let Some([x, y, w, h]) = b.note {
+        unsafe {
+            SetWindowRgn(HWND(host), CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, h, h), true);
+        }
+        return;
+    }
     unsafe {
         let all = CreateRectRgn(0, 0, 32000, if b.clip_h > 0 { b.clip_h } else { 32000 });
         // Vertical tabs: the rail down the left edge is part of the toolbar view too (wider while
@@ -4491,7 +4590,8 @@ fn layout_webviews(
     let inner_h = (h - grip).max(200.0);
     let content_h = (inner_h - top_bar_h).max(80.0);
 
-    let valid_split = split_idx.filter(|&s| s < tabs.len() && s != active_idx);
+    let solo = PAGE_FS.with(|c| c.get());
+    let valid_split = split_idx.filter(|&s| s < tabs.len() && s != active_idx && solo.tab.is_none());
     let is_home = valid_split.is_none()
         && tabs
             .get(active_idx)
@@ -4558,7 +4658,9 @@ fn layout_webviews(
     // Order matters to avoid a flash of the bare window: when the chrome grows (New Tab page, popovers),
     // cover the page first and hide it after; when it shrinks, show the page first and shrink after.
     let apply_chrome = || {
-        let _ = chrome_wv.set_visible(!is_fs || is_home);
+        let note = is_fs && !is_home && solo.note != Note::Off;
+        set_fullscreen_note(window, note.then(|| (solo.note == Note::On).then_some([(inner_w - FS_NOTE_W) / 2.0, FS_NOTE_Y, FS_NOTE_W, FS_NOTE_H])));
+        let _ = chrome_wv.set_visible(!is_fs || is_home || note);
         // The toolbar view never changes size; only the part of it that shows does.
         let _ = chrome_wv.set_bounds(Rect {
             position: LogicalPosition::new(grip, 0.0).into(),
@@ -4667,6 +4769,10 @@ fn layout_webviews(
             order.extend(prev);
         }
         stack_views(chrome_wv, &order);
+    }
+
+    if is_fs && solo.note == Note::On {
+        bring_webview_to_top(chrome_wv);
     }
 
     // Peek sits above everything, inset in the content area; the chrome draws the frame and backdrop.
@@ -4877,8 +4983,8 @@ fn main() -> wry::Result<()> {
             SetWindowLongPtrW(h, GWL_STYLE, st | WS_MAXIMIZEBOX.0 as isize);
         }
     }
-    attach_f11_accelerator_hook(&chrome_wv, proxy.clone());
-    watch_engine(&chrome_wv, "the toolbar", Some(1), proxy.clone());
+    attach_accelerator_hook(&chrome_wv, proxy.clone(), None);
+    watch_engine(&chrome_wv, "the toolbar", || Some(AppEvent::ToolbarGone(1)), proxy.clone());
 
     let next_tab_id = Arc::new(AtomicUsize::new(1));
     let mut tabs: Vec<BrowserTab> = Vec::new();
@@ -4950,6 +5056,16 @@ fn main() -> wry::Result<()> {
         content: WebView,
         window: Window,
         id: usize,
+        full: std::cell::Cell<LittleFull>,
+    }
+    #[derive(Clone, Copy, Default)]
+    struct LittleFull {
+        on: bool,
+        /// By the page (a video's own button), not by F11.
+        by_page: bool,
+        /// The bar with the address still shows, as the notice who fills the screen.
+        bar: bool,
+        turn: u32,
     }
     let mut little: Option<Little> = None;
     const LITTLE_BAR_H: f64 = 44.0;
@@ -4961,12 +5077,25 @@ fn main() -> wry::Result<()> {
     }
     fn layout_little(l: &Little) {
         let size = l.window.inner_size().to_logical::<f64>(l.window.scale_factor());
+        let full = l.full.get();
+        let bar_h = if full.on && !full.bar { 0.0 } else { LITTLE_BAR_H };
+        let _ = l.bar.set_visible(bar_h > 0.0);
         let _ = l.bar.set_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, LITTLE_BAR_H).into() });
         let _ = l.content.set_bounds(Rect {
-            position: LogicalPosition::new(0.0, LITTLE_BAR_H).into(),
-            size: LogicalSize::new(size.width, (size.height - LITTLE_BAR_H).max(50.0)).into(),
+            position: LogicalPosition::new(0.0, bar_h).into(),
+            size: LogicalSize::new(size.width, (size.height - bar_h).max(50.0)).into(),
         });
         let _ = l.content.set_visible(true);
+    }
+    /// Little Shunno fills the screen, or stops to.
+    fn little_full(l: &Little, on: bool, by_page: bool, proxy: &EventLoopProxy<AppEvent>) {
+        let turn = l.full.get().turn.wrapping_add(1);
+        l.full.set(LittleFull { on, by_page: on && by_page, bar: on, turn });
+        l.window.set_fullscreen(on.then_some(Fullscreen::Borderless(None)));
+        layout_little(l);
+        if on {
+            fullscreen_note_later(proxy, 0, turn, Note::Off, 4000);
+        }
     }
 
     // Periodic queue scheduler pump & UI progress refresh
@@ -5347,7 +5476,34 @@ fn main() -> wry::Result<()> {
                 p.tab_flow = swap_tab_flow(std::mem::take(&mut p.tab_flow));
                 PEEK.with(|k| std::mem::swap(&mut *k.borrow_mut(), &mut p.peek));
                 p.peek_rect = PEEK_RECT.with(|c| c.replace(p.peek_rect));
+                p.page_fs = PAGE_FS.with(|c| c.replace(p.page_fs));
             }};
+        }
+        macro_rules! leave_page_fullscreen {
+            () => {{
+                let was = PAGE_FS.with(|c| c.replace(PageFs { turn: c.get().turn, ..Default::default() }));
+                if let Some(id) = was.tab {
+                    eval_in_tab(&tabs, id, EXIT_FULLSCREEN_JS); // no effect if the page left by itself
+                }
+                if let (true, Some(other)) = (was.swapped, split_tab_idx) {
+                    split_tab_idx = Some(active_tab_idx);
+                    active_tab_idx = other;
+                }
+                is_fullscreen = was.by_f11;
+                if !is_fullscreen {
+                    apply_native_fullscreen(&window, false);
+                }
+                layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
+                // The keyboard stays with the page (a video player's own keys).
+                if let Some(wv) = was.tab.and_then(|id| tabs.iter().find(|t| t.id == id)).and_then(|t| t.webview.get()) {
+                    focus_webview_programmatically(wv);
+                }
+                let _ = proxy.send_event(AppEvent::RefreshChrome);
+            }};
+        }
+        // Another tab came to the front, or the tab was closed: the window is not full screen for it.
+        if PAGE_FS.with(|c| c.get().tab).is_some_and(|id| tabs.get(active_tab_idx).map(|t| t.id) != Some(id)) {
+            leave_page_fullscreen!();
         }
         macro_rules! switch_to {
             ($k:expr) => {{
@@ -5432,8 +5588,8 @@ fn main() -> wry::Result<()> {
                                         SetWindowLongPtrW(h, GWL_STYLE, st | WS_MAXIMIZEBOX.0 as isize);
                                     }
                                 }
-                                attach_f11_accelerator_hook(&nc, proxy.clone());
-                                watch_engine(&nc, "the toolbar", Some(key), proxy.clone());
+                                attach_accelerator_hook(&nc, proxy.clone(), None);
+                                watch_engine(&nc, "the toolbar", move || Some(AppEvent::ToolbarGone(key)), proxy.clone());
                                 parked.push(ParkedWindow {
                                     key,
                                     window: nw,
@@ -5454,6 +5610,7 @@ fn main() -> wry::Result<()> {
                                     peek: None,
                                     peek_rect: [0.0; 4],
                                     tab_flow: TabFlow::default(),
+                                    page_fs: PageFs::default(),
                                 });
                                 switch_to!(key);
                                 focused_key = key;
@@ -5571,6 +5728,10 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::ToolbarGone(k)) => {
                 switch_to!(k);
                 Event::UserEvent(AppEvent::ToolbarGone(k))
+            }
+            Event::UserEvent(AppEvent::FullscreenNote(k, turn, note)) => {
+                switch_to!(k);
+                Event::UserEvent(AppEvent::FullscreenNote(k, turn, note))
             }
             e => {
                 let target = match &e {
@@ -5762,7 +5923,7 @@ fn main() -> wry::Result<()> {
                 ..
             } => {
                 if key_ev.physical_key == KeyCode::F11 && key_ev.state == ElementState::Pressed {
-                    let _ = proxy.send_event(AppEvent::ToggleFullscreen);
+                    let _ = proxy.send_event(AppEvent::ToggleFullscreen(None));
                 }
             }
 
@@ -5937,11 +6098,83 @@ fn main() -> wry::Result<()> {
                 }
             }
 
-            Event::UserEvent(AppEvent::ToggleFullscreen) => {
+            Event::UserEvent(AppEvent::PageFullscreen(tab_id, on)) => {
+                if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
+                    let full = l.full.get();
+                    if on != full.on && (on || full.by_page) {
+                        little_full(l, on, true, &proxy);
+                    }
+                    return;
+                }
+                let now = PAGE_FS.with(|c| c.get());
+                if !on {
+                    if now.tab == Some(tab_id) {
+                        leave_page_fullscreen!();
+                    }
+                    return;
+                }
+                // A Peek is not a tab: its video fills the Peek.
+                let Some(idx) = tabs.iter().position(|t| t.id == tab_id) else { return };
+                if now.tab == Some(tab_id) {
+                    return;
+                }
+                let swapped = split_tab_idx == Some(idx);
+                if idx != active_tab_idx && !swapped {
+                    eval_in_tab(&tabs, tab_id, EXIT_FULLSCREEN_JS); // not on screen
+                    return;
+                }
+                if swapped {
+                    split_tab_idx = Some(active_tab_idx);
+                    active_tab_idx = idx;
+                }
+                let turn = now.turn.wrapping_add(1);
+                PAGE_FS.with(|c| c.set(PageFs { tab: Some(tab_id), swapped, by_f11: is_fullscreen, note: Note::Drawing, turn }));
+                is_fullscreen = true;
+                apply_native_fullscreen(&window, true);
+                layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
+                let host = extract_host(&tabs[active_tab_idx].url);
+                let _ = chrome_wv.evaluate_script(&format!("window.__fsNote && window.__fsNote({})", serde_json::json!(sanitizer::site_name(&host))));
+                fullscreen_note_later(&proxy, current_key, turn, Note::On, 120);
+                fullscreen_note_later(&proxy, current_key, turn, Note::Off, 4200);
+                let _ = proxy.send_event(AppEvent::RefreshChrome);
+                return;
+            }
+
+            Event::UserEvent(AppEvent::FullscreenNote(key, turn, note)) => {
+                if key == 0 {
+                    if let Some(l) = little.as_ref().filter(|l| l.full.get().on && l.full.get().turn == turn) {
+                        l.full.set(LittleFull { bar: false, ..l.full.get() });
+                        layout_little(l);
+                    }
+                    return;
+                }
+                let now = PAGE_FS.with(|c| c.get());
+                if now.tab.is_some() && now.turn == turn {
+                    PAGE_FS.with(|c| c.set(PageFs { note, ..now }));
+                    layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
+                }
+                return;
+            }
+
+            Event::UserEvent(AppEvent::ToggleFullscreen(view)) => {
                 if last_fs_toggle.elapsed() < Duration::from_millis(300) {
                     return;
                 }
                 last_fs_toggle = std::time::Instant::now();
+                if let Some(l) = little.as_ref().filter(|l| Some(l.id) == view) {
+                    if l.full.get().by_page {
+                        let _ = l.content.evaluate_script(EXIT_FULLSCREEN_JS);
+                    }
+                    little_full(l, !l.full.get().on, false, &proxy);
+                    return;
+                }
+                // F11 also ends what a page's video began.
+                if PAGE_FS.with(|c| c.get().tab.is_some()) {
+                    leave_page_fullscreen!();
+                    if !is_fullscreen {
+                        return;
+                    }
+                }
                 is_fullscreen = !is_fullscreen;
                 // Smooth transition: the window glides to its new frame in about a quarter second,
                 // the pages re-laid out with it every frame (no jump, no blank strip), then the
@@ -6076,7 +6309,8 @@ fn main() -> wry::Result<()> {
 
             Event::UserEvent(AppEvent::TabTitleChanged(tab_id, new_title)) => {
                 if !new_title.trim().is_empty() {
-                    if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
+                    // (The engine calls Shunno's own New Tab page "about:blank".)
+                    if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id && t.url != "shunno://newtab") {
                         tab.title = new_title;
                     }
                     push_chrome_state(
@@ -6114,7 +6348,7 @@ fn main() -> wry::Result<()> {
             }
 
             Event::UserEvent(AppEvent::TabUrlChanged(tab_id, source)) => {
-                let address = place(tab_id, |p| p.address(&source));
+                let (address, back) = place(tab_id, |p| (p.address(&source), p.went_back()));
                 if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
                     if let Some(a) = address {
                         show_in_little_bar(&l.bar, if a == "shunno://newtab" { "" } else { &a });
@@ -6128,6 +6362,9 @@ fn main() -> wry::Result<()> {
                         pending_picks.remove(&tab_id);
                         home = (url == "shunno://newtab") != (tab.url == "shunno://newtab");
                         tab.url = url;
+                        if let Some(title) = tab.webview.get().filter(|_| back).and_then(title_of) {
+                            tab.title = title;
+                        }
                         let h = extract_host(&tab.url);
                         if tab.url == "shunno://newtab" {
                             tab.title = if tab.incognito { "Private Tab" } else { "New Tab" }.to_string();
@@ -6485,7 +6722,38 @@ fn main() -> wry::Result<()> {
                 let _ = proxy.send_event(AppEvent::RefreshChrome);
             }
 
-            Event::UserEvent(AppEvent::PageShortcut(id)) => {
+            Event::UserEvent(AppEvent::PageShortcut(view, id)) => {
+                if little.as_ref().map(|l| l.id) == Some(view) {
+                    match id {
+                        "close-tab" => little = None,
+                        "focus-url" => {
+                            if let Some(l) = little.as_ref() {
+                                let _ = l.bar.focus();
+                                let _ = l.bar.evaluate_script("window.__focus()");
+                            }
+                        }
+                        // About a page or the tabs: not about those of the main window.
+                        "find" | "bookmark" | "save-page" | "next-tab" | "prev-tab" | "sleep-tabs" | "bookmarks-bar" => return,
+                        // Opens something in the main window: the user should see it.
+                        _ => {
+                            window.set_minimized(false);
+                            window.set_focus();
+                            let _ = chrome_wv.focus();
+                            let _ = chrome_wv.evaluate_script(&format!("window.__shunnoShortcut && window.__shunnoShortcut('{id}')"));
+                        }
+                    }
+                    if little.is_none() {
+                        sweep_permissions(&tabs, &[]);
+                    }
+                    return;
+                }
+                if PAGE_FS.with(|c| c.get().tab) == Some(view) {
+                    leave_page_fullscreen!(); // the toolbar is about to be needed
+                }
+                if id == "close-tab" && peek_id() == Some(view) {
+                    let _ = proxy.send_event(AppEvent::CloseSelf(view));
+                    return;
+                }
                 // Run it through the toolbar's one shortcut handler; shortcuts that type into the
                 // toolbar (address bar, palette, find) need it to have keyboard focus.
                 if matches!(id, "focus-url" | "palette" | "settings" | "find" | "new-tab" | "bookmark" | "history" | "bookmarks" | "tab-search") {
@@ -6618,11 +6886,11 @@ fn main() -> wry::Result<()> {
                 let tid = next_tab_id.fetch_add(1, Ordering::SeqCst);
                 let start = url.clone().unwrap_or_else(|| "about:blank".to_string());
                 let pol = site_policies.get(&extract_host(&start)).cloned().unwrap_or_default();
-                watch_engine(&bar, "Little Shunno's bar", None, proxy.clone());
+                watch_engine(&bar, "Little Shunno's bar", || None, proxy.clone());
                 let Ok(content) = create_tab_webview(&lw, &mut web_context, tid, &start, &pol, &global_settings, &ipc_token, proxy.clone(), false) else { return };
                 let _ = bar.evaluate_script(&format!("window.__setDark({})", global_settings.full_dark_mode));
                 show_in_little_bar(&bar, &start);
-                let l = Little { window: lw, bar, content, id: tid };
+                let l = Little { window: lw, bar, content, id: tid, full: Default::default() };
                 layout_little(&l);
                 if url.is_none() {
                     let _ = l.bar.focus();
@@ -6637,7 +6905,7 @@ fn main() -> wry::Result<()> {
                 if msg == "OPEN" {
                     // Move the live page into the main window as a tab: no reload, so scroll position,
                     // half-filled forms, playing media and sign-ins carry over. Then close Little Shunno.
-                    let Some(Little { window: lw, bar, content, id }) = little.take() else { return };
+                    let Some(Little { window: lw, bar, content, id, .. }) = little.take() else { return };
                     let u = content.url().unwrap_or_default();
                     if u.starts_with("http") {
                         #[cfg(windows)]
@@ -7482,7 +7750,7 @@ fn main() -> wry::Result<()> {
                         }
                     }
                 } else if cmd == "TOGGLE_FULLSCREEN" {
-                    let _ = proxy.send_event(AppEvent::ToggleFullscreen);
+                    let _ = proxy.send_event(AppEvent::ToggleFullscreen(None));
                 } else if cmd.starts_with("DRAWER_OPEN:") {
                     drawer_open = true;
                     if cmd == "DRAWER_OPEN:extensions" {

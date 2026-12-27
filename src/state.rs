@@ -236,6 +236,8 @@ fn is_zero(v: &u32) -> bool {
 pub struct Place {
     /// The user has asked for a page that is not there yet; its address is what the tab shows.
     ahead: bool,
+    /// Nothing came of that: the page on screen is the one from before.
+    back: bool,
     /// Requests of Shunno (typed, bookmark, warning ...) that the engine has not started yet.
     sent: u32,
     /// The newest navigation; None from the user's request until the engine starts one.
@@ -271,6 +273,16 @@ impl Place {
         self.loading = true;
     }
 
+    fn go_back(&mut self) {
+        self.back |= self.ahead;
+        self.ahead = false;
+    }
+
+    /// The tab shows the page from before again: its title is due, too. Says so once.
+    pub fn went_back(&mut self) -> bool {
+        std::mem::take(&mut self.back)
+    }
+
     /// Shunno tells the engine to open something.
     pub fn sent(&mut self) {
         self.sent += 1;
@@ -292,7 +304,7 @@ impl Place {
         if own {
             self.sent -= 1;
         } else {
-            self.ahead = false;
+            self.go_back();
         }
         if !stopped {
             self.latest = Some(id);
@@ -306,7 +318,8 @@ impl Place {
     pub fn not_started(&mut self) -> bool {
         let waiting = self.ahead && self.latest.is_none();
         if waiting {
-            (self.ahead, self.loading, self.sent) = (false, false, 0);
+            self.go_back();
+            (self.loading, self.sent) = (false, 0);
         }
         waiting
     }
@@ -319,7 +332,7 @@ impl Place {
         }
         if self.arrived != self.latest {
             self.arrived = self.latest;
-            self.ahead = false;
+            (self.ahead, self.back) = (false, false);
             self.blank = if self.own { self.warn.take().map_or(Blank::NewTab, Blank::Warning) } else { Blank::Page };
         }
     }
@@ -328,13 +341,15 @@ impl Place {
     pub fn moved(&mut self) {
         if self.sent > 0 {
             // The user asked for a place on this page: no navigation starts for that.
-            (self.ahead, self.loading, self.sent) = (false, false, 0);
+            self.go_back();
+            (self.loading, self.sent) = (false, 0);
         }
     }
 
     pub fn ends(&mut self, id: u64) {
         if self.latest == Some(id) {
-            (self.ahead, self.loading) = (false, false);
+            self.go_back();
+            self.loading = false;
         }
     }
 
