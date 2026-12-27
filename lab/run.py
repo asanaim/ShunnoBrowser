@@ -121,7 +121,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=None
+ONLY=['the address','a video fills','Esc while','zoom by','Little Shunno','pop-ups','links behind','Back, Forward','compare']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -320,6 +320,26 @@ if True:
         bar.evaluate("toggleDrawer('extensions')"); time.sleep(1); print('panel',bar.evaluate('activeDrawer')); bar.evaluate("document.querySelector('[onclick*=chromewebstore]').click()"); time.sleep(2.5); print('store opened',bar.evaluate('[activeDrawer,document.querySelectorAll(".tb.open").length]'),tabs(bar)[-1:]); shot('panel')
         while len(tabs(bar))>1: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
         q=nav(b,bar,'https://www.youtube.com/watch?v=aqz-KE-bpKQ','youtube.com',20); time.sleep(8); q=page(b,'youtube.com'); print(q.title()); real(q,'#movie_player'); time.sleep(1); key(0x46); time.sleep(2); print('YouTube, F',q.evaluate('[innerWidth,innerHeight,!!document.fullscreenElement,document.fullscreenElement&&document.fullscreenElement.id]'),fs()); shot('yt_full'); key(0x46); time.sleep(2); print('F again',q.evaluate('[innerWidth,innerHeight,!!document.fullscreenElement]'),fs())
+    go(f)
+    def f():
+        sect('zoom by the wheel, per site')
+        def pol():
+            try: return {k:round(v.get('zoom',1)*100) for k,v in json.load(open(APP+'/site_policies.json')).items()}
+            except Exception as e: return repr(e)[:60]
+        def z(part):
+            q=page(b,part); return bar.evaluate('[lastState.active_url.slice(7,45),Math.round(lastState.active_zoom*100)]'),'page really',q and round(q.evaluate('devicePixelRatio')*100),'saved',pol()
+        def wheel(q,n):
+            q.evaluate("addEventListener('mousemove',e=>window.__o=[e.screenX-e.clientX,e.screenY-e.clientY],{once:true})"); q.send(('Input.dispatchMouseEvent',dict(type='mouseMoved',x=5,y=5))); time.sleep(.2); o=q.evaluate('window.__o'); ctypes.windll.user32.SetCursorPos(int(o[0]+400),int(o[1]+300)); time.sleep(.2); ctypes.windll.user32.keybd_event(0x11,0,0,0)
+            for _ in range(abs(n)): ctypes.windll.user32.mouse_event(0x0800,0,0,120 if n>0 else -120&0xffffffff,0); time.sleep(.3)
+            ctypes.windll.user32.keybd_event(0x11,0,2,0)
+        while len(tabs(bar))>1: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
+        nav(b,bar,U+'/w?z1'); time.sleep(1.5); print('start',z('/w?z1')); wheel(page(b,'/w?z1'),3); time.sleep(1.5); print('Ctrl+wheel 3 up',z('/w?z1'))
+        cmd(bar,'RELOAD'); time.sleep(2.5); print('reloaded',z('/w?z1'))
+        page(b,'/w?z1').evaluate("location.href='"+V+"/w?z2'"); time.sleep(3); print('another site by a link',z('/w?z2'))
+        cmd(bar,'BACK'); time.sleep(3); print('back',z('/w?z1'))
+        nav(b,bar,V+'/w?z3'); time.sleep(2); print('typed, the other site',z('/w?z3')); wheel(page(b,'/w?z3'),-1); time.sleep(1.5); print('Ctrl+wheel 1 down',z('/w?z3'))
+        nav(b,bar,U+'/w?z4'); time.sleep(2); print('typed, the first site',z('/w?z4')); nav(b,bar,V+'/w?z5'); time.sleep(2); print('and the other',z('/w?z5'))
+        cmd(bar,'ZOOM_RESET'); time.sleep(1); nav(b,bar,U+'/w?z6'); time.sleep(2); cmd(bar,'ZOOM_RESET'); time.sleep(1); print('reset',z('/w?z6'))
     go(f)
     def f():
         sect('Little Shunno')

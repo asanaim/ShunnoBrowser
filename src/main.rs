@@ -2623,6 +2623,7 @@ fn attach_native_webview2_hooks(
             use webview2_com::NavigationStartingEventHandler;
             let mut ns_token = Default::default();
             let ns_proxy = proxy.clone();
+            let ns_controller = controller.clone();
             let ns_handler = NavigationStartingEventHandler::create(Box::new(move |sender, args| {
                 let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
                 let mut p = windows::core::PWSTR::null();
@@ -2636,6 +2637,12 @@ fn attach_native_webview2_hooks(
                 place(tab_id, |p| p.starts(id, by_user.as_bool() || uri.starts_with("data:"), stopped.as_bool()));
                 if let Some(url) = source_of(&sender) {
                     let _ = ns_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
+                }
+                // A zoom made with the wheel ends with the page, and its end is reported like a wish of the
+                // user. As the host's own zoom it stays, until the next site's is set.
+                let mut zoom = 0.0;
+                if ns_controller.ZoomFactor(&mut zoom).is_ok() {
+                    let _ = ns_controller.SetZoomFactor(zoom);
                 }
                 let host = extract_host(&uri);
                 let pol = state::site_policy_for(&host);
@@ -5056,7 +5063,7 @@ fn main() -> wry::Result<()> {
     }
 
     let mut initial = initial;
-    if restart.again || at_once {
+    if (restart.again || at_once) && initial.get(state::front_tab(&initial)).is_none_or(|t| t.url != "shunno://newtab") {
         // The page in front may be the reason, so it is not loaded by itself.
         initial.iter_mut().for_each(|t| t.active = false);
         initial.insert(0, SavedTab { title: "New Tab".into(), url: "shunno://newtab".into(), active: true, ..Default::default() });
@@ -6770,7 +6777,7 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         // About a page or the tabs: not about those of the main window.
-                        "find" | "bookmark" | "save-page" | "next-tab" | "prev-tab" | "sleep-tabs" | "bookmarks-bar" => return,
+                        "find" | "reader" | "bookmark" | "save-page" | "next-tab" | "prev-tab" | "sleep-tabs" | "bookmarks-bar" => return,
                         // Opens something in the main window: the user should see it.
                         _ => {
                             window.set_minimized(false);

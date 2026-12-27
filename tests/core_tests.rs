@@ -3019,7 +3019,7 @@ fn keys_in_a_small_window_do_not_reach_the_main_one() {
     let little = keys.split("if little.as_ref().map(|l| l.id) == Some(view) {").nth(1).unwrap().split("\n                }\n").next().unwrap();
     assert!(little.contains("\"close-tab\" => little = None") && little.contains("return;"));
     // What acts on a page or on tabs is not passed on; what opens something shows the main window.
-    assert!(little.contains("\"find\" | \"bookmark\" | \"save-page\" | \"next-tab\" | \"prev-tab\" | \"sleep-tabs\" | \"bookmarks-bar\" => return,"));
+    assert!(little.contains("\"find\" | \"reader\" | \"bookmark\" | \"save-page\" | \"next-tab\" | \"prev-tab\" | \"sleep-tabs\" | \"bookmarks-bar\" => return,"));
     assert!(keys.contains("id == \"close-tab\" && peek_id() == Some(view)"));
     let full = main.split("Event::UserEvent(AppEvent::ToggleFullscreen(view)) => {").nth(1).unwrap();
     assert!(full.split("last_fs_toggle = ").next().unwrap().contains("elapsed()"));
@@ -3037,7 +3037,8 @@ fn a_start_that_ended_at_once_opens_a_new_tab_next_time() {
     assert!(!ended_at_once("") && !ended_at_once("1000") && !ended_at_once("x y"));
     let main = include_str!("../src/main.rs");
     assert!(main.contains("let at_once = crashlog::begin("));
-    assert!(main.contains("if restart.again || at_once {"));
+    // (Not one more each time: a New Tab may be in front already.)
+    assert!(main.contains("if (restart.again || at_once) && initial.get(state::front_tab(&initial)).is_none_or(|t| t.url != \"shunno://newtab\") {"));
     let end = main.split("if let Event::LoopDestroyed = event {").nth(1).unwrap().split("return;").next().unwrap();
     assert!(end.contains("crashlog::end();") && main.contains("crashlog::alive();"));
 }
@@ -3091,4 +3092,13 @@ fn a_panel_the_browser_closes_is_closed_in_the_toolbar_too() {
     // Shunno's New Tab page keeps its name, whatever the engine or the page script calls it.
     let meta = main.split("strip_prefix(\"META:\")").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
     assert!(meta.contains("tab.url != \"shunno://newtab\" && "));
+}
+
+/// WebView2 takes back a zoom made with the wheel when the next page comes. Shunno would take that for
+/// the user's wish and save it for one of the two sites, so it makes the zoom its own before.
+#[test]
+fn a_new_page_does_not_change_the_zoom_of_a_site() {
+    let main = include_str!("../src/main.rs");
+    let start = main.split("let ns_handler = NavigationStartingEventHandler::create(").nth(1).unwrap().split("add_NavigationStarting(").next().unwrap();
+    assert!(start.contains("ns_controller.ZoomFactor(&mut zoom)") && start.contains("ns_controller.SetZoomFactor(zoom)"));
 }
