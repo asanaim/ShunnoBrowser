@@ -30,6 +30,7 @@ P={
  '/leave':'<title>leave</title><script>addEventListener("beforeunload",e=>{e.preventDefault();e.returnValue="x"})</script><button id=b style="width:300px;height:80px">x</button>',
  '/made':'<title>made</title><script>const mk=(t,x)=>URL.createObjectURL(new Blob([x],{type:t}));const PDF="%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\\ntrailer<</Root 1 0 R>>";const q=location.search;if(q.includes("same"))setTimeout(()=>location.href=mk("text/html","<title>blob page</title><h1>made here</h1>"),1500);if(q.includes("pdf"))setTimeout(()=>location.href=mk("application/pdf",PDF),1500)</script><button id=b style="width:300px;height:80px" onclick="window.open(mk(\'text/html\',\'<title>blob window</title><h1>made here</h1>\'))">open</button>',
  '/fs':'<title>fs</title><style>#v{width:200px;height:100px;background:#264;color:#fff}</style><button id=b style="width:300px;height:80px" onclick="document.getElementById(\'v\').requestFullscreen()">full</button><div id=v>video</div><script>window.log=[];document.addEventListener("fullscreenchange",()=>log.push(!!document.fullscreenElement));addEventListener("click",()=>{if(location.search.includes("report"))setTimeout(()=>fetch("/report?"+[innerWidth,innerHeight,screen.width,screen.height,!!document.fullscreenElement].join("_")),1500)})</script>',
+ '/up':'<title>up</title><input type=file id=f multiple style="display:block;width:400px;height:80px"><script>window.got=[];window.sent=[];f.onchange=async()=>{for(const x of f.files){got.push([x.name,x.size]);const r=await fetch("/post",{method:"POST",body:x});sent.push(await r.text())}};f.oncancel=()=>got.push("cancel")</script>',
  '/login':'<title>login</title><form action="/w"><input name=u id=u autocomplete=username><input name=p id=p type=password><button id=b style="width:200px;height:60px">Sign in</button></form>',
  '/one':'<title>one</title><script>window.mark=1;History.prototype.back=()=>{};history.back=()=>{}</script>one',
  '/two':'<title>two</title><script>window.mark=1;History.prototype.back=()=>{window.stolen=1};history.back=()=>{window.stolen=1}</script>two',
@@ -63,6 +64,13 @@ class H(http.server.BaseHTTPRequestHandler):
         if b is None: b=('<title>page '+s.path+'</title><h1>'+s.path+'</h1>') if k=='/w' else 'x'; 
         if k.endswith('.js'): b='window.realAd=1;'; ct='application/javascript'
         b=b.encode(); s.send_response(200); s.send_header('Content-Type',ct); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b)
+    def do_POST(s):
+        n=int(s.headers.get('Content-Length') or 0); h=hashlib.sha256(); left=n
+        while left>0:
+            c=s.rfile.read(min(1<<20,left))
+            if not c: break
+            h.update(c); left-=len(c)
+        b=json.dumps([n-left,h.hexdigest()[:16]]).encode(); s.send_response(200); s.send_header('Content-Type','application/json'); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b)
     def log_message(s,*a): pass
 class S(http.server.ThreadingHTTPServer): daemon_threads=True; request_queue_size=128; handle_error=lambda s,*a:None
 threading.Thread(target=S(('127.0.0.1',8088),H).serve_forever,daemon=True).start()
@@ -124,7 +132,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['upgrade from the published']
+ONLY=['files sent to a site']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -488,6 +496,44 @@ if True:
         subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); print('after more than a minute',tabs(bar)); cmd(bar,'WIN_CLOSE'); time.sleep(4); print('closed properly: file there',os.path.exists(APP+'/running'))
     go(f)
     kill()
+    def dialog(t=12):
+        """The Windows "Open" window."""
+        u=ctypes.windll.user32; u.FindWindowW.restype=ctypes.c_void_p
+        for _ in range(t*10):
+            h=u.FindWindowW('#32770',None)
+            if h and u.IsWindowVisible(ctypes.c_void_p(h)): return h
+            time.sleep(.1)
+    def choose(h,path):
+        u=ctypes.windll.user32; u.GetDlgItem.restype=ctypes.c_void_p; u.SendMessageW.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_void_p,ctypes.c_wchar_p]
+        time.sleep(1); e=u.GetDlgItem(ctypes.c_void_p(h),0x47c); u.SendMessageW(e,0xc,None,path); time.sleep(.4); u.PostMessageW(ctypes.c_void_p(h),0x111,1,0)
+    def f():
+        sect('files sent to a site')
+        os.makedirs('C:/labfiles',exist_ok=True); A='C:\\labfiles\\small one.txt'; B='C:\\labfiles\\big one.bin'; open(A,'w').write('hello '*2000)
+        with open(B,'wb') as x: [x.write(os.urandom(1<<20)) for _ in range(300)]
+        sha=lambda p: hashlib.sha256(open(p,'rb').read()).hexdigest()[:16]
+        start([dict(title='up',url=U+'/up',active=True),dict(title='two',url=U+'/w?two')]); bar=bar_of(); alive=lambda: sum(q.info['name']=='new.exe' for q in psutil.process_iter(['name']))
+        def ask():
+            q=page(None,'/up'); real(q,'#f'); h=dialog(); return q,h
+        def seen(q,n,t=60):
+            for _ in range(t*2):
+                r=q.evaluate('[got,sent]')
+                if len(r[1])>=n: return r
+                time.sleep(.5)
+            return r
+        q,h=ask(); print('window there',bool(h)); choose(h,A); print('small file',seen(q,1),'right',sha(A)); shot('up1')
+        q,h=ask(); choose(h,B); r=seen(q,2); print('300 MB',r,'right',sha(B)); print('still there',alive(),tabs(bar))
+        q,h=ask(); time.sleep(1); ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h),0x111,2,0); time.sleep(1.5); print('cancelled',q.evaluate('got.at(-1)'),alive())
+        q,h=ask(); shot('up_dialog'); cmd(bar,'NAV:'+U+'/w?away'); time.sleep(2); print('page left while the window is open: window',bool(dialog(1)),'tabs',tabs(bar)); h=dialog(1); h and choose(h,A); time.sleep(2); print('   then a file chosen',alive(),tabs(bar))
+        nav(None,bar,U+'/up'); q,h=ask(); cmd(bar,'CLOSE_TAB:0'); time.sleep(2); print('tab closed while the window is open: window',bool(dialog(1)),'tabs',tabs(bar)); h=dialog(1); h and choose(h,A); time.sleep(3); print('   then a file chosen',alive(),tabs(bar))
+        nav(None,bar,U+'/up'); q,h=ask(); t=next(x for x in psutil.process_iter(['name','cmdline']) if x.info['name']=='msedgewebview2.exe' and '--type=renderer' in ' '.join(x.info['cmdline'] or []))
+        q.evaluate('setTimeout(()=>location.reload(),300)'); time.sleep(2); print('page reloaded while the window is open: window',bool(dialog(1))); h=dialog(1); h and choose(h,A); time.sleep(2.5); print('   then a file chosen',alive(),tabs(bar),page(None,'/up').evaluate('[got,sent]'))
+        for i in range(12):
+            q=page(None,'/up'); real(q,'#f'); h=dialog(6); h and choose(h,A if i%2 else B) ; time.sleep(.3 if i%3 else 1.5)
+            if i%4==3: cmd(bar,'RELOAD'); time.sleep(1.5)
+        time.sleep(3); print('12 more in a row',alive(),tabs(bar)); print('crash log',log()[-3:])
+        q=page(None,'/up'); q.send(('Input.dispatchDragEvent',dict(type='dragEnter',x=120,y=40,data=dict(items=[],files=[A],dragOperationsMask=1))),('Input.dispatchDragEvent',dict(type='dragOver',x=120,y=40,data=dict(items=[],files=[A],dragOperationsMask=1))),('Input.dispatchDragEvent',dict(type='drop',x=120,y=40,data=dict(items=[],files=[A],dragOperationsMask=1)))); time.sleep(2); print('a file dropped on the field',q.evaluate('[got.at(-1),sent.at(-1)]'),alive())
+        kill()
+    go(f)
     REAL=os.path.abspath('up/ShunnoBrowser.exe'); OLD_COPY=os.path.abspath('up/ShunnoBrowser.old.exe'); UPENV=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)
     def published(port=False):
         if not os.path.exists('old.exe'): urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe')
