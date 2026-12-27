@@ -689,8 +689,8 @@ enum AppEvent {
     ToolbarGone(u64),
     /// Started again after EngineGone: tell the user.
     AfterCrash,
-    /// What waits for scriptlets in this tab has waited long enough.
-    ScriptletsLate(usize),
+    /// What waits for these scriptlets (tab, `Scriptlets::seq`) has waited long enough.
+    ScriptletsLate(usize, u64),
     NativeStreamCaptured(usize, String, String, String),
     StreamSizeResolved(usize, StreamProbeResult),
     TabAudioChanged(usize, bool),
@@ -3355,7 +3355,7 @@ fn with_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWe
     if let Some(px) = THEME_PROXY.get().and_then(|m| m.lock().ok().map(|p| p.clone())) {
         std::thread::spawn(move || {
             std::thread::sleep(Duration::from_millis(400));
-            let _ = px.send_event(AppEvent::ScriptletsLate(tab_id));
+            let _ = px.send_event(AppEvent::ScriptletsLate(tab_id, seq));
         });
     }
 }
@@ -6744,9 +6744,12 @@ fn main() -> wry::Result<()> {
                 return;
             }
 
-            Event::UserEvent(AppEvent::ScriptletsLate(tab_id)) => {
-                let late = SCRIPTLETS.with(|m| m.borrow_mut().get_mut(&tab_id).into_iter().flatten().flat_map(|s| std::mem::take(&mut s.waiting)).collect::<Vec<_>>());
-                late.into_iter().for_each(|go| go());
+            Event::UserEvent(AppEvent::ScriptletsLate(tab_id, seq)) => {
+                let late = SCRIPTLETS.with(|m| {
+                    let mut m = m.borrow_mut();
+                    m.get_mut(&tab_id).and_then(|have| have.iter_mut().find(|s| s.seq == seq)).map(|s| std::mem::take(&mut s.waiting))
+                });
+                late.into_iter().flatten().for_each(|go| go());
                 return;
             }
 

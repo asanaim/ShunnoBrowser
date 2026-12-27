@@ -619,6 +619,7 @@ def toolbar_controls_have_names(b):
     assert not nameless, nameless
     t.p.evaluate("() => { askNotice('Shunno started again', 'x'); }")
     assert t.p.evaluate("() => { const d = document.querySelector('[role=dialog]'); return document.getElementById(d.getAttribute('aria-labelledby')).textContent; }") == "Shunno started again"
+    assert t.p.evaluate("() => [...document.querySelectorAll('[role=dialog] button')].map(b => b.textContent)") == ["OK"], "nothing to cancel"
 
 
 @test

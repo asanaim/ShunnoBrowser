@@ -14,7 +14,7 @@ bench.test##body:style(outline: 3px solid rgb(1, 2, 3) !important)
 ||player.test^*/adframe$subdocument
 ||player.test^*/data.json$xhr,redirect=noopjson
 '''
-HITS=[]; U='http://bench.test:8088'; V='http://player.test:8088'
+H2=[]; BIG=os.urandom(60<<20); HITS=[]; U='http://bench.test:8088'; V='http://player.test:8088'
 P={
  '/probe':f'<title>x</title><script>document.title="early "+(window.shunnoProbe===true);window.got=[];addEventListener("message",e=>got.push(e.data));</script><div class=labbox>Sponsored</div><div class=labbox>News</div><iframe name=f src="{V}/frame"></iframe><iframe name=blocked src="{V}/adframe" width=300 height=120></iframe><script>window.ev=[];for(const u of ["ad.js","plain.js"]){{const s=document.createElement("script");s.src="{V}/"+u;s.onload=()=>ev.push(u+" loaded");s.onerror=()=>ev.push(u+" error");document.head.append(s)}}</script>',
  '/frame':'<script>parent.postMessage("frame early "+(window.shunnoProbe===true),"*")</script>',
@@ -22,6 +22,7 @@ P={
  '/quick':'<title>q</title><script>document.title=(window.shunnoProbe===true)?"yes":"no"</script>',
  '/pop':f'<title>pop</title><script>window.msgs=[];addEventListener("message",e=>msgs.push(e.data));window.auto=window.open("{U}/w?auto")===null</script><button id=b style="width:300px;height:80px" onclick="window.w=window.open(\'{U}/child\')">open</button>',
  '/child':'<title>child</title><script>window.hasOpener=!!opener;if(opener){opener.postMessage("hello from child","*")}setTimeout(()=>close(),3500)</script>child',
+ '/dl':'<title>dl</title><script>document.cookie="sid=1;path=/"</script><a id=a href="/file/one?t=1" style="display:block;height:60px">get</a>',
  '/links':f'<title>links</title><a id=a href="{U}/w?mid" style="display:block;height:60px">middle</a><a id=c href="{U}/w?ctrl" style="display:block;height:60px">ctrl</a><a id=t target=_blank href="{U}/w?front" style="display:block;height:60px">plain</a>',
  '/one':'<title>one</title><script>window.mark=1;History.prototype.back=()=>{};history.back=()=>{}</script>one',
  '/two':'<title>two</title><script>window.mark=1;History.prototype.back=()=>{window.stolen=1};history.back=()=>{window.stolen=1}</script>two',
@@ -30,6 +31,19 @@ class H(http.server.BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def do_GET(s):
         HITS.append((s.headers.get('Host','').split(':')[0]+s.path,time.time())); k=s.path.split('?')[0]
+        if s.path.startswith('/file'):
+            H2.append(dict(path=s.path,range=s.headers.get('Range'),cookie=s.headers.get('Cookie'),referer=s.headers.get('Referer')))
+            if 'sid=1' not in (s.headers.get('Cookie') or ''): s.send_response(403); s.send_header('Content-Length','0'); s.end_headers(); return
+            a,e=0,len(BIG)-1; r=s.headers.get('Range')
+            if r: x=r.split('=')[1].split('-'); a=int(x[0]); e=int(x[1]) if x[1] else e; s.send_response(206); s.send_header('Content-Range',f'bytes {a}-{e}/{len(BIG)}')
+            else: s.send_response(200)
+            s.send_header('Accept-Ranges','bytes'); s.send_header('Content-Type','application/octet-stream'); s.send_header('Content-Disposition','attachment; filename="big file.bin"'); s.send_header('ETag','"v1"'); s.send_header('Content-Length',str(e-a+1)); s.end_headers()
+            for k in range(a,e+1,1<<18): s.wfile.write(BIG[k:min(e+1,k+(1<<18))])
+            return
+        if s.path.startswith('/hls/'):
+            try: b=open('hls/'+s.path[5:].split('?')[0],'rb').read()
+            except Exception: s.send_response(404); s.send_header('Content-Length','0'); s.end_headers(); return
+            s.send_response(200); s.send_header('Content-Type','application/vnd.apple.mpegurl' if '.m3u8' in s.path else 'video/mp2t'); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b); return
         if 'slow' in s.path: time.sleep(.3)
         import re; w=re.search(r'&d(\d+)',s.path)
         if w: time.sleep(int(w.group(1))/1000)
@@ -40,6 +54,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(s,*a): pass
 class S(http.server.ThreadingHTTPServer): daemon_threads=True; request_queue_size=128; handle_error=lambda s,*a:None
 threading.Thread(target=S(('127.0.0.1',8088),H).serve_forever,daemon=True).start()
+open(r'C:\Windows\System32\drivers\etc\hosts','a').write('\n127.0.0.1 bench.test\n127.0.0.1 player.test\n')
 def kill():
     for n in('new.exe','msedgewebview2.exe'): subprocess.run(['taskkill','/F','/T','/IM',n],capture_output=True)
     time.sleep(3)
@@ -282,5 +297,39 @@ if True:
             if all(x in('Installed!','Ready') or x.startswith('Failed') for x in s): break
         print(s); x=APP+'/bin/ffmpeg.exe'; print(repr(subprocess.run([x,'-version'],capture_output=True,text=True).stdout.split('\n')[0]))
         print('yt-dlp is the published file',hashlib.sha256(open(APP+'/bin/yt-dlp.exe','rb').read()).hexdigest() in urllib.request.urlopen('https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS').read().decode())
+    go(f)
+    def f():
+        sect('downloads')
+        q=nav(b,bar,U+'/dl'); time.sleep(1); q.click('#a')
+        for i in range(40):
+            time.sleep(1); d=bar.evaluate('lastState.downloads.map(d=>[d.file_name,d.status,d.downloaded_bytes,d.total_bytes,d.threads,d.sha256&&d.sha256.slice(0,12),d.error_message,d.saved_path])')
+            if d and d[0][1] in('COMPLETED','FAILED'): break
+        print(i,'s',d); print('right content',bool(d) and bool(d[0][7]) and os.path.exists(d[0][7]) and hashlib.sha256(open(d[0][7],'rb').read()).digest()==hashlib.sha256(BIG).digest())
+        print('requests',len(H2),'with ranges',len([1 for h in H2 if h['range']]),'cookie',{h['cookie'] for h in H2},'referer',{h['referer'] for h in H2})
+        os.makedirs('hls',exist_ok=True); r=subprocess.run([APP+'/bin/ffmpeg.exe','-y','-f','lavfi','-i','testsrc=duration=12:size=640x360:rate=25','-f','lavfi','-i','sine=duration=12','-c:v','libx264','-preset','ultrafast','-c:a','aac','-hls_time','3','-hls_list_size','0','hls/out.m3u8'],capture_output=True,text=True); print('made',os.listdir('hls'))
+        cmd(bar,'ENQUEUE_DL:4|'+U+'/hls/out.m3u8')
+        for i in range(40):
+            time.sleep(1); d=[x for x in bar.evaluate('lastState.downloads.map(d=>[d.file_name,d.status,d.kind,d.error_message,d.saved_path])') if 'big file' not in x[0]]
+            if d and d[0][1] in('COMPLETED','FAILED'): break
+        print('stream',i,'s',d,'bytes',os.path.getsize(d[0][4]) if d and d[0][4] and os.path.exists(d[0][4]) else None); shot('downloads')
+    go(f)
+    kill()
+    def f():
+        sect('start and memory with 8 tabs of the last session: published v2.54.0 and this one')
+        urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe'); print('EXE size',os.path.getsize('old.exe'),os.path.getsize('new.exe'))
+        W=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://news.ycombinator.com/']
+        for turn in range(3):
+            for exe in('old.exe','new.exe'):
+                kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(4)
+                key=f'front{turn}{exe[:3]}'; json.dump([dict(title='f',url=U+'/w?'+key)]+[dict(title='t',url=u) for u in W],open(APP+'/session.json','w'))
+                t0=time.time(); subprocess.Popen([os.path.abspath(exe)]); t1=None
+                while time.time()-t0<30 and not t1:
+                    t1=next((h[1] for h in HITS if key in h[0]),None); time.sleep(.01)
+                time.sleep(max(0,30-(time.time()-t0)))
+                ps=[q for q in psutil.process_iter(['name']) if q.info['name'] in(exe,'msedgewebview2.exe')]; cpu=mem=0
+                for q in ps:
+                    try: c=q.cpu_times(); cpu+=c.user+c.system; mem+=q.memory_full_info().uss
+                    except Exception: pass
+                print('  ',exe,'front page asked for after',round(t1-t0,2) if t1 else None,'s | after 30 s: processor',round(cpu,1),'s, memory',round(mem/1048576),'MB,',len(ps),'processes')
     go(f)
     kill()

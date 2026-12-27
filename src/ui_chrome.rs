@@ -150,6 +150,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .ts-row:hover, .ts-row.sel { background: rgba(128, 128, 128, 0.14); }
   .ts-row .ts-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ts-row .ts-u { flex: 0 1 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+  /* A site without an icon: its first letter on a coloured tile. */
+  [data-l]::before { content: attr(data-l); }
   .ts-row .tab-fav { width: 16px; height: 16px; border-radius: var(--r-xs); flex-shrink: 0; object-fit: contain; }
   .ts-row span.tab-fav { display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: #fff; }
   .ts-row.cur .ts-t { font-weight: 600; }
@@ -1770,10 +1772,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ${fields.map((f, i) => `${f.label ? `<label for="ask-f${i}">${escapeHtml(f.label)}</label>` : ''}
         <input id="ask-f${i}" value="${escapeHtml(f.value || '')}" placeholder="${escapeHtml(f.placeholder || '')}"${f.list ? ` list="ask-l${i}"` : ''} spellcheck="false">
         ${f.list ? `<datalist id="ask-l${i}">${f.list.map(v => `<option value="${escapeHtml(v)}">`).join('')}</datalist>` : ''}`).join('')}
-      <div class="ask-btns"><button class="cancel">Cancel</button><button class="ok${o.danger ? ' danger' : ''}">${escapeHtml(o.ok || 'OK')}</button></div></div>`;
+      <div class="ask-btns">${o.notice ? '' : '<button class="cancel">Cancel</button>'}<button class="ok${o.danger ? ' danger' : ''}">${escapeHtml(o.ok || 'OK')}</button></div></div>`;
     const card = scrim.querySelector('#ask-card');
     const done = () => askClose(fields.length ? fields.map((_, i) => card.querySelector('#ask-f' + i).value) : true);
-    card.querySelector('.cancel').onclick = () => askClose(null);
+    if (!o.notice) card.querySelector('.cancel').onclick = () => askClose(null);
     card.querySelector('.ok').onclick = done;
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(null); }
@@ -1795,7 +1797,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (r) r(value);
   }
   window.askText = (title, value, ok) => askSheet({ title, fields: [{ value: value || '' }], ok: ok || 'OK' }).then(v => v ? v[0] : null);
-  window.askNotice = (title, message) => askSheet({ title, message, ok: 'OK' });
+  window.askNotice = (title, message) => askSheet({ title, message, ok: 'OK', notice: true });
   window.askConfirm = (title, message, ok, danger) => askSheet({ title, message, ok: ok || 'OK', danger: danger !== false }).then(v => v === true);
 
   // ---------------------------------------------------------------- Library (sidebar popover)
@@ -1904,7 +1906,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const letter = (Array.from((title || host || '?').trim())[0] || '?').toUpperCase();
     let h = 0;
     for (const c of host || title || '?') h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    return `<span class="${cls || 'site-ic'}" aria-hidden="true" style="background:hsl(${h % 360},52%,50%)">${escapeHtml(letter)}</span>`;
+    return `<span class="${cls || 'site-ic'}" data-l="${escapeHtml(letter)}" aria-hidden="true" style="background:hsl(${h % 360},52%,50%)"></span>`;
   }
   function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return url; } }
   function bookmarkCurrentPage() {
