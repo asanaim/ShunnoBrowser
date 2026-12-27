@@ -1924,6 +1924,7 @@ fn listen_to_page(webview: &WebView, tab_id: usize, ipc_token: &str, proxy: Even
     use windows::core::PWSTR;
     use wry::WebViewExtWindows;
     let token = ipc_token.to_string();
+    let controller = webview.controller();
     let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
         let Some(args) = args else { return Ok(()) };
         let (mut from, mut text) = (PWSTR::null(), PWSTR::null());
@@ -1936,7 +1937,11 @@ fn listen_to_page(webview: &WebView, tab_id: usize, ipc_token: &str, proxy: Even
         // Every message must carry the per-launch token. There is deliberately no exception: a page
         // reaches this channel too, so a message without it is a message from any site.
         if let Some((_, msg)) = text.split_once('|').filter(|(t, _)| constant_time_eq(t, &token)) {
-            let _ = proxy.send_event(AppEvent::ContentIpc(tab_id, from, msg.to_string()));
+            if msg == "PAINTED" {
+                page_base(&controller, true);
+            } else {
+                let _ = proxy.send_event(AppEvent::ContentIpc(tab_id, from, msg.to_string()));
+            }
         }
         Ok(())
     }));
@@ -2426,7 +2431,9 @@ fn attach_native_webview2_hooks(
         use webview2_com::Microsoft::Web::WebView2::Win32::COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED;
         let mut nav_done_token = Default::default();
         let nav_done_proxy = proxy.clone();
+        let nc_controller = controller.clone();
         let nav_done_handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
+            page_base(&nc_controller, true);
             if let Some(args) = args.as_ref() {
                 let mut id = 0u64;
                 if args.NavigationId(&mut id).is_ok() {
@@ -2529,7 +2536,9 @@ fn attach_native_webview2_hooks(
         // A new document at the same address, too.
         let mut cl_token = Default::default();
         let cl_proxy = proxy.clone();
+        let cl_controller = controller.clone();
         let cl_handler = ContentLoadingEventHandler::create(Box::new(move |sender, args| {
+            page_base(&cl_controller, false);
             let (mut id, mut failed) = (0u64, windows::Win32::Foundation::BOOL(0));
             if args.is_some_and(|a| a.NavigationId(&mut id).is_ok() && a.IsErrorPage(&mut failed).is_ok()) {
                 place(tab_id, |p| {
@@ -3380,6 +3389,10 @@ fn create_tab_webview(
         let then = match ADOPT_WINDOW.with(|a| a.borrow_mut().take()) {
             Some(w) => {
                 place(tab_id, |p| p.of_page = true);
+                {
+                    use wry::WebViewExtWindows;
+                    page_base(&wv.controller(), true); // its opener can write in it as it is
+                }
                 Then::Become(w)
             }
             None => {
@@ -4143,15 +4156,18 @@ fn page_theme(dark: bool) -> wry::Theme {
     if dark { wry::Theme::Dark } else { wry::Theme::Light }
 }
 
-/// Apply light/dark everywhere: window frame, pages' preferred colour scheme, pre-paint background.
+/// The theme in use, for what shows under a page that has not drawn yet.
+static DARK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Apply light/dark everywhere: window frame, pages' preferred colour scheme.
 fn apply_theme(window: &Window, tabs: &[BrowserTab], dark: bool) {
+    DARK.store(dark, Ordering::Relaxed);
     set_frame_theme(window, dark);
     #[cfg(windows)]
     {
         use wry::WebViewExtWindows;
         let each = |wv: &WebView| {
             let _ = wv.set_theme(page_theme(dark));
-            let _ = wv.set_background_color(page_background(dark));
         };
         for t in tabs {
             if let Some(wv) = t.webview.get() {
@@ -4169,6 +4185,19 @@ fn apply_theme(window: &Window, tabs: &[BrowserTab], dark: bool) {
 /// Default background shown before a page paints (no white flash in dark mode).
 fn page_background(dark: bool) -> (u8, u8, u8, u8) {
     if dark { (0x21, 0x22, 0x25, 255) } else { (255, 255, 255, 255) }
+}
+
+/// What shows under a page: the theme's colour until it has drawn something, then white, as in every
+/// browser. A page that sets no background counts on that; one with a dark colour scheme gets its dark
+/// from the engine.
+#[cfg(windows)]
+fn page_base(controller: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Controller, drawn: bool) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_COLOR, ICoreWebView2Controller2};
+    use windows::core::Interface;
+    let (r, g, b, a) = page_background(!drawn && DARK.load(Ordering::Relaxed));
+    if let Ok(c) = controller.cast::<ICoreWebView2Controller2>() {
+        let _ = unsafe { c.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: a, R: r, G: g, B: b }) };
+    }
 }
 
 fn install_native_win32_window_features(window: &Window, chrome_wv: &WebView) {
@@ -4903,6 +4932,7 @@ fn main() -> wry::Result<()> {
     }
     // full_dark_mode is the effective theme for this run (System follows Windows).
     global_settings.full_dark_mode = state::effective_dark(&global_settings.theme_mode, system_prefers_dark());
+    DARK.store(global_settings.full_dark_mode, Ordering::Relaxed);
     https_guard::global().set_enabled(global_settings.https_only);
     let mut site_policies = BrowserStorage::load_site_policies();
     let mut bookmarks = BrowserStorage::load_bookmarks();

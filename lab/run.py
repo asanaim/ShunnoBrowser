@@ -35,6 +35,9 @@ P={
  '/geo':'<title>geo</title><button id=b style="width:300px;height:80px" onclick="navigator.geolocation.getCurrentPosition(p=>window.r=\'got\',e=>window.r=\'no \'+e.code)">where</button>',
  '/long':'<title>long</title><div style="height:9000px">top</div><input id=i>',
  '/set':'<title>set</title><script>document.cookie="who=me;path=/";localStorage.x="1"</script>',
+ '/scheme':'<title>scheme</title><meta name="color-scheme" content="dark"><p>hello',
+ '/own':'<title>own</title><body style="background:#104010;color:#fff">hello',
+ '/writes2':f'<title>writes2</title><button id=b style="width:300px;height:80px" onclick="window.w=window.open();w.document.write(\'<title>w</title><p>written\')">open</button>',
  '/login':'<title>login</title><form action="/w"><input name=u id=u autocomplete=username><input name=p id=p type=password><button id=b style="width:200px;height:60px">Sign in</button></form>',
  '/one':'<title>one</title><script>window.mark=1;History.prototype.back=()=>{};history.back=()=>{}</script>one',
  '/two':'<title>two</title><script>window.mark=1;History.prototype.back=()=>{window.stolen=1};history.back=()=>{window.stolen=1}</script>two',
@@ -62,11 +65,16 @@ class H(http.server.BaseHTTPRequestHandler):
             s.send_response(200); s.send_header('Content-Type','application/vnd.apple.mpegurl' if '.m3u8' in s.path else 'video/mp2t'); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b); return
         if 'slow' in s.path: time.sleep(.3)
         if k=='/hang': time.sleep(25)
+        if k in('/halves','/late'):
+            a=b'<title>half</title><p>first half'+b' '*3000; e=b'<p>second half'; s.send_response(200); s.send_header('Content-Type','text/html'); s.send_header('Content-Length',str(len(a)+len(e))); s.end_headers(); s.wfile.flush()
+            if k=='/late': time.sleep(2.5)
+            s.wfile.write(a); s.wfile.flush(); time.sleep(3 if k=='/halves' else 0); s.wfile.write(e); return
         import re; w=re.search(r'&d(\d+)',s.path)
         if w: time.sleep(int(w.group(1))/1000)
         b=P.get(k); ct='text/html'
         if b is None: b=('<title>page '+s.path+'</title><h1>'+s.path+'</h1>') if k=='/w' else 'x'; 
         if k.endswith('.js'): b='window.realAd=1;'; ct='application/javascript'
+        if k.endswith('.txt'): b='plain text '*40; ct='text/plain'
         b=b.encode(); s.send_response(200); s.send_header('Content-Type',ct); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b)
     def do_POST(s):
         n=int(s.headers.get('Content-Length') or 0); h=hashlib.sha256(); left=n
@@ -137,7 +145,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['HTTPS only','every function once']
+ONLY=['what shows under','every function once']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -506,6 +514,20 @@ if True:
     go(f)
     kill()
     def f():
+        sect('what shows under a page')
+        kill(); os.path.exists(APP+'/running') and os.remove(APP+'/running'); start([dict(title='a',url=V+'/w?a',active=True)]); bar=bar_of()
+        def px():
+            import ctypes.wintypes as wt; r=wt.RECT(); ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())),ctypes.byref(r)); i=ImageGrab.grab().convert('RGB'); return '#%02x%02x%02x'%i.getpixel((r.left+700,r.top+420))
+        def there(u,name,w=1.6): cmd(bar,'NAV:'+u); time.sleep(w); print('  ',name,px())
+        for theme in('dark','light','dark'):
+            cmd(bar,'SET_THEME:'+theme); time.sleep(1.2); print(theme,'| the page that is open',px())
+            there(V+'/w?plain','page without a background'); theme=='dark' and shot('base_plain'); there(V+'/scheme','page with a dark scheme'); there(V+'/own','page with its own background'); there(V+'/x.txt','text file'); theme=='dark' and shot('base_txt')
+            there(V+'/late','no byte of the page yet',1.2); time.sleep(2.2); print('   then',px()); there(V+'/halves','half of the page is there',1.6); time.sleep(3); print('   then',px())
+            cmd(bar,'BACK'); time.sleep(1.5); print('   back',px()); cmd(bar,'NEW_TAB'); time.sleep(1.2); print('   New Tab',px()); q=nav(None,bar,V+'/writes2'); time.sleep(.5); q.click('#b'); time.sleep(1.5); print('   window written by its opener',px(),tabs(bar)[-1][:2]); shot('base_written_'+theme)
+            while len(tabs(bar))>1: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
+    go(f)
+    kill()
+    def f():
         sect('every function once')
         kill(); os.path.exists(APP+'/running') and os.remove(APP+'/running'); os.makedirs(APP+'/scripts',exist_ok=True); open(APP+'/scripts/lab.js','w').write('// @match bench.test\nwindow.labScript=1;')
         start([dict(title='art',url=U+'/article',active=True),dict(title='two',url=U+'/w?two'),dict(title='long',url=U+'/long')]); bar=bar_of(); st=lambda x,b=None: (b or bar).evaluate('lastState.'+x)
@@ -546,14 +568,14 @@ if True:
         step('a tab in its own window and back',windows)
         bar=bar_of()
         def geo():
-            g=nav(None,bar,U+'/geo'); g.click('#b'); time.sleep(1.5); p=st('perm_prompt'); shot('fn_perm'); r=[p and [p['host'],p['kind']]]; cmd(bar,f"PERM_DECIDE:{p['id']}|block") if p else None; time.sleep(1.5); r.append(g.evaluate('window.r||null')); r.append([x for x in st('permissions') if x['kind']=='location']); return r
+            g=nav(None,bar,'http://localhost:8088/geo'); g.click('#b'); time.sleep(1.5); p=st('perm_prompt'); shot('fn_perm'); r=[p and [p['host'],p['kind']]]; cmd(bar,f"PERM_DECIDE:{p['id']}|block") if p else None; time.sleep(1.5); r.append(g.evaluate('window.r||null')); r.append([x for x in st('permissions') if x['kind']=='location']); return r
         step('asked for the location, refused',geo)
         def password():
             g=nav(None,bar,U+'/login'); time.sleep(.8); g.evaluate("(()=>{for(const [i,v] of [['u','naim'],['p','lab-word-1']]){const x=document.getElementById(i);x.value=v;x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}))}})()"); g.click('#b'); time.sleep(2); r=['offer',bool(st('pw_offer'))]; cmd(bar,'PW_SAVE'); time.sleep(1.5); r+=['saved',len(st('passwords'))]
             g=nav(None,bar,U+'/login?again'); time.sleep(1); real(g,'#p'); time.sleep(1.4); shot('fn_password'); x,y=g.evaluate('(()=>{const r=document.getElementById("p").getBoundingClientRect();return [r.left+60,r.bottom+4+4+22+16]})()'); r+=['before the pick',g.evaluate('[document.getElementById("u").value,document.getElementById("p").value]')]; at(g,x,y); time.sleep(1.5); r+=['after',g.evaluate('[document.getElementById("u").value,document.getElementById("p").value]')]; return r
         step('password saved and filled by a click',password)
         def peek():
-            cmd(bar,'TOGGLE_GLOBAL:peek_links'); time.sleep(.5); on=st('global.peek_links'); g=nav(None,bar,U+'/links'); time.sleep(.5); g.click('#a',mod=8); time.sleep(2.5); a=st('peek'); shot('fn_peek'); n=len(tabs(bar)); cmd(bar,'PEEK_OPEN'); time.sleep(1.5); return on,a and a['url'],n,len(tabs(bar)),tabs(bar)[-1]
+            on=st('global.peek_links'); g=nav(None,bar,U+'/links'); time.sleep(.5); g.click('#a',mod=8); time.sleep(2.5); a=st('peek'); shot('fn_peek'); n=len(tabs(bar)); cmd(bar,'PEEK_OPEN'); time.sleep(1.5); return on,a and a['url'],n,len(tabs(bar)),tabs(bar)[-1]
         step('peek, opened as a tab',peek)
         def more():
             r=[]; cmd(bar,f"TOGGLE_MUTE_TAB:{st('active_tab')}"); time.sleep(.6); r.append(['muted',st('tabs[lastState.active_tab].muted')]); cmd(bar,'SET_PLAYBACK_SPEED:1.5'); cmd(bar,'TRIGGER_PIP'); cmd(bar,'IMPORT_SCAN'); time.sleep(1.5); r.append(['import from',[x['browser'] for x in st('import_sources')]]); cmd(bar,'SET_THEME:dark'); time.sleep(.8); r.append(st('global.theme_mode')); shot('fn_dark'); cmd(bar,'TOGGLE_GLOBAL:vertical_tabs'); time.sleep(1); shot('fn_vertical'); r.append(['vertical',st('global.vertical_tabs')]); cmd(bar,'TOGGLE_GLOBAL:vertical_tabs'); cmd(bar,'GRAB_PAGE_LINKS'); time.sleep(1.5); cmd(bar,'RESET_SETTINGS'); time.sleep(1.5); r.append(['after reset',st('global.theme_mode'),len(st('passwords'))]); return r

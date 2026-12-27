@@ -1983,6 +1983,22 @@ fn b64(s: &str) -> String {
     o
 }
 
+/// A page that sets no background counts on white. The dark colour under a page is only for the time
+/// before it draws.
+#[test]
+fn pages_without_a_background_stay_readable_in_dark_mode() {
+    let main = include_str!("../src/main.rs");
+    let after = |mark: &str| main.split(mark).nth(1).unwrap_or_else(|| panic!("{mark}"));
+    assert!(after("ContentLoadingEventHandler::create(").split("add_ContentLoading").next().unwrap().contains("page_base(&cl_controller, false);"));
+    assert!(after("NavigationCompletedEventHandler::create(").split("add_NavigationCompleted").next().unwrap().contains("page_base(&nc_controller, true);"));
+    assert!(after("msg == \"PAINTED\"").split("} else {").next().unwrap().contains("page_base(&controller, true);"));
+    // A window that a page opened can be written in without any navigation.
+    assert!(after("p.of_page = true").split("Then::Become").next().unwrap().contains("page_base(&wv.controller(), true);"));
+    // Changing the theme leaves what is under a page alone.
+    let theme = after("fn apply_theme(").split("\nfn ").next().unwrap();
+    assert!(theme.contains("DARK.store(dark") && !theme.contains("background_color"));
+}
+
 /// Private pages leave no history, and neither does an address that did not load (as in Chrome).
 #[test]
 fn only_pages_that_came_are_in_the_history() {
