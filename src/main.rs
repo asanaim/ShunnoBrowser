@@ -689,8 +689,8 @@ enum AppEvent {
     ToolbarGone(u64),
     /// Started again after EngineGone: tell the user.
     AfterCrash,
-    /// Documents of this tab have waited long enough for their scriptlets (hold_document).
-    LetDocumentsGo(usize),
+    /// What waits for scriptlets in this tab has waited long enough.
+    ScriptletsLate(usize),
     NativeStreamCaptured(usize, String, String, String),
     StreamSizeResolved(usize, StreamProbeResult),
     TabAudioChanged(usize, bool),
@@ -2434,8 +2434,8 @@ fn attach_native_webview2_hooks(
                 set_net_filters(&sender, tab_id, NetFilters::for_page(&uri));
                 // Scriptlets of the filter lists (##+js rules) for the page being opened: all sites,
                 // YouTube included, as in Brave.
-                drop_scriptlets(&sender, tab_id, |h| h != host);
-                install_scriptlets(&sender, tab_id, &uri, &host, pol.adblock);
+                drop_scriptlets(&sender, tab_id, |h| h != scriptlets::leads_to(&host));
+                with_scriptlets(&sender, tab_id, &uri, || {});
                 if let Ok(settings) = sender.Settings() {
                     let _ = settings.SetIsScriptEnabled(pol.js_enabled);
                     if let (Some(desktop), Ok(s2)) = (DESKTOP_UA.get(), settings.cast::<ICoreWebView2Settings2>()) {
@@ -2452,8 +2452,9 @@ fn attach_native_webview2_hooks(
                 let mut p = windows::core::PWSTR::null();
                 if args.Uri(&mut p).is_ok() {
                     let uri = webview2_com::take_pwstr(p);
-                    let blocking = TAB_NET_POLICY.with(|m| m.borrow().get(&tab_id).is_some_and(|p| p.0));
-                    install_scriptlets(&sender, tab_id, &uri, &extract_host(&uri), blocking);
+                    if TAB_NET_POLICY.with(|m| m.borrow().get(&tab_id).is_some_and(|p| p.0)) {
+                        with_scriptlets(&sender, tab_id, &uri, || {});
+                    }
                 }
                 Ok(())
             }));
@@ -2501,7 +2502,7 @@ fn attach_native_webview2_hooks(
                 let is_blocked_image = block_images && ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_IMAGE;
 
                 let mut verdict = if is_blocked_image { blocker::Verdict::Block } else { blocker::Verdict::Allow };
-                let mut req_type = "image";
+                let (mut req_type, mut is_main_document) = ("image", false);
                 if adblock_enabled && !is_blocked_image && uri.starts_with("http") {
                     let mut page = String::new();
                     if let Some(wv) = sender.as_ref() {
@@ -2527,7 +2528,7 @@ fn attach_native_webview2_hooks(
                     // interstitial there, a blank tab would just look broken.
                     // Source still names the previous page while the next one is requested, so the
                     // main-frame target recorded at NavigationStarting is checked too.
-                    let is_main_document = ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
+                    is_main_document = ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT
                         && (page.is_empty() || page == uri || MAIN_NAV.with(|m| m.borrow().get(&tab_id).is_some_and(|n| *n == uri)));
                     if !is_main_document {
                         let source = if page.starts_with("http") { page.as_str() } else { uri.as_str() };
@@ -2536,8 +2537,8 @@ fn attach_native_webview2_hooks(
                 }
                 let (mime, body): (String, Vec<u8>) = match verdict {
                     blocker::Verdict::Allow => {
-                        if ctx == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT {
-                            hold_document(&args, tab_id, &uri, &ad_proxy);
+                        if req_type == "subdocument" && !is_main_document {
+                            hold_frame(&args, tab_id, &uri);
                         }
                         return Ok(()); // no response set: the request goes on
                     }
@@ -3190,19 +3191,16 @@ enum NetFilters {
 }
 
 #[cfg(windows)]
-use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_WEB_RESOURCE_CONTEXT, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT};
-#[cfg(windows)]
-const YOUTUBE_NET_FILTERS: &[(&str, COREWEBVIEW2_WEB_RESOURCE_CONTEXT)] = &[
-    ("*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT), // the page itself: see hold_document
-    ("*://*.doubleclick.net/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
-    ("*://*.googlesyndication.com/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
-    ("*://*.googleadservices.com/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
-    ("*://*.googletagservices.com/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
-    ("*://*.googletagmanager.com/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
-    ("*://*.google-analytics.com/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
-    ("*://*.google.com/pagead/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
-    ("*://*.google.com/ads/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
-    ("*://adservice.google.com/*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL),
+const YOUTUBE_NET_FILTERS: &[&str] = &[
+    "*://*.doubleclick.net/*",
+    "*://*.googlesyndication.com/*",
+    "*://*.googleadservices.com/*",
+    "*://*.googletagservices.com/*",
+    "*://*.googletagmanager.com/*",
+    "*://*.google-analytics.com/*",
+    "*://*.google.com/pagead/*",
+    "*://*.google.com/ads/*",
+    "*://adservice.google.com/*",
 ];
 
 #[cfg(windows)]
@@ -3221,9 +3219,9 @@ impl NetFilters {
             NetFilters::All
         }
     }
-    fn patterns(self) -> &'static [(&'static str, COREWEBVIEW2_WEB_RESOURCE_CONTEXT)] {
+    fn patterns(self) -> &'static [&'static str] {
         match self {
-            NetFilters::All => &[("*", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)],
+            NetFilters::All => &["*"],
             NetFilters::YouTube => YOUTUBE_NET_FILTERS,
             NetFilters::None => &[],
         }
@@ -3232,7 +3230,9 @@ impl NetFilters {
 
 #[cfg(windows)]
 fn set_net_filters(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, tab_id: usize, want: NetFilters) {
-    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2_22, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL as KINDS};
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        ICoreWebView2_22, COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL as CTX, COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL as KINDS,
+    };
     use windows::core::Interface;
     let had = TAB_NET_FILTERS.with(|m| m.borrow_mut().insert(tab_id, want));
     if had == Some(want) {
@@ -3242,16 +3242,16 @@ fn set_net_filters(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWe
     let c22 = core.cast::<ICoreWebView2_22>().ok();
     unsafe {
         // The new ones first: no moment without filters.
-        for (p, ctx) in want.patterns() {
+        for p in want.patterns() {
             let p = windows::core::HSTRING::from(*p);
-            if !c22.as_ref().is_some_and(|c| c.AddWebResourceRequestedFilterWithRequestSourceKinds(&p, *ctx, KINDS).is_ok()) {
-                let _ = core.AddWebResourceRequestedFilter(&p, *ctx);
+            if !c22.as_ref().is_some_and(|c| c.AddWebResourceRequestedFilterWithRequestSourceKinds(&p, CTX, KINDS).is_ok()) {
+                let _ = core.AddWebResourceRequestedFilter(&p, CTX);
             }
         }
-        for (p, ctx) in had.map(|h| h.patterns()).unwrap_or_default() {
+        for p in had.map(|h| h.patterns()).unwrap_or_default() {
             let p = windows::core::HSTRING::from(*p);
-            if !c22.as_ref().is_some_and(|c| c.RemoveWebResourceRequestedFilterWithRequestSourceKinds(&p, *ctx, KINDS).is_ok()) {
-                let _ = core.RemoveWebResourceRequestedFilter(&p, *ctx);
+            if !c22.as_ref().is_some_and(|c| c.RemoveWebResourceRequestedFilterWithRequestSourceKinds(&p, CTX, KINDS).is_ok()) {
+                let _ = core.RemoveWebResourceRequestedFilter(&p, CTX);
             }
         }
     }
@@ -3267,9 +3267,8 @@ struct Scriptlets {
     /// WebView2 has said that it is in place (`id`), or that it could not do it.
     done: bool,
     id: Option<String>,
-    /// Requests for documents of the site that wait for that.
-    #[cfg(windows)]
-    waiting: Vec<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral>,
+    /// What waits for that.
+    waiting: Vec<Box<dyn FnOnce()>>,
 }
 
 /// Takes the scripts of the sites `which` picks out of the tab.
@@ -3283,40 +3282,51 @@ fn drop_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWe
         gone
     });
     for s in gone {
-        unsafe {
-            // One without an id yet is removed when its installation reports back.
-            if let Some(id) = &s.id {
+        // One without an id yet is removed when its installation reports back.
+        if let Some(id) = &s.id {
+            unsafe {
                 let _ = core.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(id.as_str()));
             }
-            for d in s.waiting {
-                let _ = d.Complete();
-            }
         }
+        s.waiting.into_iter().for_each(|go| go());
     }
 }
 
-/// Installs the scriptlets of `host` in the tab, unless they are there already. Called when a page
-/// or a frame starts to load; `hold_document` keeps its request back until the script is in place.
+/// Runs `then` when the scriptlets of the site of `url` are in place in the tab: at once if they are,
+/// or if the site has none. A page that comes before its scriptlets runs without them.
 #[cfg(windows)]
-fn install_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, tab_id: usize, uri: &str, host: &str, blocking: bool) {
+fn with_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, tab_id: usize, url: &str, then: impl FnOnce() + 'static) {
     use std::hash::{Hash, Hasher};
     use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
     static SEQ: AtomicUsize = AtomicUsize::new(1);
-    let code = if blocking && uri.starts_with("http") { scriptlets::page_script(host, &blocker::global().scriptlets_for(uri)) } else { None };
-    let hash = code.as_ref().map(|c| {
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        c.hash(&mut h);
-        h.finish()
+    let named = extract_host(url);
+    let host = scriptlets::leads_to(&named);
+    let on = url.starts_with("http") && state::site_policy_for(host).adblock;
+    let site = if host == named { url.to_string() } else { format!("https://{host}/") };
+    let code = if on { scriptlets::page_script(host, &blocker::global().scriptlets_for(&site)) } else { None };
+    let Some(code) = code else {
+        drop_scriptlets(core, tab_id, |h| h == host);
+        return then();
+    };
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    code.hash(&mut h);
+    let hash = h.finish();
+    let mut then: Option<Box<dyn FnOnce()>> = Some(Box::new(then));
+    let there = SCRIPTLETS.with(|m| {
+        let mut m = m.borrow_mut();
+        let s = m.get_mut(&tab_id).and_then(|v| v.iter_mut().find(|s| s.host == host && s.hash == hash));
+        s.map(|s| if !s.done { s.waiting.extend(then.take()) }).is_some()
     });
-    let there = SCRIPTLETS.with(|m| m.borrow().get(&tab_id).and_then(|v| v.iter().find(|s| s.host == host).map(|s| s.hash)));
-    if there.is_some() && there == hash {
+    if there {
+        if let Some(go) = then {
+            go();
+        }
         return;
     }
     drop_scriptlets(core, tab_id, |h| h == host);
-    let (Some(code), Some(hash)) = (code, hash) else { return };
     let seq = SEQ.fetch_add(1, Ordering::Relaxed) as u64;
     SCRIPTLETS.with(|m| {
-        let new = Scriptlets { host: host.to_string(), hash, seq, done: false, id: None, waiting: Vec::new() };
+        let new = Scriptlets { host: host.to_string(), hash, seq, done: false, id: None, waiting: then.into_iter().collect() };
         m.borrow_mut().entry(tab_id).or_default().push(new);
     });
     let core2 = core.clone();
@@ -3328,50 +3338,67 @@ fn install_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICor
             s.id = res.is_ok().then(|| id.clone());
             Some(std::mem::take(&mut s.waiting))
         });
-        unsafe {
-            match waiting {
-                Some(w) => w.iter().for_each(|d| {
-                    let _ = d.Complete();
-                }),
-                // Not wanted any more.
-                None if res.is_ok() => {
-                    let _ = core2.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(id));
-                }
-                None => {}
-            }
+        match waiting {
+            Some(w) => w.into_iter().for_each(|go| go()),
+            // Not wanted any more.
+            None if res.is_ok() => unsafe {
+                let _ = core2.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(id));
+            },
+            None => {}
         }
         Ok(())
     }));
-    unsafe {
-        if core.AddScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(code), &handler).is_err() {
-            drop_scriptlets(core, tab_id, |h| h == host);
-        }
+    if unsafe { core.AddScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(code), &handler) }.is_err() {
+        drop_scriptlets(core, tab_id, |h| h == host);
+    }
+    // Nothing waits longer than this, whatever happens.
+    if let Some(px) = THEME_PROXY.get().and_then(|m| m.lock().ok().map(|p| p.clone())) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(400));
+            let _ = px.send_event(AppEvent::ScriptletsLate(tab_id));
+        });
     }
 }
 
-/// The request for a document whose site's scriptlets are still being installed waits for them: a
-/// page that comes first runs without them. Half a second at most, whatever happens.
+/// The request for a frame's document waits for the scriptlets of its site. (The page's own request
+/// cannot: WebView2 installs nothing in the tab while that is on hold.)
 #[cfg(windows)]
-fn hold_document(
-    args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs,
-    tab_id: usize,
-    uri: &str,
-    proxy: &EventLoopProxy<AppEvent>,
-) {
+fn hold_frame(args: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2WebResourceRequestedEventArgs, tab_id: usize, uri: &str) {
     let host = extract_host(uri);
-    let first = SCRIPTLETS.with(|m| {
+    SCRIPTLETS.with(|m| {
         let mut m = m.borrow_mut();
-        let s = m.get_mut(&tab_id).and_then(|have| have.iter_mut().find(|s| !s.done && s.host == host))?;
-        s.waiting.push(unsafe { args.GetDeferral() }.ok()?);
-        Some(s.waiting.len() == 1)
+        let Some(s) = m.get_mut(&tab_id).and_then(|have| have.iter_mut().find(|s| !s.done && s.host == host)) else { return };
+        if let Ok(d) = unsafe { args.GetDeferral() } {
+            s.waiting.push(Box::new(move || {
+                let _ = unsafe { d.Complete() };
+            }));
+        }
     });
-    if first == Some(true) {
-        let px = proxy.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(500));
-            let _ = px.send_event(AppEvent::LetDocumentsGo(tab_id));
-        });
-    }
+}
+
+thread_local! {
+    /// Per tab: the page asked for last. One that waited for its scriptlets gives way to a later one.
+    static ASKED_LAST: std::cell::RefCell<HashMap<usize, u64>> = std::cell::RefCell::new(HashMap::new());
+}
+
+/// Opens a page in a tab.
+#[cfg(windows)]
+fn open_page(wv: &WebView, tab_id: usize, url: &str) {
+    use wry::WebViewExtWindows;
+    static TURN: AtomicUsize = AtomicUsize::new(1);
+    let turn = TURN.fetch_add(1, Ordering::Relaxed) as u64;
+    ASKED_LAST.with(|m| m.borrow_mut().insert(tab_id, turn));
+    let Ok(core) = (unsafe { wv.controller().CoreWebView2() }) else { return };
+    let (core2, url2) = (core.clone(), windows::core::HSTRING::from(url));
+    with_scriptlets(&core, tab_id, url, move || {
+        if ASKED_LAST.with(|m| m.borrow().get(&tab_id) == Some(&turn)) {
+            let _ = unsafe { core2.Navigate(&url2) };
+        }
+    });
+}
+#[cfg(not(windows))]
+fn open_page(wv: &WebView, _tab_id: usize, url: &str) {
+    let _ = wv.load_url(url);
 }
 
 thread_local! {
@@ -3416,13 +3443,16 @@ fn install_content_guard(wv: &WebView, tab_id: usize, script: &str, then: Then) 
     let go_on = move |then: Then| unsafe {
         match then {
             Then::Nothing => {}
-            Then::Open(u) => {
+            Then::Open(u) => with_scriptlets(&core2.clone(), tab_id, &u.clone(), move || {
                 if MAIN_NAV.with(|m| !m.borrow().contains_key(&tab_id)) {
                     let _ = core2.Navigate(&windows::core::HSTRING::from(u));
                 }
-            }
+            }),
             Then::Become(p) => {
-                let _ = p.args.SetNewWindow(&core2);
+                let url = p.url.clone();
+                with_scriptlets(&core2.clone(), tab_id, &url, move || {
+                    let _ = p.args.SetNewWindow(&core2);
+                });
             }
         }
     };
@@ -5156,6 +5186,7 @@ fn main() -> wry::Result<()> {
                 pending_offline_saves.retain(|id| live.contains(id));
                 READER_AVAILABLE.with(|m| m.borrow_mut().retain(|id| live.contains(id)));
                 OPENERS.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
+                ASKED_LAST.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
                 sniffed_streams.retain(|s| live.contains(&s.tab_id));
                 MAIN_NAV.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
                 TAB_NET_POLICY.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
@@ -6390,7 +6421,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::LittleOpen(url)) => {
                 if let Some(l) = little.as_ref() {
                     if let Some(u) = url.as_deref() {
-                        let _ = l.content.load_url(u);
+                        open_page(&l.content, l.id, u);
                         show_in_little_bar(&l.bar, u);
                     } else {
                         let _ = l.bar.focus();
@@ -6503,7 +6534,7 @@ fn main() -> wry::Result<()> {
                 if let Some(text) = msg.strip_prefix("NAV:") {
                     if !text.trim().is_empty() {
                         let target = sanitize_url(text, &global_settings);
-                        let _ = l.content.load_url(&target);
+                        open_page(&l.content, l.id, &target);
                         let _ = l.content.focus();
                     }
                 } else if msg == "BACK" {
@@ -6585,14 +6616,14 @@ fn main() -> wry::Result<()> {
 
             Event::UserEvent(AppEvent::NavigateTab(tab_id, target)) => {
                 // Peek and Little Shunno use the same HTTPS-Only handler as tabs.
-                if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
-                    let _ = tab.webview.load_url(&target);
+                if let Some(wv) = tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.webview.get()) {
+                    open_page(wv, tab_id, &target);
                 } else if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
-                    let _ = l.content.load_url(&target);
+                    open_page(&l.content, tab_id, &target);
                 } else {
                     PEEK.with(|p| {
                         if let Some(p) = p.borrow().as_ref().filter(|p| p.id == tab_id) {
-                            let _ = p.webview.load_url(&target);
+                            open_page(&p.webview, tab_id, &target);
                         }
                     });
                 }
@@ -6713,17 +6744,9 @@ fn main() -> wry::Result<()> {
                 return;
             }
 
-            Event::UserEvent(AppEvent::LetDocumentsGo(_tab_id)) => {
-                #[cfg(windows)]
-                {
-                    let late = SCRIPTLETS.with(|m| {
-                        let mut m = m.borrow_mut();
-                        m.get_mut(&_tab_id).into_iter().flatten().flat_map(|s| std::mem::take(&mut s.waiting)).collect::<Vec<_>>()
-                    });
-                    for d in late {
-                        let _ = unsafe { d.Complete() };
-                    }
-                }
+            Event::UserEvent(AppEvent::ScriptletsLate(tab_id)) => {
+                let late = SCRIPTLETS.with(|m| m.borrow_mut().get_mut(&tab_id).into_iter().flatten().flat_map(|s| std::mem::take(&mut s.waiting)).collect::<Vec<_>>());
+                late.into_iter().for_each(|go| go());
                 return;
             }
 
@@ -6867,6 +6890,18 @@ fn main() -> wry::Result<()> {
                 }
                 let page_url = tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone());
 
+                // The mouse button went down on a link to another site.
+                #[cfg(windows)]
+                if let Some(site) = msg.strip_prefix("PREPARE:") {
+                    use wry::WebViewExtWindows;
+                    let core = tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.webview.get()).and_then(|w| unsafe { w.controller().CoreWebView2() }.ok());
+                    let few = SCRIPTLETS.with(|m| m.borrow().get(&tab_id).is_none_or(|v| v.len() < 12));
+                    if let (Some(core), true) = (core, few) {
+                        with_scriptlets(&core, tab_id, site, || {});
+                    }
+                    return;
+                }
+
                 if let Some(target) = msg.strip_prefix("PEEK:") {
                     let target = target.trim();
                     let from_peek = peek_id() == Some(tab_id);
@@ -6876,7 +6911,7 @@ fn main() -> wry::Result<()> {
                             // Shift+click inside a Peek just navigates the Peek.
                             PEEK.with(|p| {
                                 if let Some(k) = p.borrow().as_ref() {
-                                    let _ = k.webview.load_url(&clean);
+                                    open_page(&k.webview, k.id, &clean);
                                 }
                             });
                         } else if let Some(src) = tabs.iter().find(|t| t.id == tab_id) {
@@ -7356,7 +7391,9 @@ fn main() -> wry::Result<()> {
                                 tab.title = h;
                             }
                             tab.playing_audio = false;
-                            let _ = tab.webview.load_url(&clean);
+                            if let Some(wv) = tab.webview.get() {
+                                open_page(wv, tab.id, &clean);
+                            }
                         }
                     }
                     layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);

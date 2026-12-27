@@ -8,9 +8,9 @@ p='src/main.rs'; s=open(p,encoding='utf8').read()
 def r(a,b):
     global s
     assert s.count(a)==1,(s.count(a),a); s=s.replace(a,b)
-r('                    install_scriptlets(&sender, tab_id, &uri, &extract_host(&uri), blocking);','                    lab(&format!("frame starts {uri} blocking {blocking}"));\n                    install_scriptlets(&sender, tab_id, &uri, &extract_host(&uri), blocking);')
 r('    let core2 = core.clone();\n    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {\n        let waiting = SCRIPTLETS','    let core2 = core.clone();\n    let lh = host.to_string();\n    lab(&format!("script asked for {lh}"));\n    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {\n        lab(&format!("script in place {lh}"));\n        let waiting = SCRIPTLETS')
-r('    if first == Some(true) {','    lab(&format!("document {host} held: {first:?}"));\n    if first == Some(true) {')
+r('            let _ = unsafe { core2.Navigate(&url2) };','            lab(&format!("opens {url2}"));\n            let _ = unsafe { core2.Navigate(&url2) };')
+r('                drop_scriptlets(&sender, tab_id, |h| h != scriptlets::leads_to(&host));','                lab(&format!("starts {uri}"));\n                drop_scriptlets(&sender, tab_id, |h| h != scriptlets::leads_to(&host));')
 s+="""
 fn lab(t: &str) {
     use std::io::Write;

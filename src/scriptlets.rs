@@ -466,6 +466,14 @@ const STREAM_REPLACE_JS: &str = include_str!("../assets/js/stream_replace.js");
 /// site's rules) and the empty frames they make, which have the origin of the page that made them.
 const PAGE_WRAP: &str = include_str!("../assets/js/scriptlet_page.js");
 
+/// The site a page of `host` will be on: short addresses of YouTube only lead there.
+pub fn leads_to(host: &str) -> &str {
+    match host {
+        "youtu.be" | "youtube.com" => "www.youtube.com",
+        h => h,
+    }
+}
+
 pub fn page_script(host: &str, injected: &str) -> Option<String> {
     if injected.trim().is_empty() || host.is_empty() {
         return None;

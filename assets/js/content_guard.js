@@ -1182,6 +1182,12 @@
   }, true);
 
   entry('PeekOn', (on) => { peekOn = !!on; });
+  // The button goes down a tenth of a second before a link opens: time to put the scriptlets of a
+  // site that is new to this tab in place, before its page comes.
+  document.addEventListener('pointerdown', (e) => {
+    const a = e.isTrusted && e.composedPath().find(n => n.localName === 'a' && n.href);
+    if (a && /^https?:$/.test(a.protocol) && a.host !== location.host) postSecure('PREPARE:' + a.protocol + '//' + a.host + '/');
+  }, true);
   // A link opened with the middle button or Ctrl opens behind this page.
   const behind = (e) => {
     if (e.isTrusted && !e.shiftKey && (e.button === 1 || (e.button === 0 && e.ctrlKey)) && e.composedPath().some(n => n.localName === 'a' && n.href)) postSecure('BEHIND');

@@ -31,6 +31,8 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_GET(s):
         HITS.append((s.headers.get('Host','').split(':')[0]+s.path,time.time())); k=s.path.split('?')[0]
         if 'slow' in s.path: time.sleep(.3)
+        import re; w=re.search(r'&d(\d+)',s.path)
+        if w: time.sleep(int(w.group(1))/1000)
         b=P.get(k); ct='text/html'
         if b is None: b=('<title>page '+s.path+'</title><h1>'+s.path+'</h1>') if k=='/w' else 'x'; 
         if k.endswith('.js'): b='window.realAd=1;'; ct='application/javascript'
@@ -158,7 +160,28 @@ if True:
             try: ms.append(round(q.evaluate("(()=>{const n=performance.getEntriesByType('navigation')[0];return n.responseStart-n.startTime})()"),1))
             except Exception: pass
         ms.sort(); print('   next page of the same site: middle',ms[len(ms)//2],'ms, slowest',ms[-3:])
-        print('scriptlet there before the first script of the page:',yes,'of',yes+no,'(site changes each time)')
+        print('scriptlet there before the first script of the page:',yes,'of',yes+no,'(opened by Shunno, site changes each time)')
+        def until(part,t=60):
+            for _ in range(t):
+                time.sleep(.05); q=page(b,part)
+                try: x=q.title() if q else ''
+                except Exception: x=''
+                if x in('yes','no'): return x,q
+            return '?',None
+        cmd(bar,'NAV:'+U+'/quick?start'); x,q=until('quick?start')
+        for how in('link','script'):
+            for wait in('0','60','150'):
+                r=[]
+                for i in range(12):
+                    k=f'{how}{wait}_{i}'; to=(V if i%2==0 else U)+f'/quick?{k}&d{wait}'
+                    if how=='link':
+                        q.evaluate('u=>{document.body.innerHTML="<a id=L style=\\"display:block;width:300px;height:80px\\">go</a>";document.getElementById("L").href=u}',to)
+                        x0,y0=100,40; m=dict(x=x0,y=y0,button='left',clickCount=1); q.send(('Input.dispatchMouseEvent',dict(m,type='mousePressed'))); time.sleep(.09)
+                        q.send(('Input.dispatchMouseEvent',dict(m,type='mouseReleased')))
+                    else: q.evaluate('u=>{setTimeout(()=>location.href=u,10)}',to)
+                    x,q2=until('quick?'+k); r.append(x)
+                    q=q2 or page(b,'/quick')
+                print('   to another site by',how,', server answers after',wait,'ms:',r.count('yes'),'of',len(r))
     go(f)
     def f():
         sect('pop-ups')

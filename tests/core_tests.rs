@@ -1602,12 +1602,19 @@ example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
     let page = scriptlets::page_script("example.com", &code).unwrap();
     assert!(page.contains("\"example.com\"") && !page.contains("__HOST__") && !page.contains("__CODE__"));
     let main = include_str!("../src/main.rs");
-    assert!(main.contains("add_FrameNavigationStarting(") && main.matches("install_scriptlets(").count() == 3);
-    // Installing takes WebView2 5 to 80 ms: the document is asked for only then, on YouTube too, where
-    // most requests are not looked at.
-    let asked = main.split("WebResourceRequestedEventHandler::create(").nth(1).unwrap().split("add_WebResourceRequested(").next().unwrap();
-    assert!(asked.contains("hold_document(&args, tab_id, &uri, &ad_proxy);"));
-    assert!(main.contains("(\"*\", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT),"));
+    assert!(main.contains("add_FrameNavigationStarting("));
+    // Installing takes WebView2 5 to 80 ms, and a page that comes first runs without them. So whatever
+    // Shunno opens waits for them, a frame's request does, and a link says where it leads when the
+    // button goes down.
+    assert_eq!(main.matches(".Navigate(").count(), 2, "open_page and a new tab's first page");
+    for waits in ["Then::Open(u) => with_scriptlets(", "with_scriptlets(&core2.clone(), tab_id, &url, move || {", "strip_prefix(\"PREPARE:\")", "hold_frame(&args, tab_id, &uri);"] {
+        assert!(main.contains(waits), "{waits}");
+    }
+    let nav = main.split("cmd.strip_prefix(\"NAV:\")").nth(1).unwrap().split("NAV_NEW_TAB").next().unwrap();
+    assert!(nav.contains("open_page(wv, tab.id, &clean);"));
+    // A short address is only the way to the site.
+    assert_eq!(scriptlets::leads_to("youtu.be"), "www.youtube.com");
+    assert_eq!(scriptlets::leads_to("example.com"), "example.com");
     assert!(scriptlets::page_script("example.com", "  ").is_none());
     for n in ["set.js", "aopr.js", "acis.js", "nostif.js", "nano-stb.js", "rmnt.js", "jpfr.js", "aeld.js", "nowoif.js"] {
         assert!(scriptlets::names().contains(&n), "{n}");
@@ -1655,7 +1662,7 @@ fn youtube_ads_are_left_to_the_lists_alone() {
     // The page's cookies are never read for anything but clearing them.
     assert_eq!(g.matches("document.cookie").count(), g.split("entry('ClearSiteStorage'").nth(1).unwrap().split("\n  });").next().unwrap().matches("document.cookie").count());
     let main = include_str!("../src/main.rs");
-    assert!(main.contains("install_scriptlets(&sender, tab_id, &uri, &host, pol.adblock);"));
+    assert!(main.contains("with_scriptlets(&sender, tab_id, &uri, || {});"));
     assert!(!include_str!("../src/ui_chrome.rs").contains("Skip YouTube ads"), "a switch for something that is gone");
 }
 
@@ -1944,7 +1951,7 @@ fn youtube_is_handled_like_brave() {
     assert!(blocker::Engines::deserialize(&[1, 2, 3]).is_none());
     // Scriptlets run on YouTube as on every other site.
     let main = include_str!("../src/main.rs");
-    assert!(!main.contains("skip_host") && main.contains("let code = if blocking && uri.starts_with(\"http\") {"));
+    assert!(!main.contains("skip_host") && main.contains("let on = url.starts_with(\"http\") && state::site_policy_for(host).adblock;"));
 }
 
 /// Test resources are given to the engine as Brave's file holds them: base64.

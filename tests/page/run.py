@@ -340,6 +340,20 @@ def links_opened_with_ctrl_or_the_middle_button_stay_behind(b):
 
 
 @test
+def a_link_to_another_site_is_announced_when_the_button_goes_down(b):
+    """So that the scriptlets of that site are in place before its page comes."""
+    g = Page(b, "<!doctype html><body><a href='https://video.example/watch?v=secret' id=a><b>video</b></a> <a href='/next' id=n>next</a> <a href='mailto:a@b.example' id=m>mail</a></body>")
+    g.wait(100)
+    for sel in ("#a b", "#n", "#m"):
+        g.p.hover(sel)
+        g.p.mouse.down()
+        g.p.mouse.move(400, 400)
+        g.p.mouse.up()
+    g.wait(100)
+    assert g.said("PREPARE:") == ["PREPARE:https://video.example/"], g.log
+
+
+@test
 def frames_carry_only_what_works_in_them(b):
     """A frame has no channel to the browser, so the download button there could only disappoint."""
     g = Page(b, "<!doctype html><title>t</title><body><iframe id=f srcdoc='<video style=\"width:300px;height:200px\"></video>' style='width:400px;height:300px;border:0;position:absolute;left:0;top:0'></iframe></body>")
