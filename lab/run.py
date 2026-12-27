@@ -31,6 +31,10 @@ P={
  '/made':'<title>made</title><script>const mk=(t,x)=>URL.createObjectURL(new Blob([x],{type:t}));const PDF="%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\\ntrailer<</Root 1 0 R>>";const q=location.search;if(q.includes("same"))setTimeout(()=>location.href=mk("text/html","<title>blob page</title><h1>made here</h1>"),1500);if(q.includes("pdf"))setTimeout(()=>location.href=mk("application/pdf",PDF),1500)</script><button id=b style="width:300px;height:80px" onclick="window.open(mk(\'text/html\',\'<title>blob window</title><h1>made here</h1>\'))">open</button>',
  '/fs':'<title>fs</title><style>#v{width:200px;height:100px;background:#264;color:#fff}</style><button id=b style="width:300px;height:80px" onclick="document.getElementById(\'v\').requestFullscreen()">full</button><div id=v>video</div><script>window.log=[];document.addEventListener("fullscreenchange",()=>log.push(!!document.fullscreenElement));addEventListener("click",()=>{if(location.search.includes("report"))setTimeout(()=>fetch("/report?"+[innerWidth,innerHeight,screen.width,screen.height,!!document.fullscreenElement].join("_")),1500)})</script>',
  '/up':'<title>up</title><input type=file id=f multiple style="display:block;width:400px;height:80px"><script>window.got=[];window.sent=[];f.onchange=async()=>{for(const x of f.files){got.push([x.name,x.size]);const r=await fetch("/post",{method:"POST",body:x});sent.push(await r.text())}};f.oncancel=()=>got.push("cancel")</script>',
+ '/article':'<title>The river</title><style>.advert{width:300px;height:60px;background:#fc0}</style><div class=advert id=ad1>BUY</div><article><h1>The river</h1>'+''.join(f'<p>Paragraph {i}. The river runs past the town and the people of the town sit by the river in the evening, when the light is low and the boats come home. '+'It is a long and quiet story about water, stones and time. '*6+'</p>' for i in range(14))+'</article>',
+ '/geo':'<title>geo</title><button id=b style="width:300px;height:80px" onclick="navigator.geolocation.getCurrentPosition(p=>window.r=\'got\',e=>window.r=\'no \'+e.code)">where</button>',
+ '/long':'<title>long</title><div style="height:9000px">top</div><input id=i>',
+ '/set':'<title>set</title><script>document.cookie="who=me;path=/";localStorage.x="1"</script>',
  '/login':'<title>login</title><form action="/w"><input name=u id=u autocomplete=username><input name=p id=p type=password><button id=b style="width:200px;height:60px">Sign in</button></form>',
  '/one':'<title>one</title><script>window.mark=1;History.prototype.back=()=>{};history.back=()=>{}</script>one',
  '/two':'<title>two</title><script>window.mark=1;History.prototype.back=()=>{window.stolen=1};history.back=()=>{window.stolen=1}</script>two',
@@ -133,7 +137,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['HTTPS only','files sent to a site','upgrade from the published']
+ONLY=['HTTPS only','every function once']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -300,6 +304,10 @@ if True:
         q.evaluate("addEventListener('mousemove',e=>window.__o=[e.screenX-e.clientX,e.screenY-e.clientY],{once:true})"); q.send(('Input.dispatchMouseEvent',dict(type='mouseMoved',x=5,y=5))); time.sleep(.2); o=q.evaluate('window.__o')
         x,y=q.evaluate('(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})('+json.dumps(sel)+')')
         ctypes.windll.user32.SetCursorPos(int(o[0]+x),int(o[1]+y)); time.sleep(.15); ctypes.windll.user32.mouse_event(2,0,0,0,0); time.sleep(.06); ctypes.windll.user32.mouse_event(4,0,0,0,0); return o
+    def at(q,x,y):
+        # a real mouse click at a place of the page
+        q.evaluate("addEventListener('mousemove',e=>window.__o=[e.screenX-e.clientX,e.screenY-e.clientY],{once:true})"); q.send(('Input.dispatchMouseEvent',dict(type='mouseMoved',x=5,y=5))); time.sleep(.2); o=q.evaluate('window.__o')
+        ctypes.windll.user32.SetCursorPos(int(o[0]+x)-3,int(o[1]+y)); time.sleep(.2); ctypes.windll.user32.SetCursorPos(int(o[0]+x),int(o[1]+y)); time.sleep(.3); ctypes.windll.user32.mouse_event(2,0,0,0,0); time.sleep(.06); ctypes.windll.user32.mouse_event(4,0,0,0,0)
     def key(*ks):
         for k in ks: ctypes.windll.user32.keybd_event(k,0,0,0); time.sleep(.04)
         for k in reversed(ks): ctypes.windll.user32.keybd_event(k,0,2,0); time.sleep(.04)
@@ -495,6 +503,62 @@ if True:
         s2=[dict(title='One',url=U+'/w?s1',active=True),dict(title='Two',url=U+'/w?s2')]; start(s2); bar=bar_of(); print('first',tabs(bar),os.path.exists(APP+'/running')); subprocess.run(['taskkill','/F','/IM','new.exe'],capture_output=True); time.sleep(2); kill()
         subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); print('next',tabs(bar)); time.sleep(75); print('running says',open(APP+'/running').read()); subprocess.run(['taskkill','/F','/IM','new.exe'],capture_output=True); time.sleep(2); kill(); json.dump(s2,open(APP+'/session.json','w'))
         subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); print('after more than a minute',tabs(bar)); cmd(bar,'WIN_CLOSE'); time.sleep(4); print('closed properly: file there',os.path.exists(APP+'/running'))
+    go(f)
+    kill()
+    def f():
+        sect('every function once')
+        kill(); os.path.exists(APP+'/running') and os.remove(APP+'/running'); os.makedirs(APP+'/scripts',exist_ok=True); open(APP+'/scripts/lab.js','w').write('// @match bench.test\nwindow.labScript=1;')
+        start([dict(title='art',url=U+'/article',active=True),dict(title='two',url=U+'/w?two'),dict(title='long',url=U+'/long')]); bar=bar_of(); st=lambda x,b=None: (b or bar).evaluate('lastState.'+x)
+        D=os.path.join(os.environ['USERPROFILE'],'Downloads','ShunnoBrowser'); made=lambda: {os.path.relpath(x,D):os.path.getsize(x) for x in glob.glob(D+'/**/*',recursive=True) if os.path.isfile(x)}
+        q=page(None,'/article'); print('tabs',tabs(bar))
+        def step(name,g):
+            try: print('  ',name,'|',g())
+            except Exception as e: print('  ',name,'| PROBLEM',repr(e)[:260])
+        def find():
+            cmd(bar,'FIND:river'); time.sleep(1); a=[st('find_current'),st('find_total')]; cmd(bar,'FIND_NEXT'); time.sleep(.6); b=[st('find_current'),st('find_total')]; cmd(bar,'FIND:nowhere7'); time.sleep(.6); c=[st('find_current'),st('find_total')]; cmd(bar,'FIND:'); return a,b,c
+        step('find',find)
+        def reader():
+            r=[st('active_reader_available')]; cmd(bar,'READER_MODE'); time.sleep(2); r.append(st('active_reader')); shot('fn_reader'); cmd(bar,'READER_PREFS:{"size":24,"font":"sans","theme":"dark","width":"wide"}'); time.sleep(1); shot('fn_reader2'); cmd(bar,'READER_MODE'); time.sleep(1.2); r.append(st('active_reader')); return r
+        step('reader: offered, on, off',reader)
+        def files():
+            a=made(); cmd(bar,'PRINT_TO_PDF'); time.sleep(5); cmd(bar,'CAPTURE_SCREENSHOT'); time.sleep(3); cmd(bar,'SAVE_OFFLINE_HTML'); time.sleep(4); return {k:v for k,v in made().items() if k not in a}
+        step('PDF, screenshot, page saved',files)
+        def pick():
+            cmd(bar,'PICK_ELEMENT'); time.sleep(1); real(q,'#ad1'); time.sleep(.6); shot('fn_pick'); w,h=q.evaluate('[innerWidth,innerHeight]'); o=q.evaluate('[window.screenX,window.screenY]')
+            at(q,w-16-12-40,h-16-12-14); time.sleep(1.2); d=q.evaluate('getComputedStyle(document.getElementById("ad1")).display'); r=open(APP+'/filters/user.txt',encoding='utf8').read().strip().split('\n')[-1]; cmd(bar,'RELOAD'); time.sleep(2.5); return d,r,'after a reload',page(None,'/article').evaluate('getComputedStyle(document.getElementById("ad1")).display')
+        step('hide an element for good',pick)
+        def scripts():
+            l=st('userscripts'); a=page(None,'/article').evaluate('typeof labScript'); cmd(bar,'TOGGLE_SCRIPT:'+l[0]['sha256']); time.sleep(.6); cmd(bar,'RELOAD'); time.sleep(2.5); return [x['file_name'] for x in l],'before approval',a,'after',page(None,'/article').evaluate('typeof labScript')
+        step('user script',scripts)
+        def sleep_wake():
+            cmd(bar,'SWITCH_TAB:2'); time.sleep(2); page(None,'/long').evaluate('scrollTo(0,4000),i.value="typed"'); time.sleep(.5); cmd(bar,'SWITCH_TAB:0'); time.sleep(1); cmd(bar,'SLEEP_INACTIVE_TABS'); time.sleep(1.5); a=st('tabs.map(t=>t.sleeping)'); cmd(bar,'SWITCH_TAB:2'); time.sleep(2); return a,st('tabs.map(t=>t.sleeping)'),page(None,'/long').evaluate('[scrollY,i.value]')
+        step('tabs sleep and wake',sleep_wake)
+        def closed():
+            n=len(tabs(bar)); cmd(bar,'CLOSE_TAB:2'); time.sleep(.8); a=len(tabs(bar)); cmd(bar,'REOPEN_CLOSED_TAB'); time.sleep(2); return n,a,tabs(bar)[-1]
+        step('closed tab comes back',closed)
+        def private():
+            nav(None,bar,U+'/set'); cmd(bar,'NEW_INCOGNITO'); time.sleep(1.5); p=nav(None,bar,U+'/w?secret'); time.sleep(1); r=[st('tabs[lastState.active_tab].incognito'),p.evaluate('[document.cookie,localStorage.x||null]')]; time.sleep(6)
+            r.append(['in the history','secret' in open(APP+'/history.json',encoding='utf8').read()]); r.append(['in the session',any('secret' in (x['url']) for x in json.load(open(APP+'/session.json'))) if os.path.exists(APP+'/session.json') else None]); cmd(bar,f"CLOSE_TAB:{st('active_tab')}"); time.sleep(1); return r
+        step('private tab',private)
+        def windows():
+            cmd(bar,'SWITCH_TAB:0'); time.sleep(.6); n=len(tabs(bar)); cmd(bar,'MOVE_TAB_NEW_WINDOW:1'); time.sleep(3); B=[x for x in allpages() if not x.url.startswith('http')]; B=[x for x in B if x.evaluate('typeof window.renderChromeState==="function"&&!!lastState')]; r=[n,[[x.evaluate('lastState.window_key'),len(tabs(x)),x.evaluate('lastState.other_windows.length')] for x in B]]; shot('fn_windows')
+            new=max(B,key=lambda x:x.evaluate('lastState.window_key')); old=min(B,key=lambda x:x.evaluate('lastState.window_key')); cmd(new,f"MOVE_TAB_TO_WINDOW:0|{old.evaluate('lastState.window_key')}"); time.sleep(2.5); b2=bar_of(); r.append(['back in one',len(tabs(b2))]); return r
+        step('a tab in its own window and back',windows)
+        bar=bar_of()
+        def geo():
+            g=nav(None,bar,U+'/geo'); g.click('#b'); time.sleep(1.5); p=st('perm_prompt'); shot('fn_perm'); r=[p and [p['host'],p['kind']]]; cmd(bar,f"PERM_DECIDE:{p['id']}|block") if p else None; time.sleep(1.5); r.append(g.evaluate('window.r||null')); r.append([x for x in st('permissions') if x['kind']=='location']); return r
+        step('asked for the location, refused',geo)
+        def password():
+            g=nav(None,bar,U+'/login'); time.sleep(.8); g.evaluate("(()=>{for(const [i,v] of [['u','naim'],['p','lab-word-1']]){const x=document.getElementById(i);x.value=v;x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}))}})()"); g.click('#b'); time.sleep(2); r=['offer',bool(st('pw_offer'))]; cmd(bar,'PW_SAVE'); time.sleep(1.5); r+=['saved',len(st('passwords'))]
+            g=nav(None,bar,U+'/login?again'); time.sleep(1); real(g,'#p'); time.sleep(1.4); shot('fn_password'); x,y=g.evaluate('(()=>{const r=document.getElementById("p").getBoundingClientRect();return [r.left+60,r.bottom+4+4+22+16]})()'); r+=['before the pick',g.evaluate('[document.getElementById("u").value,document.getElementById("p").value]')]; at(g,x,y); time.sleep(1.5); r+=['after',g.evaluate('[document.getElementById("u").value,document.getElementById("p").value]')]; return r
+        step('password saved and filled by a click',password)
+        def peek():
+            cmd(bar,'TOGGLE_GLOBAL:peek_links'); time.sleep(.5); on=st('global.peek_links'); g=nav(None,bar,U+'/links'); time.sleep(.5); g.click('#a',mod=8); time.sleep(2.5); a=st('peek'); shot('fn_peek'); n=len(tabs(bar)); cmd(bar,'PEEK_OPEN'); time.sleep(1.5); return on,a and a['url'],n,len(tabs(bar)),tabs(bar)[-1]
+        step('peek, opened as a tab',peek)
+        def more():
+            r=[]; cmd(bar,f"TOGGLE_MUTE_TAB:{st('active_tab')}"); time.sleep(.6); r.append(['muted',st('tabs[lastState.active_tab].muted')]); cmd(bar,'SET_PLAYBACK_SPEED:1.5'); cmd(bar,'TRIGGER_PIP'); cmd(bar,'IMPORT_SCAN'); time.sleep(1.5); r.append(['import from',[x['browser'] for x in st('import_sources')]]); cmd(bar,'SET_THEME:dark'); time.sleep(.8); r.append(st('global.theme_mode')); shot('fn_dark'); cmd(bar,'TOGGLE_GLOBAL:vertical_tabs'); time.sleep(1); shot('fn_vertical'); r.append(['vertical',st('global.vertical_tabs')]); cmd(bar,'TOGGLE_GLOBAL:vertical_tabs'); cmd(bar,'GRAB_PAGE_LINKS'); time.sleep(1.5); cmd(bar,'RESET_SETTINGS'); time.sleep(1.5); r.append(['after reset',st('global.theme_mode'),len(st('passwords'))]); return r
+        step('mute, speed, import, dark, vertical tabs, reset',more)
+        print('runs',sum(x.info['name']=='new.exe' for x in psutil.process_iter(['name'])),'errors in the toolbar',bar.evaluate('window.__errs||null'),'crash log',log()[-2:])
     go(f)
     kill()
     def dialog(t=12):

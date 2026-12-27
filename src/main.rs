@@ -2530,9 +2530,12 @@ fn attach_native_webview2_hooks(
         let mut cl_token = Default::default();
         let cl_proxy = proxy.clone();
         let cl_handler = ContentLoadingEventHandler::create(Box::new(move |sender, args| {
-            let mut id = 0u64;
-            if args.is_some_and(|a| a.NavigationId(&mut id).is_ok()) {
-                place(tab_id, |p| p.arrives(Some(id)));
+            let (mut id, mut failed) = (0u64, windows::Win32::Foundation::BOOL(0));
+            if args.is_some_and(|a| a.NavigationId(&mut id).is_ok() && a.IsErrorPage(&mut failed).is_ok()) {
+                place(tab_id, |p| {
+                    p.arrives(Some(id));
+                    p.failed = failed.as_bool();
+                });
             }
             if let Some(url) = sender.and_then(|wv| source_of(&wv)) {
                 let _ = cl_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
@@ -7656,7 +7659,7 @@ fn main() -> wry::Result<()> {
                             if !title.is_empty() && tab.url != "shunno://newtab" && tab.webview.url().is_ok_and(|u| u == from) {
                                 tab.title = title.clone();
                             }
-                            if (from.starts_with("http") || from.starts_with("file:")) && !tab.incognito {
+                            if state::belongs_in_history(&from, tab.incognito, place(tab_id, |p| p.failed)) {
                                 state::note_visit(&mut history, &from, &title, now_epoch_secs());
                                 // Written in five seconds, with whatever else comes until then.
                                 if !HISTORY_DUE.swap(true, Ordering::SeqCst) {

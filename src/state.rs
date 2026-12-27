@@ -211,6 +211,11 @@ pub fn note_visit(history: &mut Vec<HistoryEntry>, url: &str, title: &str, now: 
     history.truncate(HISTORY_CAP);
 }
 
+/// `failed`: the engine's own page about an address that did not load.
+pub fn belongs_in_history(url: &str, private: bool, failed: bool) -> bool {
+    !private && !failed && ["https://", "http://", "file:"].iter().any(|s| url.starts_with(s))
+}
+
 /// Versions before 2.56 wrote a visit several times. Newest first: the newest of a run stays.
 pub fn join_repeats(history: &mut Vec<HistoryEntry>) {
     history.dedup_by(|older, kept| older.url == kept.url && kept.visited_at.saturating_sub(older.visited_at) <= SAME_VISIT_SECS);
@@ -262,6 +267,8 @@ pub struct Place {
     /// A window that a page opened (window.open): that page can write in it while it is empty.
     pub of_page: bool,
     pub loading: bool,
+    /// On screen is the engine's page about an address that did not load.
+    pub failed: bool,
     /// The site whose zoom the view has.
     site: String,
 }

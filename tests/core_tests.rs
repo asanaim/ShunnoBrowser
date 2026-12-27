@@ -1983,6 +1983,22 @@ fn b64(s: &str) -> String {
     o
 }
 
+/// Private pages leave no history, and neither does an address that did not load (as in Chrome).
+#[test]
+fn only_pages_that_came_are_in_the_history() {
+    use state::belongs_in_history as keep;
+    assert!(keep("https://a.example/x", false, false) && keep("http://a.example/", false, false) && keep("file:///C:/a.html", false, false));
+    assert!(!keep("https://a.example/x", true, false), "private");
+    assert!(!keep("https://a.example/x", false, true), "the engine's error page");
+    for own in ["about:blank", "shunno://newtab", "blob:https://a.example/1", "data:text/html,x", ""] {
+        assert!(!keep(own, false, false), "{own}");
+    }
+    let main = include_str!("../src/main.rs");
+    let meta = main.split("msg.strip_prefix(\"META:\")").nth(1).unwrap().split("state::note_visit(").next().unwrap();
+    assert!(meta.contains("if state::belongs_in_history(&from, tab.incognito, place(tab_id, |p| p.failed)) {"));
+    assert!(main.contains("a.IsErrorPage(&mut failed)"));
+}
+
 /// Until v2.55.0 a visit was written several times (load, title, address): what is on the PC from then
 /// is read as one visit too.
 #[test]
