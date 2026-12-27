@@ -273,6 +273,33 @@ pub struct Place {
     site: String,
 }
 
+/// The tab the user was in when a tab opened in front. Closing that one leads back there, until he goes
+/// to another tab by himself (as in Chrome).
+#[derive(Default)]
+pub struct CameFrom(HashMap<usize, usize>);
+
+impl CameFrom {
+    pub fn opened(&mut self, tab: usize, from: Option<usize>) {
+        if let Some(from) = from {
+            self.0.insert(tab, from);
+        }
+    }
+
+    pub fn switched(&mut self) {
+        self.0.clear();
+    }
+
+    /// `tab` closes: where to go if it was in front. Tabs opened from it lead where it would have led.
+    pub fn closed(&mut self, tab: usize) -> Option<usize> {
+        let to = self.0.remove(&tab);
+        match to {
+            Some(to) => self.0.values_mut().filter(|v| **v == tab).for_each(|v| *v = to),
+            None => self.0.retain(|_, v| *v != tab),
+        }
+        to
+    }
+}
+
 #[derive(Default)]
 enum Blank {
     /// A page's own.

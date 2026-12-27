@@ -1999,6 +1999,35 @@ fn pages_without_a_background_stay_readable_in_dark_mode() {
     assert!(theme.contains("DARK.store(dark") && !theme.contains("background_color"));
 }
 
+/// Closing the tab in front leads back to the tab it was opened from, as in Chrome, unless the user has
+/// gone to another one by himself since.
+#[test]
+fn closing_a_tab_leads_back_to_where_the_user_was() {
+    let mut c = state::CameFrom::default();
+    c.opened(2, Some(1)); // Ctrl+T, or a link that opens a tab
+    assert_eq!(c.closed(2), Some(1));
+    assert_eq!(c.closed(2), None);
+    c.opened(3, Some(1));
+    c.switched();
+    assert_eq!(c.closed(3), None, "the neighbour, as before");
+    c.opened(4, Some(1));
+    c.opened(5, Some(4));
+    assert_eq!((c.closed(5), c.closed(4)), (Some(4), Some(1)), "one after the other");
+    c.opened(6, Some(1));
+    c.opened(7, Some(6));
+    c.closed(6); // meanwhile, in the back
+    assert_eq!(c.closed(7), Some(1));
+    c.opened(8, None);
+    assert_eq!(c.closed(8), None);
+    let main = include_str!("../src/main.rs");
+    let part = |from: &str, to: &str| main.split(from).nth(1).unwrap().split(to).next().unwrap().to_string();
+    assert!(part("macro_rules! open_tab {", "active_tab_idx = tabs.len() - 1;").contains("CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));"));
+    assert!(part("cmd == \"NEW_TAB\" || cmd == \"NEW_INCOGNITO\" {", "active_tab_idx = tabs.len() - 1;").contains("CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));"));
+    assert!(part("cmd == \"NEXT_TAB\" || cmd == \"PREV_TAB\" {", "layout_webviews(").contains("CAME_FROM.with(|c| c.borrow_mut().switched());"));
+    assert!(part("cmd.strip_prefix(\"SWITCH_TAB:\") {", "layout_webviews(").contains("CAME_FROM.with(|c| c.borrow_mut().switched());"));
+    assert!(part("cmd.strip_prefix(\"CLOSE_TAB:\") {", "layout_webviews(").contains("CAME_FROM.with(|c| c.borrow_mut().closed(removed.id))"));
+}
+
 /// The toolbar page draws Peek's card around the page. It starts `grip` pixels from the window's edge,
 /// so the card's place is counted from there.
 #[test]
@@ -2790,7 +2819,7 @@ fn a_link_can_open_behind_the_page() {
     let main = include_str!("../src/main.rs");
     let nw = main.split("Event::UserEvent(AppEvent::NewWindow(id, opener_id)) => {").nth(1).unwrap().split("AppEvent::CloseSelf(tab_id)").next().unwrap();
     assert!(nw.contains("let behind = w.behind ||") && nw.matches(", behind);").count() == 2);
-    assert!(main.contains("if !$behind {\n                        active_tab_idx = tabs.len() - 1;"));
+    assert!(main.split("if !$behind {").nth(1).unwrap().split('}').next().unwrap().contains("active_tab_idx = tabs.len() - 1;"));
 }
 
 /// The notices of the open source parts go with the EXE, and the app says where they are.

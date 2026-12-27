@@ -291,6 +291,8 @@ thread_local! {
     static OPEN_BEHIND: std::cell::Cell<Option<(usize, std::time::Instant)>> = const { std::cell::Cell::new(None) };
     /// Tab -> the tab whose page opened it: where the user goes back to when it closes itself.
     static OPENERS: std::cell::RefCell<HashMap<usize, usize>> = std::cell::RefCell::new(HashMap::new());
+    /// Where the user goes back to when he closes the tab in front.
+    static CAME_FROM: std::cell::RefCell<state::CameFrom> = std::cell::RefCell::new(state::CameFrom::default());
 }
 
 #[cfg(windows)]
@@ -5774,6 +5776,7 @@ fn main() -> wry::Result<()> {
                         webview: TabView(Some(wv)),
                     });
                     if !$behind {
+                        CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));
                         active_tab_idx = tabs.len() - 1;
                     }
                     layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
@@ -7940,6 +7943,7 @@ fn main() -> wry::Result<()> {
                             past: Vec::new(),
                             webview: TabView(Some(wv)),
                         });
+                        CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));
                         active_tab_idx = tabs.len() - 1;
                         layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                         // The new (hidden) page must not keep keyboard focus: give it to the start page,
@@ -7952,6 +7956,7 @@ fn main() -> wry::Result<()> {
                         let n = tabs.len();
                         let idx = if cmd == "NEXT_TAB" { (active_tab_idx + 1) % n } else { (active_tab_idx + n - 1) % n };
                         active_tab_idx = idx.min(tabs.len() - 1);
+                        CAME_FROM.with(|c| c.borrow_mut().switched());
                         // As SWITCH_TAB: wake a sleeping tab, restart its idle clock, open its group.
                         if split_tab_idx == Some(active_tab_idx) {
                             split_tab_idx = None;
@@ -8003,6 +8008,7 @@ fn main() -> wry::Result<()> {
                     if let Ok(idx) = idx_str.parse::<usize>() {
                         if idx < tabs.len() {
                             active_tab_idx = idx;
+                            CAME_FROM.with(|c| c.borrow_mut().switched());
                             // A tab in a collapsed group opens its group.
                             if let Some(g) = tab_group(tabs[idx].id) {
                                 if group_mut(g, |x| std::mem::replace(&mut x.collapsed, false)) == Some(true) {
@@ -8054,9 +8060,12 @@ fn main() -> wry::Result<()> {
                             if !removed.incognito && removed.url != "shunno://newtab" {
                                 closed_tabs.push(SavedTab { title: removed.title, url: removed.url, ..Default::default() });
                             }
+                            let back = CAME_FROM.with(|c| c.borrow_mut().closed(removed.id)).and_then(|id| tabs.iter().position(|t| t.id == id));
                             // Keep the same tab active when a tab to its left closes.
                             if idx < active_tab_idx {
                                 active_tab_idx -= 1;
+                            } else if let Some(back) = back.filter(|_| idx == active_tab_idx && split_tab_idx.is_none()) {
+                                active_tab_idx = back;
                             }
                             split_tab_idx = match split_tab_idx {
                                 Some(sp) if sp == idx => None,
