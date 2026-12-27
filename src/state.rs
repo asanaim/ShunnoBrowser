@@ -196,6 +196,10 @@ pub struct HistoryEntry {
 /// Notes a page in History, newest first. A page reports itself more than once while it loads
 /// (address, then title, then a better title): that is one visit, updated in place.
 pub fn note_visit(history: &mut Vec<HistoryEntry>, url: &str, title: &str, now: u64) {
+    // An address can be 2 MB long, and a page can change it as often as it likes.
+    if url.len() > 8_192 {
+        return;
+    }
     if let Some(h) = history.first_mut().filter(|h| h.url == url && now.saturating_sub(h.visited_at) <= SAME_VISIT_SECS) {
         if !title.is_empty() {
             h.title = title.to_string();

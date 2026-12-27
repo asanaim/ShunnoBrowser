@@ -121,7 +121,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['the address','windows of a page','HTTPS only','pages made','a video fills','Little Shunno','updates','a second Shunno','Shunno ends within','compare']
+ONLY=None
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -310,6 +310,18 @@ if True:
         time.sleep(2); print('its page crashed',fs()); cmd(bar,'RELOAD'); time.sleep(2)
     go(f)
     def f():
+        sect('Esc while the page hangs; YouTube; a panel closed by the browser')
+        fs=lambda: bar.evaluate('[lastState.is_fullscreen,lastState.tabs.length,lastState.active_tab]')
+        nav(b,bar,U+'/fs?hang'); time.sleep(1); q=page(b,'/fs?hang'); real(q,'#b'); time.sleep(1.5); print('on',fs()); q.evaluate("setTimeout(()=>{const t=Date.now();while(Date.now()-t<9000){}},100)"); time.sleep(.6); t0=time.time(); key(0x1B); 
+        for _ in range(60):
+            time.sleep(.1)
+            if not fs()[0]: break
+        print('Esc: window back after',round(time.time()-t0,1),'s',fs()); shot('fs_hang'); time.sleep(9)
+        bar.evaluate("toggleDrawer('extensions')"); time.sleep(1); print('panel',bar.evaluate('activeDrawer')); bar.evaluate("document.querySelector('[onclick*=chromewebstore]').click()"); time.sleep(2.5); print('store opened',bar.evaluate('[activeDrawer,document.querySelectorAll(".tb.open").length]'),tabs(bar)[-1:]); shot('panel')
+        while len(tabs(bar))>1: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
+        q=nav(b,bar,'https://www.youtube.com/watch?v=aqz-KE-bpKQ','youtube.com',20); time.sleep(8); q=page(b,'youtube.com'); print(q.title()); real(q,'#movie_player'); time.sleep(1); key(0x46); time.sleep(2); print('YouTube, F',q.evaluate('[innerWidth,innerHeight,!!document.fullscreenElement,document.fullscreenElement&&document.fullscreenElement.id]'),fs()); shot('yt_full'); key(0x46); time.sleep(2); print('F again',q.evaluate('[innerWidth,innerHeight,!!document.fullscreenElement]'),fs())
+    go(f)
+    def f():
         sect('Little Shunno')
         n=len(tabs(bar)); cmd(bar,'LITTLE_OPEN'); time.sleep(3)
         def lb():
@@ -465,7 +477,7 @@ if True:
         for turn in range(2):
             for exe in('old.exe','new.exe'):
                 kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(4)
-                key=f'front{turn}{exe[:3]}'; json.dump([dict(title='f',url=U+'/w?'+key)]+[dict(title='t',url=u) for u in W],open(APP+'/session.json','w'))
+                key=f'front{turn}{exe[:3]}'; os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump([dict(title='f',url=U+'/w?'+key)]+[dict(title='t',url=u) for u in W],open(APP+'/session.json','w'))
                 t0=time.time(); subprocess.Popen([os.path.abspath(exe)]); t1=None
                 while time.time()-t0<30 and not t1:
                     t1=next((h[1] for h in HITS if key in h[0]),None); time.sleep(.01)

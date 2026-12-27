@@ -2521,6 +2521,17 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }, 150);
   }
 
+  // The native side has closed the panel (the page needs its place): at once, without the fade.
+  window.__panelGone = () => {
+    if (!activeDrawer) return;
+    closeDrawer();
+    clearTimeout(drawerCloseTimer);
+    drawerCloseTimer = null;
+    document.getElementById('drawer').classList.remove('open');
+    document.getElementById('floating-sheet').classList.remove('closing');
+    send('DRAWER_CLOSE'); // should another one have been asked for meanwhile, it is closed on both sides
+  };
+
   // Instant feedback: highlight the choice now; the native side applies it and pushes state.
   // Sliding thumb for every segmented control: follows whichever button has class "on".
   function syncSegThumb(seg, instant) {

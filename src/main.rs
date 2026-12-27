@@ -5035,6 +5035,8 @@ fn main() -> wry::Result<()> {
     let mut pending_grabs: std::collections::HashSet<usize> = std::collections::HashSet::new();
     // Tabs where the user started the element picker; PICK_FILTER from any other tab is ignored.
     let mut pending_picks: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    // Windows whose toolbar page has a panel open.
+    let mut panels: std::collections::HashSet<u64> = std::collections::HashSet::new();
 
     let saved_session = BrowserStorage::load_session();
     GROUPS.with(|g| *g.borrow_mut() = BrowserStorage::load_tab_groups());
@@ -5532,6 +5534,10 @@ fn main() -> wry::Result<()> {
         // Another tab came to the front, or the tab was closed: the window is not full screen for it.
         if PAGE_FS.with(|c| c.get().tab).is_some_and(|id| tabs.get(active_tab_idx).map(|t| t.id) != Some(id)) {
             leave_page_fullscreen!();
+        }
+        // The browser closed a panel by itself: the toolbar page closes it as well.
+        if !drawer_open && panels.remove(&current_key) {
+            let _ = chrome_wv.evaluate_script("window.__panelGone && window.__panelGone()");
         }
         macro_rules! switch_to {
             ($k:expr) => {{
@@ -6159,6 +6165,7 @@ fn main() -> wry::Result<()> {
                 let turn = now.turn.wrapping_add(1);
                 PAGE_FS.with(|c| c.set(PageFs { tab: Some(tab_id), swapped, by_f11: is_fullscreen, note: Note::Drawing, turn }));
                 is_fullscreen = true;
+                drawer_open = false;
                 apply_native_fullscreen(&window, true);
                 layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                 let host = extract_host(&tabs[active_tab_idx].url);
@@ -6204,6 +6211,7 @@ fn main() -> wry::Result<()> {
                         return;
                     }
                 }
+                drawer_open = false;
                 is_fullscreen = !is_fullscreen;
                 // Smooth transition: the window glides to its new frame in about a quarter second,
                 // the pages re-laid out with it every frame (no jump, no blank strip), then the
@@ -7638,7 +7646,7 @@ fn main() -> wry::Result<()> {
                             engine.set_user_agent(ua);
                         }
                         if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
-                            if !title.is_empty() && tab.webview.url().is_ok_and(|u| u == from) {
+                            if !title.is_empty() && tab.url != "shunno://newtab" && tab.webview.url().is_ok_and(|u| u == from) {
                                 tab.title = title.clone();
                             }
                             if (from.starts_with("http") || from.starts_with("file:")) && !tab.incognito {
@@ -7782,6 +7790,7 @@ fn main() -> wry::Result<()> {
                     let _ = proxy.send_event(AppEvent::ToggleFullscreen(None));
                 } else if cmd.starts_with("DRAWER_OPEN:") {
                     drawer_open = true;
+                    panels.insert(current_key);
                     if cmd == "DRAWER_OPEN:extensions" {
                         ext_refresh(&chrome_wv, proxy.clone());
                     }
@@ -7793,6 +7802,7 @@ fn main() -> wry::Result<()> {
                     layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                 } else if cmd == "DRAWER_CLOSE" {
                     drawer_open = false;
+                    panels.remove(&current_key);
                     site_data_cleared = false;
                     layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                 } else if cmd == "TRIGGER_PIP" {

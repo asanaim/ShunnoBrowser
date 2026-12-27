@@ -741,6 +741,25 @@ def back_and_forward_are_off_when_there_is_nowhere_to_go(b):
     assert "BACK" in t.p.evaluate("() => window.__sent")
 
 
+@test
+def a_panel_the_browser_has_closed_leaves_nothing_behind(b):
+    t = Toolbar(b)
+    t.show("https://a.example/")
+    look = "() => [document.getElementById('drawer').classList.contains('open'), document.querySelectorAll('.tb.open').length, document.getElementById('floating-sheet').offsetHeight > 0]"
+    t.p.click("#btn-downloads")
+    t.p.wait_for_timeout(500)
+    assert t.p.evaluate(look) == [True, 1, True], t.p.evaluate(look)
+    t.p.evaluate("() => { window.__sent.length = 0; window.__panelGone(); }")
+    assert t.p.evaluate(look) == [False, 0, False], t.p.evaluate(look)
+    assert t.p.evaluate("() => window.__sent.filter(m => m.startsWith('DRAWER'))") == ["DRAWER_CLOSE"]
+    t.p.wait_for_timeout(300)
+    assert t.p.evaluate("() => window.__sent.filter(m => m.startsWith('DRAWER'))") == ["DRAWER_CLOSE"]
+    t.p.evaluate("() => window.__panelGone()")  # nothing open: nothing to do
+    t.p.click("#btn-downloads")  # one click opens it again
+    t.p.wait_for_timeout(500)
+    assert t.p.evaluate(look) == [True, 1, True], t.p.evaluate(look)
+
+
 # Text that would run as script if some place in the toolbar forgot to escape it.
 ATTACKS = [
     """\"'><img src=x onerror=__x(1)>""", "');__x(2);//", "\\');__x(3);//", "&#39;);__x(4);//", "\u2028');__x(5);//", "</script><script>__x(6)</script>",

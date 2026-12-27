@@ -3063,3 +3063,32 @@ fn handing_over_to_a_closing_shunno_is_noticed() {
     let restart = main.split("cmd == \"RESTART_FOR_UPDATE\" {").nth(1).unwrap().split("} else if cmd").next().unwrap();
     assert!(restart.contains("--after={}"));
 }
+
+/// An address can be 2 MB long; a page that keeps changing it must not fill the history file.
+#[test]
+fn history_does_not_keep_huge_addresses() {
+    let mut h = Vec::new();
+    state::note_visit(&mut h, &format!("https://a.example/{}", "x".repeat(8_000)), "ok", 1);
+    state::note_visit(&mut h, &format!("https://a.example/{}", "x".repeat(9_000)), "too long", 2);
+    assert_eq!(h.len(), 1);
+    assert_eq!(h[0].title, "ok");
+}
+
+/// When the browser closes a panel by itself (a store opened from Extensions, full screen), the
+/// toolbar page is told: otherwise a piece of it stays in the toolbar.
+#[test]
+fn a_panel_the_browser_closes_is_closed_in_the_toolbar_too() {
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("if !drawer_open && panels.remove(&current_key) {") && main.contains("window.__panelGone && window.__panelGone()"));
+    let open = main.split("cmd.starts_with(\"DRAWER_OPEN:\") {").nth(1).unwrap().split("} else if").next().unwrap();
+    assert!(open.contains("panels.insert(current_key);"));
+    let close = main.split("cmd == \"DRAWER_CLOSE\" {").nth(1).unwrap().split("} else if").next().unwrap();
+    assert!(close.contains("panels.remove(&current_key);"));
+    for (name, end) in [("AppEvent::PageFullscreen(tab_id, on)) => {", "apply_native_fullscreen(&window, true)"), ("AppEvent::ToggleFullscreen(view)) => {", "is_fullscreen = !is_fullscreen;")] {
+        let h = main.split(name).nth(1).unwrap().split(end).next().unwrap();
+        assert!(h.contains("drawer_open = false;"), "{name}");
+    }
+    // Shunno's New Tab page keeps its name, whatever the engine or the page script calls it.
+    let meta = main.split("strip_prefix(\"META:\")").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
+    assert!(meta.contains("tab.url != \"shunno://newtab\" && "));
+}
