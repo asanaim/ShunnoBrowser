@@ -1999,6 +1999,16 @@ fn pages_without_a_background_stay_readable_in_dark_mode() {
     assert!(theme.contains("DARK.store(dark") && !theme.contains("background_color"));
 }
 
+/// The toolbar page draws Peek's card around the page. It starts `grip` pixels from the window's edge,
+/// so the card's place is counted from there.
+#[test]
+fn peeks_card_is_where_its_page_is() {
+    let main = include_str!("../src/main.rs");
+    let layout = main.split("\nfn layout_webviews(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(layout.contains("position: LogicalPosition::new(grip, 0.0).into()"), "where the toolbar starts");
+    assert!(layout.contains("PEEK_RECT.with(|r| r.set([x - grip, y, pw, ph]));"));
+}
+
 /// Private pages leave no history, and neither does an address that did not load (as in Chrome).
 #[test]
 fn only_pages_that_came_are_in_the_history() {

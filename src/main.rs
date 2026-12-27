@@ -4851,7 +4851,7 @@ fn layout_webviews(
             let y = top_bar_h + 14.0 + header;
             let pw = (web_w - side * 2.0).max(200.0);
             let ph = (inner_h - y - 18.0).max(120.0);
-            PEEK_RECT.with(|r| r.set([x, y, pw, ph]));
+            PEEK_RECT.with(|r| r.set([x - grip, y, pw, ph])); // as the toolbar page counts, which starts at the grip
             let _ = peek.webview.set_bounds(Rect {
                 position: LogicalPosition::new(x, y).into(),
                 size: LogicalSize::new(pw, ph).into(),

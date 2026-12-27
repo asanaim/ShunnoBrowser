@@ -145,7 +145,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['what shows under','every function once']
+ONLY=['keys, links and files']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -575,12 +575,36 @@ if True:
             g=nav(None,bar,U+'/login?again'); time.sleep(1); real(g,'#p'); time.sleep(1.4); shot('fn_password'); x,y=g.evaluate('(()=>{const r=document.getElementById("p").getBoundingClientRect();return [r.left+60,r.bottom+4+4+22+16]})()'); r+=['before the pick',g.evaluate('[document.getElementById("u").value,document.getElementById("p").value]')]; at(g,x,y); time.sleep(1.5); r+=['after',g.evaluate('[document.getElementById("u").value,document.getElementById("p").value]')]; return r
         step('password saved and filled by a click',password)
         def peek():
-            on=st('global.peek_links'); g=nav(None,bar,U+'/links'); time.sleep(.5); g.click('#a',mod=8); time.sleep(2.5); a=st('peek'); shot('fn_peek'); n=len(tabs(bar)); cmd(bar,'PEEK_OPEN'); time.sleep(1.5); return on,a and a['url'],n,len(tabs(bar)),tabs(bar)[-1]
+            on=st('global.peek_links'); g=nav(None,bar,U+'/links'); time.sleep(.5); g.click('#a',mod=8); time.sleep(2.5); a=st('peek'); shot('fn_peek'); i=ImageGrab.grab().convert('RGB'); a and a.update(url=a['url']+' | card and page start at '+str([next((x for x in range(60,300) if sum(abs(i.getpixel((x,y))[c]-i.getpixel((x-1,y))[c]) for c in range(3))>60),None) for y in (150,500)])); n=len(tabs(bar)); cmd(bar,'PEEK_OPEN'); time.sleep(1.5); return on,a and a['url'],n,len(tabs(bar)),tabs(bar)[-1]
         step('peek, opened as a tab',peek)
         def more():
             r=[]; cmd(bar,f"TOGGLE_MUTE_TAB:{st('active_tab')}"); time.sleep(.6); r.append(['muted',st('tabs[lastState.active_tab].muted')]); cmd(bar,'SET_PLAYBACK_SPEED:1.5'); cmd(bar,'TRIGGER_PIP'); cmd(bar,'IMPORT_SCAN'); time.sleep(1.5); r.append(['import from',[x['browser'] for x in st('import_sources')]]); cmd(bar,'SET_THEME:dark'); time.sleep(.8); r.append(st('global.theme_mode')); shot('fn_dark'); cmd(bar,'TOGGLE_GLOBAL:vertical_tabs'); time.sleep(1); shot('fn_vertical'); r.append(['vertical',st('global.vertical_tabs')]); cmd(bar,'TOGGLE_GLOBAL:vertical_tabs'); cmd(bar,'GRAB_PAGE_LINKS'); time.sleep(1.5); cmd(bar,'RESET_SETTINGS'); time.sleep(1.5); r.append(['after reset',st('global.theme_mode'),len(st('passwords'))]); return r
         step('mute, speed, import, dark, vertical tabs, reset',more)
         print('runs',sum(x.info['name']=='new.exe' for x in psutil.process_iter(['name'])),'errors in the toolbar',bar.evaluate('window.__errs||null'),'crash log',log()[-2:])
+    go(f)
+    kill()
+    def f():
+        sect('keys, links and files from outside, a second profile')
+        kill(); os.path.exists(APP+'/running') and os.remove(APP+'/running'); os.makedirs('C:/labfiles',exist_ok=True); open('C:/labfiles/a page.html','w').write('<title>local file</title><h1>local</h1>')
+        start([dict(title='k1',url=U+'/w?k1',active=True),dict(title='k2',url=U+'/w?k2')]); bar=bar_of(); st=lambda x: bar.evaluate('lastState.'+x); C,SH,ALT=0x11,0x10,0x12; n=lambda: [len(tabs(bar)),st('active_tab')]
+        def typed(t):
+            for c in t:
+                v=ctypes.windll.user32.VkKeyScanW(ord(c)); (key(SH,v&0xff) if v>>8&1 else key(v&0xff)); time.sleep(.02)
+        q=page(None,'/w?k1'); real(q,'h1'); time.sleep(.5); r={}
+        def k(name,*ks,look=None,w=1.0):
+            key(*ks); time.sleep(w); r[name]=look() if look else n()
+        drawer=lambda: bar.evaluate('typeof activeDrawer!=="undefined"?activeDrawer:null')
+        k('Ctrl+T',C,0x54); k('Ctrl+W',C,0x57); k('Ctrl+Shift+T',C,SH,0x54); k('Ctrl+W again',C,0x57); k('Ctrl+Tab',C,9); k('Ctrl+Shift+Tab',C,SH,9)
+        real(page(None,'/w?k1'),'h1'); k('Ctrl+F',C,0x46,look=drawer); key(0x1b); time.sleep(.6); r['Esc']=drawer()
+        for name,ks in(('Ctrl+H',(C,0x48)),('Ctrl+J',(C,0x4a)),('Ctrl+Shift+A',(C,SH,0x41)),('Ctrl+Shift+O',(C,SH,0x4f))): real(page(None,'/w?k1'),'h1'); k(name,*ks,look=drawer); key(0x1b); time.sleep(.6)
+        real(page(None,'/w?k1'),'h1'); k('Ctrl+comma',C,0xbc,look=lambda: bar.evaluate('!!document.querySelector("#settings.open,.settings.open,#settings-win.open")||document.body.className')); shot('k_settings'); key(0x1b); time.sleep(.6)
+        real(page(None,'/w?k1'),'h1'); k('Ctrl+K',C,0x4b,look=lambda: bar.evaluate('getComputedStyle(document.getElementById("cmd-palette")).display')); key(0x1b); time.sleep(.6)
+        real(page(None,'/w?k1'),'h1'); key(C,0x4c); time.sleep(.7); typed('bench.test:8088/w?typed'); key(0x0d); time.sleep(2); r['Ctrl+L, typed, Enter']=st('active_url'); real(page(None,'/w?typed'),'h1'); k('Alt+Left',ALT,0x25,look=lambda: st('active_url'),w=1.5); real(page(None,'/w?k1'),'h1'); m=len(HITS); k('F5',0x74,look=lambda: [h[0] for h in HITS[m:]][:1],w=1.5); k('Ctrl+plus',C,0xbb,look=lambda: st('active_zoom')); k('Ctrl+0',C,0x30,look=lambda: st('active_zoom'))
+        for a,b in r.items(): print('  ',a,'|',b)
+        x=subprocess.Popen([EXE,U+'/w?outside']); time.sleep(4); print('link from another program: hander over',x.poll(),'| pages',[p.url for p in allpages() if 'outside' in p.url],'| tabs',tabs(bar)); shot('k_outside'); cmd(bar,'TOGGLE_GLOBAL:little_for_links'); time.sleep(.5)
+        x=subprocess.Popen([EXE,U+'/w?outside2']); time.sleep(3); print('the same with links as tabs',x.poll(),tabs(bar)[-1]); x=subprocess.Popen([EXE,'C:\\labfiles\\a page.html']); time.sleep(3); print('a file from Explorer',x.poll(),tabs(bar)[-1]); x=subprocess.Popen([EXE,'javascript:alert(1)']); time.sleep(2); print('a script as an address',x.poll(),tabs(bar)[-1])
+        y=subprocess.Popen([EXE,'--profile=two',U+'/w?second']); time.sleep(8); print('second profile runs beside it',y.poll() is None,sorted(os.listdir(APP+'/Profiles')) if os.path.isdir(APP+'/Profiles') else None,'| first one still',len(tabs(bar)),'tabs; asked for',[h[0] for h in HITS if 'second' in h[0]][:1]); shot('k_two'); y.terminate(); time.sleep(1)
+        kill(); os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump([dict(title='s',url=U+'/w?s',active=True)],open(APP+'/session.json','w')); subprocess.Popen([EXE,U+'/w?first'],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); time.sleep(1); print('started by a link',tabs(bar),[p.url for p in allpages() if 'first' in p.url],'crash log',log()[-2:])
     go(f)
     kill()
     def dialog(t=12):
