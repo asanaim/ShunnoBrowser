@@ -1,43 +1,78 @@
-# Shunno Browser: Security & Privacy Architecture
+# Shunno Browser: security and privacy
 
-1. **Two IPC trust zones.** The browser UI (`src/ui_chrome.rs`) runs in its own WebView with its own IPC handler and may issue privileged commands. Web content gets `assets/js/content_guard.js`, whose IPC handler accepts only a small reporting/download command set.
-2. **Per-launch IPC token.** `src/main.rs` generates a 128-bit token injected into the content script. Every content message must carry it (constant-time compare); there is no token-free prefix. The script binds `chrome.webview.postMessage` at document start so later page code cannot intercept the token. The token stops other frames and scripts from forging messages; it is not a boundary against the page's own driver, so every content command is treated as untrusted input.
-3. **Page-originated network requests are restricted.** `PROBE_STREAM`, `FLOAT_DL` and grabber probes may not target loopback, private, link-local, CGNAT or metadata hosts (`sanitizer::is_public_http_url`) unless the page itself is on that host, because the engine bypasses CORS and probe results are returned to the page. `OFFLINE_HTML` is accepted only after the user requests Save Page for that tab.
-4. **UI rendering.** Page-controlled strings are HTML-escaped; values inside inline handlers are JS-escaped then HTML-escaped (`encodeAttr`).
-5. **User-script sandboxing & explicit approval.** User-scripts live in `%LOCALAPPDATA%\ShunnoBrowser\scripts\`, `sanitize_download_filename` blocks `.js` writes from the downloader, and scripts only execute after their SHA-256 digest is approved in `global_settings.json`.
-6. **Path traversal & Windows device names.** `sanitize_download_filename` strips separators, collapses `..`, removes control/illegal characters, caps length and prefixes reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM1` to `LPT9`).
-7. **Verified helper tools.** ffmpeg and yt-dlp are downloaded over HTTPS and accepted only if their SHA-256 matches the publisher's checksum file. They run without a console window and are killed as a process tree on pause.
-8. **TLS.** `reqwest` uses native Windows TLS (SChannel via `native-tls`).
-9. **Downloads are marked as from the Internet.** Files the engine saves (and saved pages) get the
-   NTFS `Zone.Identifier` stream (Mark of the Web), so SmartScreen and Office Protected View check
-   them; WebView2 marks its own downloads. File names lose bidirectional control characters
-   (`photo\u202Egpj.exe`). A finished file never overwrites another: the final name is claimed with
-   create-new before the move.
-10. **Site settings follow the site, not the tab.** JavaScript, mobile User-Agent, ad and image
-   blocking are set at every top-level NavigationStarting from the destination host's policy; the
-   content script reads its flags from a per-host table by the top-level host.
-11. **Helper processes end with the browser.** FFmpeg and yt-dlp run inside a kill-on-close job
-   object. HLS playlists are fetched with network protocols only (`-protocol_whitelist`), and a public
-   playlist may not point the engine at local addresses.
-12. **Links from other programs** (second launch, `WM_COPYDATA`) are accepted only as http(s),
-   `file:///` or a local page path; never `javascript:` or internal schemes.
-13. **WebView2 SmartScreen stays on.** `browser_args` does not disable `msSmartScreenProtection`, so navigation protection is Microsoft's default. (v2.36.0; earlier builds disabled it.)
-14. **Download session cookies.** The cookies a download needs are kept in memory, written to `downloads_queue.json` only sealed with DPAPI (current Windows user, app specific entropy), and dropped when the download completes. If sealing fails nothing is stored, so a paused download may need to be restarted from its page after a restart. A queue file from an older version is read once and sealed on the next save. Malware running as the same Windows user can still use DPAPI, as with the password vault.
-15. **yt-dlp cookie file.** For a login gated site yt-dlp is given the tab's cookies as `parts/<id>_ytdlp/cookies.txt` inside the user's own `%LOCALAPPDATA%` folder. It is deleted when yt-dlp ends, and any file left by a crash is deleted at the next start. While the job runs it is readable by processes of the same Windows user.
-16. **Filter list scriptlets (v2.45.0).** `##+js(...)` rules run Shunno's own scriptlet code (`src/scriptlets.rs`), registered per navigation in the top frame of the destination host only (the script re-checks `location.hostname`, because registration is asynchronous). Lists are untrusted input: adblock-rust refuses `trusted-*` scriptlets for them, `set-constant` accepts only fixed values (no arbitrary strings), and every hook wraps the native function with a `Proxy` instead of replacing it. Since v2.49.6 they also run on YouTube, and Brave's default lists may use uBlock Origin's `trusted-*` scriptlets, taken from a resources file that is used only when its Ed25519 signature matches the update key.
-17. **Not yet done.** Release binaries are not Authenticode-signed; SmartScreen will warn until a code-signing certificate is added to CI.
+State: v2.56.0. What is protected, how, and what is not.
 
-## Known dependency advisories (v2.36.0)
+## Reporting a problem
 
-* `url` is 2.5.9 (fixes the `Url::origin()` stack overflow advisory).
-* `zip` is 2.6.1, the last 2.x release. Open advisories concern extraction APIs and AES entries; Shunno extracts with its own bounded code (`enclosed_name()`, size limits) and does not call them. A move to the 9.x line is an API change and is not done.
+Use [Security, Report a vulnerability](https://github.com/asanaim/ShunnoBrowser/security/advisories/new) (private; only the maintainer sees it). Please do not open a public issue. Name the version (Settings, About), the page or file that shows it, and what an attacker gains. Only the newest version gets fixes; installed copies update themselves within a day.
 
-## Password vault (v2.17.0)
+## Boundaries
 
-* **Storage.** `%LOCALAPPDATA%\ShunnoBrowser\passwords.vault`, encrypted with Windows DPAPI (`CryptProtectData`, current-user scope, app-specific entropy). Another Windows account, or a copy of the file on another PC, cannot decrypt it. Malware running as the same Windows user can, as with every browser's local store.
-* **Matching.** Exact scheme, host and port; a leading `www.` is ignored. There is no cross-subdomain or registrable-domain matching, so `a.com.bd` never sees `b.com.bd` passwords, and `http://` never receives an `https://` password.
-* **Filling.** Focusing a login field sends only usernames to the page, inside a closed shadow root. The password is injected only after the user picks an account, and the site is re-checked at that moment. The page cannot replace the fill entry points (non-writable, non-configurable).
-* **Saving.** A submitted login only creates a pending offer; nothing is stored until the user clicks Save. Private tabs never offer to save. "Never" is remembered per site.
-* **Reveal and copy.** Gated by Windows Hello (PIN, face, fingerprint) with a 2-minute grace period. If Hello is not set up, the action proceeds and the panel recommends setting it up.
-* **CSV import.** Plaintext exports are read once; the panel offers to delete the file afterwards.
-* **WebView2's built-in saver is disabled** so there is one prompt and one store. Passwords it saved earlier cannot be exported through any WebView2 API; "Clear old built-in passwords" removes them.
+| Who | May do |
+|---|---|
+| Web page, its frames | What any page may do in Microsoft Edge WebView2 (sandboxed renderer processes, site isolation, SmartScreen on) |
+| Shunno's page script (`assets/js/content_guard.js`), one per page, runs in the page's own world | Report to the browser with a small set of messages; every message is untrusted input |
+| Toolbar page (`src/ui_chrome.rs`) and Little Shunno's bar (`src/little.rs`) | Give commands to the browser |
+| `ShunnoBrowser.exe` | Everything the Windows user may do |
+
+The page's world is the page's: a script of the site can change any function the page script uses later. So nothing secret is handed to the page script before the user has chosen it, and what matters is checked again in the browser.
+
+## Pages and the browser
+
+1. **Messages from pages** carry a 128 bit token made at every start and compared in constant time. It keeps other scripts and frames from sending messages in the page script's name. It is no boundary against the site itself, so the browser checks every message: which page sent it is WebView2's word, never the message's, and addresses to be fetched may not be local ones (`sanitizer::is_public_http_url`) unless the page is local itself.
+2. **Calls into pages** go through one property with a random name and a word made at every start. Pages find no name of Shunno in `window` or in the document, and calls without the word do nothing.
+3. **The toolbar's pages** are complete in themselves: a policy (`default-src 'none'`) lets them load and send nothing, they cannot be navigated, open no windows and have none of a web page's keys. Text from pages is escaped before it is shown (`escapeHtml`, `encodeAttr`).
+4. **Address bar.** The registered name of the site is stressed and never cut off. Pages without encryption, and sites whose certificate the user has overridden, are marked "Not secure". The address is the one WebView2 reports for the page on screen; where a page only starts to go is not shown, and neither is an address for a window that its opener can still write in. What the user asks for shows at once, until that page is there, its loading ends or something else loads instead (`state::Place`).
+5. **Full screen.** When a page fills the screen, a notice over it names the site and how to leave, for four seconds. Esc ends it even if the page hangs, and so does another tab in front.
+6. **Pop-ups.** A window opens only after a click; otherwise the user is asked, per site. It opens as a tab with address bar, blocker and permissions, and keeps its link to the page that opened it, which sign in and payment need.
+7. **Permissions** (camera, location and so on) are asked in the toolbar, per site, and never remembered for private tabs.
+8. **HTTPS only** (switch in Privacy) tries https first and asks before it falls back.
+
+## Passwords
+
+* **Storage.** `%LOCALAPPDATA%\ShunnoBrowser\passwords.vault`, encrypted with Windows DPAPI for the current Windows user. A copy on another PC or for another user cannot be opened. A program running as the same user can open it, as with every browser.
+* **Matching.** Exact scheme, host and port; a leading `www.` is ignored. An `http://` page never gets a password saved for `https://`.
+* **Filling.** The menu below a login field is drawn in a closed shadow root with functions taken before the page's first script ran. It accepts only a real click on a menu that has been completely visible for half a second. Only then is the password sent to the page, after another check of the site, which the script that carries it repeats. From that moment the page has it, as with any password typed there.
+* **Saving** only after the user presses Save. Private tabs never offer it.
+* **Showing and copying** asks for Windows Hello, where it is set up.
+* WebView2's own password saver is off. "Old built-in passwords" in Settings removes what it kept before v2.17.
+
+## Downloads
+
+* A download gets the cookies WebView2 holds for its own address and no others, and at most the origin of the page as referrer. On a redirect to another site neither goes along. FFmpeg gets cookies bound to their domain.
+* Addresses that a page supplies, and every redirect from them, must be public ones.
+* File names lose path separators, control and direction characters and reserved Windows names. A finished file never replaces another one. Files get the mark of the web, so that SmartScreen and Office check them.
+* Cookies of paused downloads are kept sealed with DPAPI and dropped at the end. Downloads of private tabs are kept in memory only.
+* FFmpeg and yt-dlp come from their publishers, are checked against the SHA-256 published next to them, and are compared with the newest release before use, once a day at most. They end with the browser.
+
+## Content blocking
+
+* Filter lists are untrusted text. Conditions are read as Brave reads them. Only Brave's default lists may use uBlock Origin's `trusted-*` scriptlets, and those come from a file whose Ed25519 signature matches Shunno's update key.
+* Scriptlets are installed for one site and check it themselves. The request for a page waits until they are in place. They run in the frames of their site too.
+* Rules with `:style()` cannot load anything.
+
+## Updates
+
+* The manifest is signed with Ed25519, the EXE is checked against its SHA-256 and size, and downloads come from this repository only. Without a readable manifest Settings, About says so.
+* Only a push to `main` publishes. Actions and the sources of the scriptlets are named by commit; the signing key is given to the signing steps alone.
+
+## User scripts and extensions
+
+* User scripts run only after the user has approved the SHA-256 of their text.
+* Extensions are unpacked with size limits into Shunno's folder. Those from the store come over TLS from Google's servers; the signature of a local `.crx` is not checked, and **extensions are not updated by themselves**: remove and add them again for a newer version.
+
+## What stays on the PC
+
+`%LOCALAPPDATA%\ShunnoBrowser`: settings, bookmarks, history (5,000 pages), open tabs, permissions, passwords, filter lists, WebView2's profile, `crash.log` (time, version and kind of failure, no addresses). "Clear History" also empties WebView2's own list of visited pages; "Cookies and cache" is in Settings, Privacy. Private tabs use a profile that WebView2 deletes.
+
+## Known limits
+
+* The EXE is not code signed; SmartScreen warns about new downloads of it.
+* The engine is WebView2: its security depends on Microsoft's updates, and Shunno cannot do what it offers no interface for. Not possible or not done: CNAME uncloaking, `$replace`, `$csp` and `$removeparam` rules, hiding rules inside frames.
+* A program running as the same Windows user can read everything above.
+* An attacker who can withhold the update manifest can keep a copy from learning about an update.
+* One maintainer; no independent audit.
+
+## Dependencies
+
+`cargo audit` on 27 December 2026: no known vulnerability in the 386 crates of `Cargo.lock`, about 200 of which are in the EXE or its build on Windows. Of its seven notes one concerns the EXE: `instant` (through `tao`) is no longer maintained. The others (`fxhash`, `proc-macro-error`, `glib`, `field-offset`, `rand` 0.7, the X11 part of `tao`) are not used on Windows.

@@ -1,4 +1,4 @@
-# Shunno Browser (`v2.55.0`)
+# Shunno Browser (`v2.56.0`)
 
 **Shunno Browser** is a fast, lightweight, privacy-first Windows desktop web browser built in **Rust** (`tao` + `wry` / Microsoft Edge WebView2 + `tokio` + `reqwest`) with an integrated **multi-connection download accelerator (1 to 32 connections)**, **live media stream sniffer**, **floating media download pill**, and **optional FFmpeg DASH HD muxer**.
 
@@ -8,18 +8,20 @@
 
 ### 1. Multi-Threaded Download Engine & Media Sniffer
 * **Up to 32 Parallel HTTP Range Connections:** Probes `Accept-Ranges` and splits large downloads across 1 to 32 connections (16 by default).
-* **Authenticated Session Cookie & Referer Forwarding:** Extracts active tab cookies (`document.cookie`), `Referer`, and `User-Agent` headers so login-protected files, courses, and gated attachments download seamlessly without 403/login redirects.
+* **Files behind a login:** a download gets the cookies the browser holds for the file's own site, and no others, so attachments and courses load without a second login.
 * **Smart Filename & Extension Resolution:** Resolves clean filenames from HTTP `Content-Disposition` (`filename*=` UTF-8 and `filename=`), page/media titles, and MIME `Content-Type` headers—preventing tokenized CDN streams (`videoplayback`, hashes) from saving as garbled or extensionless files.
 * **Floating Shadow-DOM Media Download Menu (`0↓ Download`):** Hovering over any HTML5 video player, `<audio>` player, or downloadable file link displays an isolated floating download pill with **live HTTP `HEAD` / `Range(0-0)` file size probing** (`MB` / `GB`).
-* **Native WebView2 `WebResourceRequested` Stream Hook:** Intercepts `.mp4`, `.webm`, `.m4s`, `.m3u8`, `.mpd`, `.mp3`, `.m4a`, `.flac`, and `.ogg` media requests in real time inside the Downloads drawer.
-* **Optional FFmpeg DASH Video + Audio Muxer:** Automatically pairs split DASH video and audio streams and muxes them losslessly into a single `.mp4` file (`ffmpeg -c copy`) when `ffmpeg.exe` is available in `PATH` or placed next to `ShunnoBrowser.exe`.
+* **Streams on the page:** video and audio that the page loads (`.mp4`, `.webm`, `.m3u8`, `.mpd`, `.mp3` and others, by their content type) are listed in the Downloads panel, for the tab they belong to.
+* **Optional FFmpeg DASH Video + Audio Muxer:** Automatically pairs split DASH video and audio streams and muxes them losslessly into a single `.mp4` file (`ffmpeg -c copy`) with FFmpeg, which Shunno downloads on first use and keeps up to date (or finds in `PATH`).
 * **Multi-Line Batch URL Downloader:** Paste dozens of URLs (separated by newlines, commas, or spaces) to deduplicate and queue all downloads concurrently.
 
 ### 2. Privacy and Ad Blocking
 * **Network-Level Ad & Tracker Shield:** Blocks ad networks and tracking endpoints directly in WebView2 `WebResourceRequested` before requests leave your PC.
-* **Content Blocker (Settings, Content Blocker):** Choose filter lists from a fixed catalog (Brave's default lists on by default; EasyList, EasyPrivacy, uBlock filters, Peter Lowe's list, uBlock Privacy and Badware, EasyList Cookie, Fanboy Social and Annoyance, IndianList, uBlock Unbreak), update them automatically every 1, 4, 7 or 14 days or with Update Now, and keep your own rules in **My Filters** (Adblock Plus / uBlock syntax, with Import and Export as `.txt`).
+* **Content Blocker (Settings, Content Blocker):** Choose filter lists from a fixed catalog (Brave's default lists on by default; EasyList, EasyPrivacy, uBlock filters, Peter Lowe's list, uBlock Privacy and Badware, EasyList Cookie, Fanboy Social and Annoyance, IndianList, uBlock Unbreak), update them automatically every 1, 4, 7 or 14 days (every day by default) or with Update Now, and keep your own rules in **My Filters** (Adblock Plus / uBlock syntax, with Import and Export as `.txt`).
 * **Element Picker:** Right click a page and choose **Hide Element on Page…**, or use **Hide an Element on This Page** in Settings, Content Blocker. Point, click, widen with Broader or Narrower, then **Hide Once** or **Hide Always** (saved as `site##selector` in My Filters).
-* **YouTube:** Brave's default lists and uBlock Origin's scriptlets remove the ads, as in Brave. Shunno's own YouTube ad code is switched off; its ad skipper stays as a fallback.
+* **YouTube:** Brave's default lists and uBlock Origin's scriptlets remove the ads, as in Brave. Shunno has no ad code of its own there.
+* **Pop-ups:** a window opens only after a click. Otherwise Shunno asks, and remembers the answer per site.
+* **Clearing:** Clear History (also WebView2's own list), cookies and cache of all sites (Settings, Privacy) or of one site.
 * **Encrypted DNS (Settings, DNS):** Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing or your own https server. Applies after a restart, to web pages only.
 * **Per-Site Settings (`site_policies.json`):** Customize JavaScript, Images, Ad Shield, Mobile Site (User-Agent) and Page Zoom independently per domain.
 * **Private / Incognito Tabs (`Ctrl + Shift + N`):** Browse without saving history or session tabs, plus one-click **Clear Site Data** (`localStorage`, `sessionStorage`, and site cookies).
@@ -58,7 +60,6 @@
 ### Prerequisites
 * Windows 10 or Windows 11 (x64) with Microsoft Edge WebView2 Runtime (pre-installed on Windows 10/11)
 * [Rust toolchain](https://rustup.rs/) (`stable-x86_64-pc-windows-msvc`)
-* *(Optional)* `ffmpeg.exe` in your system `PATH` or in the same folder as `ShunnoBrowser.exe` for automatic DASH HD video+audio muxing.
 
 ### Build Command
 ```powershell

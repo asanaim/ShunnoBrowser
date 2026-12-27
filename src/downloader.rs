@@ -16,10 +16,34 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const DEFAULT_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0";
 
-const FFMPEG_ZIP_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
-const FFMPEG_SHA_URL: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256";
-const YTDLP_EXE_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe";
-const YTDLP_SUMS_URL: &str = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS";
+/// A program Shunno fetches when it is first needed, and keeps at the newest release.
+struct Tool {
+    name: &'static str,
+    exe: &'static str,
+    /// The program, or a ZIP with it.
+    url: &'static str,
+    /// The SHA-256 of `url`, alone or in a list.
+    sums: &'static str,
+    /// The number of the newest version. Without one the program's own SHA-256 tells.
+    version: Option<&'static str>,
+    find: fn() -> Option<PathBuf>,
+}
+static FFMPEG: Tool = Tool {
+    name: "FFmpeg",
+    exe: "ffmpeg.exe",
+    url: "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+    sums: "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.sha256",
+    version: Some("https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip.ver"),
+    find: BrowserStorage::find_ffmpeg,
+};
+static YTDLP: Tool = Tool {
+    name: "yt-dlp",
+    exe: "yt-dlp.exe",
+    url: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe",
+    sums: "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS",
+    version: None,
+    find: BrowserStorage::find_ytdlp,
+};
 
 /// Task kinds. Empty string means a plain HTTP(S) file download.
 pub const KIND_HTTP: &str = "";
@@ -108,6 +132,9 @@ pub struct DownloadTask {
     /// Second input for DASH video+audio muxing.
     #[serde(default)]
     pub audio_url: Option<String>,
+    /// Started in a private tab: listed while Shunno runs, never written to its files.
+    #[serde(skip)]
+    pub private: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -430,17 +457,37 @@ fn update_task<F: FnOnce(&mut DownloadTask)>(tasks: &Arc<Mutex<Vec<DownloadTask>
     }
 }
 
-fn with_headers(mut rb: RequestBuilder, ua: &str, referer: &Option<String>, cookie: &Option<String>) -> RequestBuilder {
-    rb = rb.header(USER_AGENT, ua).header("Accept", "*/*");
-    if let Some(r) = referer {
-        if r.starts_with("http") {
-            rb = rb.header(REFERER, r);
-        }
+/// What the server of `target` is told about the page a download started on: the site's name, as
+/// browsers tell another site, and nothing when that would leave https. Never the page's own
+/// address (it can hold an order number or a sign in token), not even to the page's own server:
+/// that one may pass the request on to any other.
+pub fn referer_for(page: &str, target: &str) -> Option<String> {
+    let (p, t) = (url::Url::parse(page).ok()?, url::Url::parse(target).ok()?);
+    if !matches!(p.scheme(), "http" | "https") || (p.scheme() == "https" && t.scheme() != "https") {
+        return None;
     }
-    if let Some(c) = cookie {
-        if !c.is_empty() {
-            rb = rb.header(COOKIE, c);
-        }
+    Some(format!("{}/", p.origin().ascii_serialization()))
+}
+
+/// The cookies of a download were collected for one address (`owner`) and go to that server only. A
+/// playlist's segments, a key or a sound track on another server never receive them.
+pub fn cookie_for<'a>(cookie: &'a Option<String>, owner: &str, target: &str) -> Option<&'a str> {
+    let c = cookie.as_deref().filter(|c| !c.is_empty())?;
+    (url::Url::parse(owner).ok()?.origin() == url::Url::parse(target).ok()?.origin()).then_some(c)
+}
+
+fn plain_headers(rb: RequestBuilder, ua: &str) -> RequestBuilder {
+    rb.header(USER_AGENT, ua).header("Accept", "*/*")
+}
+
+/// Headers for `target`, asked for on behalf of `task`.
+fn with_headers(rb: RequestBuilder, ua: &str, target: &str, task: &DownloadTask) -> RequestBuilder {
+    let mut rb = plain_headers(rb, ua);
+    if let Some(r) = task.referer.as_deref().and_then(|p| referer_for(p, target)) {
+        rb = rb.header(REFERER, r);
+    }
+    if let Some(c) = cookie_for(&task.cookie, &task.url, target) {
+        rb = rb.header(COOKIE, c);
     }
     rb
 }
@@ -552,6 +599,7 @@ impl NativeDownloadEngine {
             .connect_timeout(Duration::from_secs(25))
             .read_timeout(Duration::from_secs(60))
             .redirect(guarded_redirects())
+            .referer(false) // on a redirect it would name the address before, tokens and all
             .pool_max_idle_per_host(64)
             .build()
             .unwrap_or_else(|_| Client::new());
@@ -559,19 +607,27 @@ impl NativeDownloadEngine {
             .connect_timeout(Duration::from_secs(20))
             .read_timeout(Duration::from_secs(30))
             .redirect(guarded_redirects())
+            .referer(false) // on a redirect it would name the address before, tokens and all
             .dns_resolver(Arc::new(PublicOnlyResolver))
             .build()
             .unwrap_or_else(|_| client.clone());
 
-        let mut loaded = Self::load_queue();
+        let stored = Self::load_queue();
+        // Without a list it is not known which pieces are still wanted.
+        let list_known = stored.is_some();
+        let mut loaded = stored.unwrap_or_default();
         // "Auto-clean finished": finished items stay visible for the session and are dropped at the next start.
         if initial_auto_clean {
             loaded.retain(|t| t.status != "COMPLETED");
         }
+        let tasks = Arc::new(Mutex::new(loaded));
+        if list_known {
+            remove_forgotten_parts(&tasks);
+        }
         Self {
             client,
             probe_client,
-            tasks: Arc::new(Mutex::new(loaded)),
+            tasks,
             active_flags: Arc::new(Mutex::new(HashMap::new())),
             speed_limit_bps: Arc::new(AtomicU64::new(initial_speed_limit_bps)),
             auto_clean_completed: Arc::new(AtomicBool::new(initial_auto_clean)),
@@ -586,7 +642,7 @@ impl NativeDownloadEngine {
         let client = self.client.clone();
         let status = self.ffmpeg_install_status.clone();
         rt.spawn(async move {
-            let _ = ensure_ffmpeg(&client, &status).await;
+            let _ = ensure_tool(&client, &status, &FFMPEG).await;
         });
     }
 
@@ -594,7 +650,7 @@ impl NativeDownloadEngine {
         let client = self.client.clone();
         let status = self.ytdlp_install_status.clone();
         rt.spawn(async move {
-            let _ = ensure_ytdlp(&client, &status).await;
+            let _ = ensure_tool(&client, &status, &YTDLP).await;
         });
     }
 
@@ -630,7 +686,7 @@ impl NativeDownloadEngine {
 
     // ---------------- WebView2 native (browser-owned) downloads ----------------
 
-    pub fn register_native_download(&self, id: u64, url: String, file_name: String, saved_path: String, total_bytes: i64) {
+    pub fn register_native_download(&self, id: u64, url: String, file_name: String, saved_path: String, total_bytes: i64, private: bool) {
         let safe_name = sanitize_download_filename(&file_name);
         let category = detect_download_category(&safe_name);
         let task = DownloadTask {
@@ -653,6 +709,7 @@ impl NativeDownloadEngine {
             scheduled_start_epoch: None,
             kind: KIND_NATIVE.to_string(),
             audio_url: None,
+            private,
         };
         if let Ok(mut list) = self.tasks.lock() {
             list.insert(0, task);
@@ -720,7 +777,7 @@ impl NativeDownloadEngine {
             let guarded = if s.starts_with(['=', '+', '-', '@', '\t', '\r']) { format!("'{}", s) } else { s.to_string() };
             format!("\"{}\"", guarded.replace('"', "\"\""))
         };
-        for t in list.iter() {
+        for t in list.iter().filter(|t| !t.private) {
             csv.push_str(&format!(
                 "{},{},{},{},{},{},{},{}\n",
                 t.id,
@@ -737,7 +794,8 @@ impl NativeDownloadEngine {
         Ok(out_path)
     }
 
-    /// Removes finished entries (completed, failed) from the list. Files on disk are never touched.
+    /// Removes finished entries (completed, failed) from the list. Finished files are never touched;
+    /// the pieces of failed downloads go, since nothing can continue them any more.
     pub fn clear_finished(&self) -> usize {
         let removed = if let Ok(mut list) = self.tasks.lock() {
             let before = list.len();
@@ -748,6 +806,7 @@ impl NativeDownloadEngine {
         };
         if removed > 0 {
             self.save_queue();
+            remove_forgotten_parts(&self.tasks);
         }
         removed
     }
@@ -804,7 +863,13 @@ impl NativeDownloadEngine {
         // One retry: a pooled connection the server already closed fails the first send.
         let mut resp = None;
         for _ in 0..2 {
-            let rb = with_headers(self.client.get(url), &ua, &referer, &cookie).header(RANGE, "bytes=0-0");
+            let mut rb = plain_headers(self.client.get(url), &ua).header(RANGE, "bytes=0-0");
+            if let Some(r) = referer.as_deref().and_then(|p| referer_for(p, url)) {
+                rb = rb.header(REFERER, r);
+            }
+            if let Some(c) = cookie.as_deref() {
+                rb = rb.header(COOKIE, c); // collected for this very address
+            }
             if let Ok(r) = rb.timeout(Duration::from_secs(12)).send().await {
                 resp = Some(r);
                 break;
@@ -836,7 +901,9 @@ impl NativeDownloadEngine {
         }
     }
 
-    pub async fn probe_stream_metadata(&self, url: String, referer: Option<String>, cookie: Option<String>) -> StreamProbeResult {
+    /// Size and name of a file the user points at or grabbed from a page. Asked without cookies and
+    /// without naming the page: pointing at a link must not tell its server who the user is.
+    pub async fn probe_stream_metadata(&self, url: String) -> StreamProbeResult {
         let ua = self.current_user_agent();
         let mut size_bytes: Option<u64> = None;
         let mut resolved_name: Option<String> = None;
@@ -844,7 +911,7 @@ impl NativeDownloadEngine {
         // A public address supplied by a page is probed with public-only DNS; a page may still probe
         // its own local host (e.g. a router's page probing its own files) through the normal client.
         let c = if crate::sanitizer::is_public_http_url(&url) { &self.probe_client } else { &self.client };
-        let head = with_headers(c.head(&url), &ua, &referer, &cookie);
+        let head = plain_headers(c.head(&url), &ua);
         if let Ok(resp) = head.timeout(Duration::from_secs(20)).send().await {
             if resp.status().is_success() {
                 size_bytes = resp
@@ -860,7 +927,7 @@ impl NativeDownloadEngine {
         }
 
         if size_bytes.is_none() {
-            let rb = with_headers(c.get(&url), &ua, &referer, &cookie).header(RANGE, "bytes=0-0");
+            let rb = plain_headers(c.get(&url), &ua).header(RANGE, "bytes=0-0");
             if let Ok(resp) = rb.timeout(Duration::from_secs(20)).send().await {
                 if resp.status() == StatusCode::PARTIAL_CONTENT {
                     size_bytes = resp
@@ -903,35 +970,26 @@ impl NativeDownloadEngine {
         purge_cookie_files_in(&Self::parts_dir())
     }
 
-    fn load_queue() -> Vec<DownloadTask> {
+    /// None: there is no list yet, or the file is damaged (it is then moved aside, not silently
+    /// replaced by an empty list on the next save).
+    fn load_queue() -> Option<Vec<DownloadTask>> {
         Self::purge_stale_cookie_files();
-        // A damaged queue file is moved aside (not silently replaced by an empty list on the next save).
-        if let Some(mut items) = crate::state::load_json::<Vec<DownloadTask>>(&Self::queue_file_path()) {
-            {
-                for it in &mut items {
-                    if it.status == "DOWNLOADING" || it.status == "MUXING" {
-                        // Browser-native transfers cannot survive a restart; engine jobs resume from .offset files.
-                        it.status = "PAUSED".to_string();
-                        it.speed_bps = 0;
-                    }
-                    if it.kind.is_empty() && is_hls_url(&it.url) {
-                        it.kind = KIND_HLS.to_string();
-                    }
-                }
-                return items;
+        let mut items = crate::state::load_json::<Vec<DownloadTask>>(&Self::queue_file_path())?;
+        for it in &mut items {
+            if it.status == "DOWNLOADING" || it.status == "MUXING" {
+                // Browser-native transfers cannot survive a restart; engine jobs resume from .offset files.
+                it.status = "PAUSED".to_string();
+                it.speed_bps = 0;
+            }
+            if it.kind.is_empty() && is_hls_url(&it.url) {
+                it.kind = KIND_HLS.to_string();
             }
         }
-        Vec::new()
+        Some(items)
     }
 
     pub fn save_queue(&self) {
-        let json = match self.tasks.lock() {
-            Ok(list) => serde_json::to_string_pretty(&*list).ok(),
-            Err(_) => None,
-        };
-        if let Some(json) = json {
-            write_atomic(&Self::queue_file_path(), json.as_bytes());
-        }
+        save_queue_of(&self.tasks);
     }
 
     pub fn pause(&self, id: u64) {
@@ -1032,8 +1090,9 @@ impl NativeDownloadEngine {
         cookie: Option<String>,
         dup_mode: &str, // "CHECK", "RENAME", "OVERWRITE"
         delay_secs: Option<u64>,
+        private: bool,
     ) -> EnqueueOutcome {
-        self.enqueue_named(rt, url, threads, referer, cookie, dup_mode, delay_secs, None)
+        self.enqueue_named(rt, url, threads, referer, cookie, dup_mode, delay_secs, None, private)
     }
 
     /// As `enqueue`, but plain HTTP downloads are saved under `name_hint` (the name the page or
@@ -1049,6 +1108,7 @@ impl NativeDownloadEngine {
         dup_mode: &str,
         delay_secs: Option<u64>,
         name_hint: Option<String>,
+        private: bool,
     ) -> EnqueueOutcome {
         let raw = url.trim();
         let (forced_kind, trimmed_u) = split_route_prefix(raw);
@@ -1167,6 +1227,7 @@ impl NativeDownloadEngine {
             scheduled_start_epoch: sched_epoch,
             kind: kind.to_string(),
             audio_url: None,
+            private,
         };
 
         if let Ok(mut list) = self.tasks.lock() {
@@ -1187,6 +1248,7 @@ impl NativeDownloadEngine {
         output_title: String,
         referer: Option<String>,
         cookie: Option<String>,
+        private: bool,
     ) {
         let clean_title = sanitize_download_filename(&output_title.replace(' ', "_"));
         let base_name = if clean_title.is_empty() || clean_title == "download.bin" {
@@ -1215,6 +1277,7 @@ impl NativeDownloadEngine {
             scheduled_start_epoch: None,
             kind: KIND_DASH.to_string(),
             audio_url: Some(audio_url),
+            private,
         };
 
         if let Ok(mut list) = self.tasks.lock() {
@@ -1286,11 +1349,51 @@ impl NativeDownloadEngine {
                     }
                 }
             }
-            let json = ctx.tasks.lock().ok().and_then(|l| serde_json::to_string_pretty(&*l).ok());
-            if let Some(json) = json {
-                write_atomic(&NativeDownloadEngine::queue_file_path(), json.as_bytes());
-            }
+            save_queue_of(&ctx.tasks);
         });
+    }
+}
+
+/// The queue file's text: every download but those of private tabs.
+pub fn queue_json(tasks: &[DownloadTask]) -> String {
+    serde_json::to_string_pretty(&tasks.iter().filter(|t| !t.private).collect::<Vec<_>>()).unwrap_or_else(|_| "[]".into())
+}
+
+fn save_queue_of(tasks: &Mutex<Vec<DownloadTask>>) {
+    let json = tasks.lock().ok().map(|l| queue_json(&l));
+    if let Some(json) = json {
+        write_atomic(&NativeDownloadEngine::queue_file_path(), json.as_bytes());
+    }
+}
+
+/// Names in the parts folder that belong to no download in the list (`known`). Only names Shunno
+/// makes itself count: a download's number (13 digits of time and 3 more), `_`, and the piece.
+/// Numbers from `before` on are left alone: downloads that started since `known` was read.
+pub fn forgotten_parts<'a>(names: impl Iterator<Item = &'a str>, known: &[u64], before: u64) -> Vec<&'a str> {
+    names
+        .filter(|n| {
+            n.split_once('_').is_some_and(|(id, rest)| {
+                id.len() == 16 && !rest.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) && id.parse::<u64>().is_ok_and(|id| id < before && !known.contains(&id))
+            })
+        })
+        .collect()
+}
+
+/// Deletes the pieces of downloads that are in no list any more. On a thread of its own: there can
+/// be many gigabytes.
+fn remove_forgotten_parts(tasks: &Mutex<Vec<DownloadTask>>) {
+    let before = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64 * 1000).unwrap_or(0);
+    let Ok(known) = tasks.lock().map(|l| l.iter().map(|t| t.id).collect::<Vec<_>>()) else { return };
+    std::thread::spawn(move || remove_parts_except(&known, before));
+}
+
+fn remove_parts_except(known: &[u64], before: u64) {
+    let Ok(dir) = fs::read_dir(NativeDownloadEngine::parts_dir()) else { return };
+    let names: Vec<String> = dir.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+    for n in forgotten_parts(names.iter().map(String::as_str), known, before) {
+        let p = NativeDownloadEngine::parts_dir().join(n);
+        // yt-dlp works in a folder (`<id>_ytdlp`), the other engines in files.
+        let _ = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
     }
 }
 
@@ -1343,7 +1446,7 @@ fn resume_validator(h: &reqwest::header::HeaderMap) -> Option<String> {
 }
 
 async fn probe_target(ctx: &JobCtx, task: &DownloadTask, url: &str, rename_from_headers: bool) -> ProbeInfo {
-    let rb = with_headers(ctx.client.get(url), &ctx.ua, &task.referer, &task.cookie).header(RANGE, "bytes=0-0");
+    let rb = with_headers(ctx.client.get(url), &ctx.ua, url, task).header(RANGE, "bytes=0-0");
     let mut info = ProbeInfo { total: 0, supports_range: false, full_response: None, validator: None };
     let Ok(resp) = rb.send().await else {
         return info;
@@ -1582,8 +1685,7 @@ async fn download_segmented(
         let mut offset = start + progress[i].load(Ordering::SeqCst);
         let ctx = ctx.clone();
         let url = url.to_string();
-        let referer = task.referer.clone();
-        let cookie = task.cookie.clone();
+        let task = task.clone();
         let f = shared_file.clone();
         let prog = progress.clone();
         let off_path = offset_path(key, i);
@@ -1604,7 +1706,7 @@ async fn download_segmented(
                     tokio::time::sleep(Duration::from_secs(1u64 << attempt)).await;
                 }
 
-                let mut rb = with_headers(ctx.client.get(&url), &ctx.ua, &referer, &cookie)
+                let mut rb = with_headers(ctx.client.get(&url), &ctx.ua, &url, &task)
                     .header(RANGE, format!("bytes={}-{}", offset, end));
                 if let Some(v) = &if_range {
                     // Changed on the server: it answers 200 with the new file instead of a range.
@@ -1745,7 +1847,7 @@ async fn download_single(
     }
 
     let (resp, mut written) = if resume_from > 0 {
-        let mut rb = with_headers(ctx.client.get(url), &ctx.ua, &task.referer, &task.cookie)
+        let mut rb = with_headers(ctx.client.get(url), &ctx.ua, url, task)
             .header(RANGE, format!("bytes={}-", resume_from));
         if let Some(v) = &if_range {
             rb = rb.header("If-Range", v.as_str());
@@ -1768,7 +1870,7 @@ async fn download_single(
     } else if let Some(r) = reuse {
         (r, 0)
     } else {
-        let r = with_headers(ctx.client.get(url), &ctx.ua, &task.referer, &task.cookie)
+        let r = with_headers(ctx.client.get(url), &ctx.ua, url, task)
             .send()
             .await
             .map_err(|e| e.to_string())?;
@@ -1945,10 +2047,11 @@ pub fn mark_of_the_web(path: &Path, host_url: &str, referrer: Option<&str>) {
 }
 
 fn mark_completed(ctx: &JobCtx, task_id: u64, dest: &Path, sha: Option<String>, size: u64) {
-    let origin = ctx.tasks.lock().ok().and_then(|l| l.iter().find(|i| i.id == task_id).map(|t| (t.url.clone(), t.referer.clone())));
-    if let Some((url, referer)) = origin {
+    let origin = ctx.tasks.lock().ok().and_then(|l| l.iter().find(|i| i.id == task_id).map(|t| (t.url.clone(), t.referer.clone(), t.private)));
+    if let Some((url, referer, private)) = origin {
+        // The mark says where a file is from; for a private tab only that it is from the Internet.
         let (_, bare) = split_route_prefix(&url);
-        mark_of_the_web(dest, bare, referer.as_deref());
+        mark_of_the_web(dest, if private { "about:internet" } else { bare }, referer.as_deref().filter(|_| !private));
     }
     if let Ok(mut list) = ctx.tasks.lock() {
         if let Some(t) = list.iter_mut().find(|i| i.id == task_id) {
@@ -2028,6 +2131,9 @@ async fn fetch_bytes(client: &Client, url: &str) -> Result<Vec<u8>, String> {
         .send()
         .await
         .map_err(|e| e.to_string())?;
+    if resp.url().scheme() != "https" {
+        return Err(format!("{} was sent on to an unencrypted address", url));
+    }
     if !resp.status().is_success() {
         return Err(format!("HTTP {} from {}", resp.status(), url));
     }
@@ -2050,75 +2156,124 @@ async fn fetch_bytes(client: &Client, url: &str) -> Result<Vec<u8>, String> {
 /// Largest helper download (yt-dlp, ffmpeg and their checksum files) kept in memory.
 const MAX_HELPER_DOWNLOAD: u64 = 400_000_000;
 
-/// Returns a usable ffmpeg path, installing gyan.dev's essentials build (SHA-256 verified) if needed.
-async fn ensure_ffmpeg(client: &Client, status: &Arc<Mutex<String>>) -> Result<PathBuf, String> {
-    let deadline = Instant::now() + Duration::from_secs(1200);
-    loop {
-        if let Some(p) = find_tool_async(BrowserStorage::find_ffmpeg).await {
-            set_status(status, "Ready");
-            return Ok(p);
-        }
-        if !tool_busy(status) {
-            break;
-        }
-        if Instant::now() > deadline {
-            return Err("Timed out waiting for FFmpeg install".to_string());
-        }
-        tokio::time::sleep(Duration::from_millis(700)).await;
-    }
-
-    set_status(status, "Downloading FFmpeg...");
-    let res: Result<PathBuf, String> = async {
-        let sha_txt = String::from_utf8_lossy(&fetch_bytes(client, FFMPEG_SHA_URL).await?).to_string();
-        let expected = sha_txt
-            .split_whitespace()
-            .next()
-            .filter(|h| h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
-            .ok_or("Checksum file unreadable")?
-            .to_ascii_lowercase();
-        let bytes = fetch_bytes(client, FFMPEG_ZIP_URL).await?;
-        set_status(status, "Verifying FFmpeg...");
-        if sha256_bytes(&bytes) != expected {
-            return Err("SHA-256 mismatch, download rejected".to_string());
-        }
-        set_status(status, "Extracting ffmpeg.exe...");
-        tokio::task::spawn_blocking(move || -> Result<PathBuf, String> {
-            let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
-            let out_exe = BrowserStorage::ffmpeg_bin_dir().join("ffmpeg.exe");
-            let tmp = crate::state::unique_tmp(&out_exe);
-            for i in 0..archive.len() {
-                let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
-                let name = entry.name().map_err(|e| e.to_string())?.replace('\\', "/");
-                if name.ends_with("/bin/ffmpeg.exe") || name.eq_ignore_ascii_case("ffmpeg.exe") {
-                    let written = File::create(&tmp)
-                        .and_then(|mut out_f| std::io::copy(&mut entry, &mut out_f).map(|_| ()))
-                        .and_then(|_| fs::rename(&tmp, &out_exe));
-                    if let Err(e) = written {
-                        let _ = fs::remove_file(&tmp);
-                        return Err(e.to_string());
-                    }
-                    return Ok(out_exe);
-                }
-            }
-            Err("ffmpeg.exe not found in archive".to_string())
-        })
-        .await
-        .map_err(|e| e.to_string())?
-    }
-    .await;
-
-    match &res {
-        Ok(_) => set_status(status, "Installed!"),
-        Err(e) => set_status(status, &format!("Failed: {}", e)),
-    }
-    res
+/// The SHA-256 of `file` in a checksum file: a lone hash, or lines of "hash  name".
+pub fn sum_for(sums: &str, file: &str) -> Option<String> {
+    sums.lines().find_map(|l| {
+        let mut words = l.split_whitespace();
+        let hash = words.next().filter(|h| h.len() == 64 && h.bytes().all(|c| c.is_ascii_hexdigit()))?;
+        words.next().is_none_or(|n| n.trim_start_matches('*') == file).then(|| hash.to_ascii_lowercase())
+    })
 }
 
-/// Returns a usable yt-dlp path, installing the official release (SHA-256 verified) if needed.
-async fn ensure_ytdlp(client: &Client, status: &Arc<Mutex<String>>) -> Result<PathBuf, String> {
-    let deadline = Instant::now() + Duration::from_secs(900);
+/// Is the FFmpeg that says `says` the `published` version? An answer that is no version number (an
+/// error page) counts as yes: there is nothing to do.
+pub fn is_ffmpeg(says: &str, published: &str) -> bool {
+    let v = published.trim();
+    let is_version = v.len() < 24 && v.starts_with(|c: char| c.is_ascii_digit()) && v.bytes().all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b));
+    !is_version || says.strip_prefix("ffmpeg version ").and_then(|r| r.strip_prefix(v)).is_some_and(|r| r.starts_with(['-', ' ']))
+}
+
+/// Moves the program `new` to `to`. One that is running cannot be overwritten, only renamed.
+pub fn put_in_place(new: &Path, to: &Path) -> std::io::Result<()> {
+    if fs::rename(new, to).is_ok() {
+        return Ok(());
+    }
+    let old = to.with_extension("old");
+    let _ = fs::remove_file(&old);
+    fs::rename(to, &old)?;
+    fs::rename(new, to).inspect_err(|_| {
+        let _ = fs::rename(&old, to);
+    })
+}
+
+/// Is there a newer release than Shunno's own copy of the tool? Asked when it is about to be used, at
+/// most once a day while Shunno is open; without an answer the copy is used as it is.
+async fn has_newer_release(client: &Client, tool: &'static Tool, exe: PathBuf) -> bool {
+    static ASKED: Mutex<Vec<(&'static str, Instant)>> = Mutex::new(Vec::new());
+    {
+        let Ok(mut asked) = ASKED.lock() else { return false };
+        asked.retain(|(_, at)| at.elapsed() < Duration::from_secs(86_400));
+        if asked.iter().any(|(t, _)| *t == tool.exe) {
+            return false;
+        }
+        asked.push((tool.exe, Instant::now()));
+    }
+    let _ = fs::remove_file(exe.with_extension("old"));
+    // The user's download waits for the answer, so not for long.
+    let Ok(Ok(published)) = tokio::time::timeout(Duration::from_secs(10), fetch_text(client, tool.version.unwrap_or(tool.sums))).await else { return false };
+    tokio::task::spawn_blocking(move || {
+        if tool.version.is_some() {
+            hidden_command(&exe).arg("-version").output().is_ok_and(|o| !is_ffmpeg(&String::from_utf8_lossy(&o.stdout), &published))
+        } else {
+            sum_for(&published, tool.exe).is_some_and(|sum| sha256_file(&exe).is_some_and(|have| have != sum))
+        }
+    })
+    .await
+    .unwrap_or(false)
+}
+
+async fn fetch_text(client: &Client, url: &str) -> Result<String, String> {
+    Ok(String::from_utf8_lossy(&fetch_bytes(client, url).await?).into_owned())
+}
+
+/// Downloads the newest release into Shunno's own folder, checked against its published SHA-256.
+async fn install_tool(client: &Client, status: &Arc<Mutex<String>>, tool: &'static Tool) -> Result<PathBuf, String> {
+    set_status(status, &format!("Downloading {}...", tool.name));
+    let file = tool.url.rsplit('/').next().unwrap_or_default();
+    let expected = sum_for(&fetch_text(client, tool.sums).await?, file).ok_or("Checksum file unreadable")?;
+    let bytes = fetch_bytes(client, tool.url).await?;
+    set_status(status, &format!("Verifying {}...", tool.name));
+    if sha256_bytes(&bytes) != expected {
+        return Err("SHA-256 mismatch, download rejected".to_string());
+    }
+    set_status(status, &format!("Extracting {}...", tool.exe));
+    tokio::task::spawn_blocking(move || {
+        let out_exe = BrowserStorage::ffmpeg_bin_dir().join(tool.exe);
+        let tmp = crate::state::unique_tmp(&out_exe);
+        let written = if tool.url.ends_with(".zip") { unzip_one(bytes, tool.exe, &tmp) } else { fs::write(&tmp, &bytes).map_err(|e| e.to_string()) };
+        written.and_then(|_| put_in_place(&tmp, &out_exe).map_err(|e| e.to_string())).inspect_err(|_| {
+            let _ = fs::remove_file(&tmp);
+        })?;
+        Ok(out_exe)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Writes the file `name` from anywhere in the ZIP to `out`.
+fn unzip_one(zip: Vec<u8>, name: &str, out: &Path) -> Result<(), String> {
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(zip)).map_err(|e| e.to_string())?;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;
+        let path = entry.name().map_err(|e| e.to_string())?.replace('\\', "/");
+        if path.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case(name)) {
+            return File::create(out).and_then(|mut f| std::io::copy(&mut entry, &mut f)).map(|_| ()).map_err(|e| e.to_string());
+        }
+    }
+    Err(format!("{name} not found in archive"))
+}
+
+/// A usable copy of the tool: an installed one, brought up to date, or one installed now.
+async fn ensure_tool(client: &Client, status: &Arc<Mutex<String>>, tool: &'static Tool) -> Result<PathBuf, String> {
+    let deadline = Instant::now() + Duration::from_secs(1200);
     loop {
-        if let Some(p) = find_tool_async(BrowserStorage::find_ytdlp).await {
+        if let Some(p) = find_tool_async(tool.find).await {
+            // A copy found through PATH is the user's, and stays as it is.
+            if p.starts_with(BrowserStorage::ffmpeg_bin_dir()) && has_newer_release(client, tool, p.clone()).await {
+                let (c, s) = (client.clone(), status.clone());
+                let update = async move {
+                    let _ = install_tool(&c, &s, tool).await; // if it fails, the copy that is there still works
+                    set_status(&s, "Ready");
+                };
+                // An outdated yt-dlp is why most of its downloads fail: worth waiting for (18 MB).
+                // FFmpeg (120 MB) is for the next time.
+                if tool.version.is_none() {
+                    update.await;
+                } else {
+                    tokio::spawn(update);
+                }
+                return Ok(p);
+            }
             set_status(status, "Ready");
             return Ok(p);
         }
@@ -2126,39 +2281,11 @@ async fn ensure_ytdlp(client: &Client, status: &Arc<Mutex<String>>) -> Result<Pa
             break;
         }
         if Instant::now() > deadline {
-            return Err("Timed out waiting for yt-dlp install".to_string());
+            return Err(format!("Timed out waiting for the {} install", tool.name));
         }
         tokio::time::sleep(Duration::from_millis(700)).await;
     }
-
-    set_status(status, "Downloading yt-dlp...");
-    let res: Result<PathBuf, String> = async {
-        let sums = String::from_utf8_lossy(&fetch_bytes(client, YTDLP_SUMS_URL).await?).to_string();
-        let expected = sums
-            .lines()
-            .find_map(|l| {
-                let mut it = l.split_whitespace();
-                let h = it.next()?;
-                let name = it.next()?.trim_start_matches('*');
-                (name == "yt-dlp.exe").then(|| h.to_ascii_lowercase())
-            })
-            .ok_or("yt-dlp.exe missing from SHA2-256SUMS")?;
-        let bytes = fetch_bytes(client, YTDLP_EXE_URL).await?;
-        set_status(status, "Verifying yt-dlp...");
-        if sha256_bytes(&bytes) != expected {
-            return Err("SHA-256 mismatch, download rejected".to_string());
-        }
-        let out_exe = BrowserStorage::ffmpeg_bin_dir().join("yt-dlp.exe");
-        let tmp = crate::state::unique_tmp(&out_exe);
-        fs::write(&tmp, &bytes).map_err(|e| e.to_string())?;
-        if let Err(e) = fs::rename(&tmp, &out_exe) {
-            let _ = fs::remove_file(&tmp);
-            return Err(e.to_string());
-        }
-        Ok(out_exe)
-    }
-    .await;
-
+    let res = install_tool(client, status, tool).await;
     match &res {
         Ok(_) => set_status(status, "Installed!"),
         Err(e) => set_status(status, &format!("Failed: {}", e)),
@@ -2374,19 +2501,26 @@ fn run_tool_blocking<F: FnMut(&str)>(mut cmd: Command, running: Arc<AtomicBool>,
     Ok(ToolOutcome { success: status.success(), stderr_tail: tail_txt })
 }
 
-fn ffmpeg_header_blob(task: &DownloadTask) -> String {
-    let mut h = String::new();
-    if let Some(r) = &task.referer {
-        if r.starts_with("http") && !r.contains(['\r', '\n']) {
-            h.push_str(&format!("Referer: {}\r\n", r));
-        }
+/// FFmpeg reads the playlist, its keys and every segment by itself, from whatever servers they are
+/// on. `-headers` would go to all of them, so the cookies are given as `-cookies` with the name of
+/// the server they belong to, which FFmpeg checks for every request.
+pub fn ffmpeg_identity_args(url: &str, page: Option<&str>, cookie: Option<&str>) -> Vec<String> {
+    let mut args = Vec::new();
+    if let Some(r) = page.and_then(|p| referer_for(p, url)) {
+        args.extend(["-headers".to_string(), format!("Referer: {r}\r\n")]);
     }
-    if let Some(c) = &task.cookie {
-        if !c.is_empty() && !c.contains(['\r', '\n']) {
-            h.push_str(&format!("Cookie: {}\r\n", c));
-        }
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+    let jar: Vec<String> = cookie
+        .unwrap_or("")
+        .split(';')
+        .map(str::trim)
+        .filter(|c| c.contains('=') && !c.contains(|ch: char| ch.is_control()))
+        .map(|c| format!("{c}; path=/; domain={host};"))
+        .collect();
+    if !jar.is_empty() && !host.is_empty() {
+        args.extend(["-cookies".to_string(), jar.join("\n")]);
     }
-    h
+    args
 }
 
 /// Polls an output file's size into the task while an external tool writes it.
@@ -2444,7 +2578,7 @@ async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
 
     let base = url::Url::parse(&task.url).map_err(|e| e.to_string())?;
     let get_text = |u: url::Url| {
-        let rb = with_headers(ctx.client.get(u.as_str()), &ctx.ua, &task.referer, &task.cookie);
+        let rb = with_headers(ctx.client.get(u.as_str()), &ctx.ua, u.as_str(), task);
         async move {
             let mut r = rb.send().await.map_err(|e| e.to_string())?;
             if !r.status().is_success() {
@@ -2491,7 +2625,7 @@ async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
 
     // FFmpeg handles encryption, byte ranges, discontinuities and remuxes to a real MP4.
     update_task(&ctx.tasks, task.id, |t| t.segment_map = "[HLS: preparing FFmpeg]".to_string());
-    if let Ok(ffmpeg) = ensure_ffmpeg(&ctx.client, &ctx.ffmpeg_status).await {
+    if let Ok(ffmpeg) = ensure_tool(&ctx.client, &ctx.ffmpeg_status, &FFMPEG).await {
         let part_path = NativeDownloadEngine::parts_dir().join(format!("{}_hls.part", task.id));
         let _ = fs::remove_file(&part_path);
         update_task(&ctx.tasks, task.id, |t| {
@@ -2504,10 +2638,7 @@ async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
         cmd.args(["-user_agent", &ctx.ua]);
         // A playlist may list file: or other local-protocol segment URLs; network protocols only.
         cmd.args(["-protocol_whitelist", "http,https,tls,tcp,crypto,data"]);
-        let headers = ffmpeg_header_blob(task);
-        if !headers.is_empty() {
-            cmd.args(["-headers", &headers]);
-        }
+        cmd.args(ffmpeg_identity_args(&task.url, task.referer.as_deref(), task.cookie.as_deref()));
         cmd.args(["-i", &task.url, "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-f", "mp4"]);
         cmd.arg(&part_path);
 
@@ -2567,7 +2698,7 @@ async fn run_hls(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
         }
         let mut attempt = 0;
         let bytes = loop {
-            let rb = with_headers(ctx.client.get(seg.as_str()), &ctx.ua, &task.referer, &task.cookie);
+            let rb = with_headers(ctx.client.get(seg.as_str()), &ctx.ua, seg.as_str(), task);
             match rb.send().await {
                 Ok(r) if r.status().is_success() => match read_capped(r, MAX_HLS_SEGMENT_BYTES).await {
                     Ok(b) => break b,
@@ -2612,7 +2743,7 @@ async fn run_dash(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     let final_name = task.file_name.clone();
 
     update_task(&ctx.tasks, task.id, |t| t.segment_map = "[DASH: preparing FFmpeg]".to_string());
-    let ffmpeg = ensure_ffmpeg(&ctx.client, &ctx.ffmpeg_status)
+    let ffmpeg = ensure_tool(&ctx.client, &ctx.ffmpeg_status, &FFMPEG)
         .await
         .map_err(|e| format!("FFmpeg is required to merge video and audio: {}", e))?;
 
@@ -2680,11 +2811,11 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
         t.threads = 1;
         t.supports_ranges = false;
     });
-    let ytdlp = ensure_ytdlp(&ctx.client, &ctx.ytdlp_status)
+    let ytdlp = ensure_tool(&ctx.client, &ctx.ytdlp_status, &YTDLP)
         .await
         .map_err(|e| format!("yt-dlp unavailable: {}", e))?;
     // FFmpeg lets yt-dlp merge the best video and audio; without it we fall back to a single progressive file.
-    let ffmpeg = ensure_ffmpeg(&ctx.client, &ctx.ffmpeg_status).await.ok();
+    let ffmpeg = ensure_tool(&ctx.client, &ctx.ffmpeg_status, &FFMPEG).await.ok();
     let audio_only = task.kind == KIND_YTDLP_AUDIO || task.kind == KIND_YTDLP_FLAC;
     if audio_only && ffmpeg.is_none() {
         return Err("FFmpeg is required to save audio; install it from Downloads settings".to_string());
@@ -2701,6 +2832,8 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
 
     let mut cmd = hidden_command(&ytdlp);
     cmd.env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1");
+    // Only what is given here: a yt-dlp configuration file elsewhere on the PC could add commands.
+    cmd.arg("--ignore-config");
     // Logged-in sites (Facebook, Instagram, Vimeo private) need the tab's session. Not sent for YouTube:
     // yt-dlp documents that using account cookies there can get the account flagged.
     let cookie_file = temp_dir.join("cookies.txt");
@@ -2716,10 +2849,8 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     cmd.args(["--encoding", "utf-8", "--newline", "--no-colors", "--no-playlist", "--no-mtime", "--progress"]);
     cmd.args(["--retries", "10", "--fragment-retries", "10", "--concurrent-fragments", "4"]);
     cmd.args(["--user-agent", &ctx.ua]);
-    if let Some(r) = &task.referer {
-        if r.starts_with("http") && !is_ytdlp_url(&task.url) {
-            cmd.args(["--referer", r]);
-        }
+    if let Some(r) = task.referer.as_deref().filter(|_| !is_ytdlp_url(&task.url)).and_then(|p| referer_for(p, &task.url)) {
+        cmd.args(["--referer", &r]);
     }
     let limit = ctx.speed_limit.load(Ordering::Relaxed);
     if limit > 0 {

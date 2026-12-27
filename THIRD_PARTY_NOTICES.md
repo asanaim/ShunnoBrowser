@@ -1,25 +1,22 @@
 # Third-party notices
 
-Shunno Browser is proprietary software. It is built with the open-source Rust crates
-listed in `Cargo.lock`, which are licensed under permissive licenses (predominantly
-MIT and/or Apache-2.0). Their copyright notices and license texts must accompany
-binary distributions.
+Shunno Browser is proprietary software. It is built with the open source Rust crates listed in
+`Cargo.lock`, most of them under the MIT or Apache-2.0 license. Their copyright notices and license
+texts are in `THIRD_PARTY_LICENSES.txt`, published with every release next to the EXE
+(https://github.com/asanaim/ShunnoBrowser/releases/latest). `scripts/licenses.py` writes that file.
 
-Generate the complete, exact notice file for each release with:
+These crates are under the Mozilla Public License 2.0 and are used unmodified; their source is at the
+address given: `adblock` (Brave Software, https://github.com/brave/adblock-rust), `selectors`
+(https://github.com/servo/stylo), `cssparser`, `cssparser-macros` and `dtoa-short`
+(https://github.com/servo/rust-cssparser, https://github.com/upsuper/dtoa-short), `option-ext`
+(https://github.com/soc/option-ext).
 
-```
-cargo install cargo-about
-cargo about generate about.hbs > THIRD_PARTY_LICENSES.html
-```
-
-The `adblock` crate (Brave Software) is MPL-2.0 and is used unmodified; its source is available at
-https://github.com/brave/adblock-rust. If any of its files are ever modified, those files must be published.
-
-Runtime components fetched on demand (not bundled):
+Not in the EXE, fetched when needed:
 - Microsoft Edge WebView2 Runtime (Microsoft Software License Terms), provided by Windows.
 - FFmpeg essentials build from gyan.dev (GPL). Downloaded and run as a separate program.
 - yt-dlp from github.com/yt-dlp/yt-dlp (Unlicense). Downloaded and run as a separate program.
-- Filter lists you switch on in the Content Blocker panel (EasyList, EasyPrivacy, the Fanboy and IndianList lists: GPLv3 / CC BY-SA 3.0; uBlock filters: GPLv3; Peter Lowe's list), downloaded from their publishers every 4 days by default. Used as data, not bundled. Shunno's scriptlets are its own code.
+- Filter lists you switch on in Settings, Content Blocker (EasyList, EasyPrivacy, the Fanboy and IndianList lists: GPLv3 / CC BY-SA 3.0; uBlock filters and Brave's lists: GPLv3, MPL-2.0; Peter Lowe's list), downloaded from their publishers. Used as data.
+- `adblock-resources.json`, published with the release: uBlock Origin's scriptlets and replacement files (Raymond Hill and contributors, GPL-3.0, https://github.com/gorhill/uBlock) and Brave's (MPL-2.0, https://github.com/brave/adblock-resources), as source text. `scripts/build_adblock_resources.mjs` puts the file together from the commits named in `.github/workflows/main.yml`. It is a separate file under those licenses, not part of the EXE. Until it is downloaded, a small set of Shunno's own scriptlets is used.
 
 ## Inter (latin subset)
 

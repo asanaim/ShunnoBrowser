@@ -28,6 +28,7 @@ pub const KINDS: &[(&str, &str, &str)] = &[
     ("midi", "control MIDI devices", "🎹"),
     ("windows", "manage windows on your screens", "🪟"),
     ("autoplay", "play media automatically", "▶️"),
+    ("popups", "open pop-up windows", "↗️"),
     ("other", "use a device feature", "⚙️"),
 ];
 
@@ -41,6 +42,38 @@ pub fn default_decision(kind: &str) -> Option<Decision> {
     match kind {
         "autoplay" => Some(Decision::Allow),
         _ => None,
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Popup {
+    Open,
+    Refuse,
+    /// Refused now; the user is asked and the answer kept for the site.
+    Ask,
+    /// A link for another program (mail, phone): the page's own tab passes it on, no new tab.
+    HandOver,
+}
+
+/// What to do with a window a page wants to open. `clicked`: the user's click or key asked for it.
+/// `block`: the "Block pop-ups" setting. `saved`: the user's answer for this site.
+pub fn popup_rule(url: &str, clicked: bool, block: bool, saved: Option<Decision>) -> Popup {
+    let scheme = url.split(':').next().unwrap_or("").to_ascii_lowercase();
+    if !url.is_empty() && !matches!(scheme.as_str(), "http" | "https" | "about" | "blob" | "data" | "javascript" | "file") {
+        return if clicked { Popup::HandOver } else { Popup::Refuse };
+    }
+    if !block {
+        return Popup::Open;
+    }
+    let host = crate::sanitizer::extract_host(url);
+    if ["popads", "popcash", "propellerads", "doubleclick"].iter().any(|n| host.contains(n)) {
+        return Popup::Refuse;
+    }
+    match saved {
+        _ if clicked => Popup::Open,
+        Some(Decision::Allow) => Popup::Open,
+        Some(Decision::Block) => Popup::Refuse,
+        None => Popup::Ask,
     }
 }
 

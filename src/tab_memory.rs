@@ -29,8 +29,8 @@ pub struct Answer {
     pub len: f64,
 }
 
-/// Asked just before a tab is paused; nothing changes in it afterwards. `__shunnoTyped` is the
-/// content script's note of the fields the user typed in (content_guard.js).
+/// Asked just before a tab is paused; nothing changes in it afterwards. It asks the page script
+/// (content_guard.js, `Typed`) for the fields the user typed in; main.rs fills in the entry point.
 pub const PROBE_JS: &str = include_str!("../assets/js/tab_probe.js");
 
 /// The answer as ExecuteScript returns it: a JSON string holding JSON. None: no usable answer, so

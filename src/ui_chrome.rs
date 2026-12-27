@@ -11,6 +11,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<title>Shunno</title>
+<!-- Nothing is loaded into the toolbar or sent from it: its page is complete, and it talks to Shunno only. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
 <style>
   /* Inter: open source (SIL Open Font License). */
   @font-face { font-family: "Inter"; font-weight: 100 900; src: url(data:font/woff2;base64,__INTER_WOFF2__) format("woff2"); }
@@ -147,6 +150,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .ts-row:hover, .ts-row.sel { background: rgba(128, 128, 128, 0.14); }
   .ts-row .ts-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ts-row .ts-u { flex: 0 1 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+  /* A site without an icon: its first letter on a coloured tile. */
+  [data-l]::before { content: attr(data-l); }
   .ts-row .tab-fav { width: 16px; height: 16px; border-radius: var(--r-xs); flex-shrink: 0; object-fit: contain; }
   .ts-row span.tab-fav { display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: #fff; }
   .ts-row.cur .ts-t { font-weight: 600; }
@@ -235,6 +240,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .tb:hover { background: var(--input-bg); opacity: 1; }
   .tb:active { transform: scale(0.95); }
   .tb.open { background: var(--input-bg); opacity: 1; }
+  .tb:disabled { opacity: 0.28; background: transparent; transform: none; cursor: default; }
   .tb.marked { color: var(--link); opacity: 1; }
   #btn-bookmark > svg { width: 16px; height: 16px; }
   #btn-downloads > svg { width: 19px; height: 19px; }
@@ -333,7 +339,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .tab[data-narrow] .tab-title, .tab[data-narrow] .tab-audio { display: none; }
   .tab[data-narrow] .tab-close { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; pointer-events: none; background: var(--surface-solid); }
   .tab[data-narrow].active .tab-close { opacity: 1; pointer-events: auto; }
-  .tab[data-narrow].active .tab-close ~ .tab-fav, .tab[data-narrow].active > .tab-fav, .tab[data-narrow].active > .tab-logo { visibility: hidden; }
+  .tab[data-narrow].active:not(.pinned) > :is(.tab-fav, .tab-logo) { visibility: hidden; }
 
   .tab-add {
     border: none; background: rgba(128, 128, 128, 0.14); color: var(--link); font-weight: 600;
@@ -415,6 +421,17 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     border: 1.5px solid transparent;
     transition: background 0.32s var(--ease-fluid), border-color 0.25s var(--ease-fluid), box-shadow 0.28s var(--ease-fluid);
   }
+  /* While the page loads a thin line fills under the address (Safari). It moves on the graphics card
+     alone and stands still after 12 seconds, however long the page takes. */
+  .firefox-capsule { position: relative; }
+  .firefox-capsule::after { content: ""; position: absolute; left: 15px; right: 15px; bottom: -1px; height: 2px; border-radius: 1px;
+    background: var(--blue); transform-origin: 0 0; opacity: 0; pointer-events: none; transition: opacity 0.35s ease 0.1s; }
+  .firefox-capsule.loading::after { opacity: 1; transition: none; animation: loadLine 12s cubic-bezier(0.08, 0.75, 0.2, 1) forwards; }
+  @keyframes loadLine { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
+  #btn-reload > svg { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease-fluid), transform var(--dur-fast) var(--ease-fluid); }
+  #btn-reload { display: inline-grid; place-items: center; }
+  #btn-reload > .stop, #btn-reload.busy > .again { opacity: 0; transform: scale(0.6); }
+  #btn-reload.busy > .stop { opacity: 1; transform: none; }
   .firefox-capsule:focus-within {
     background: var(--surface-solid);
     border-color: var(--focus);
@@ -446,10 +463,23 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .engine-opt:hover { background: var(--input-bg); }
   .engine-opt.active { background: var(--blue-soft); color: var(--link); }
+  .url-box { position: relative; flex: 1 1 auto; min-width: 140px; height: 100%; display: flex; align-items: center; }
   #url-input {
-    border: none; background: transparent; outline: none; flex: 1 1 auto; width: 100%; min-width: 140px;
+    border: none; background: transparent; outline: none; width: 100%; padding: 0;
     font-size: 14px; color: var(--text); user-select: text;
   }
+  /* While nobody is typing, the address is drawn here instead: the name of the site stands out and
+     is never cut off, so "bank.com.some-site.example" cannot pass for the bank. */
+  #url-view {
+    position: absolute; inset: 0; display: none; align-items: center; pointer-events: none; overflow: hidden;
+    font-size: 14px; color: var(--muted); white-space: pre; direction: ltr;
+  }
+  #url-view b { flex: none; max-width: 100%; overflow: hidden; font-weight: 400; color: var(--text); }
+  #url-view span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #url-view b + span { flex: 1 1 0; }
+  .url-box.view:not(:focus-within) #url-view { display: flex; }
+  .url-box.view:not(:focus-within) #url-input { color: transparent; }
+  #not-secure { flex: none; padding: 0 6px 0 4px; font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--red) 88%, var(--ink)); white-space: nowrap; }
   .zoom-pill {
     font-size: 12px; font-weight: 600; color: var(--link); background: var(--blue-soft);
     padding: 2px 7px; border-radius: var(--r-sm); cursor: pointer; flex-shrink: 0;
@@ -681,6 +711,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     transition: background 0.2s var(--ease-fluid), box-shadow 0.2s var(--ease-fluid);
   }
+  #dl-status-bar button { padding: 4px; }
   .segmented button .n { color: var(--muted); font-weight: 400; margin-left: 3px; font-variant-numeric: tabular-nums; }
   .segmented button.on { background: var(--surface-solid); box-shadow: 0 0 0 1px var(--border); font-weight: 600; }
   body.dark .segmented button.on { background: #43484e; }
@@ -797,6 +828,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .fs-exit-pill:hover { opacity: 1; }
   body.fullscreen .fs-exit-pill { display: inline-flex; }
+  /* A page has filled the screen (a video's own button): which one, and how to leave. The native side
+     shows exactly this rectangle over the page for four seconds (FS_NOTE_* in main.rs). */
+  .fs-note { display: none; position: fixed; z-index: 96; top: 16px; left: 50%; width: 400px; height: 44px; margin-left: -200px;
+    align-items: center; justify-content: center; padding: 0 18px; white-space: pre; background: rgb(24, 24, 28); color: #fff;
+    border-radius: 22px; font-size: 14px; }
+  .fs-note b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  body.fullscreen .fs-note.on { display: flex; }
 
   /* Pinned Compact Icon-Only Tabs */
   .tab.pinned {
@@ -842,7 +880,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .palette-item:hover, .palette-item.sel { background: var(--blue-soft); color: var(--link); }
   .palette-kind {
     font-size: 10px; font-weight: 600; text-transform: uppercase;
-    padding: 2px 6px; border-radius: var(--r-sm); background: var(--input-bg); color: var(--muted); flex-shrink: 0;
+    padding: 2px 6px; border-radius: var(--r-sm); background: var(--input-bg); color: var(--text); flex-shrink: 0;
   }
 
   /* Larger Top-Left Navigation Hit Areas (34x34px) */
@@ -854,13 +892,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .nav-icon-btn:hover { filter: brightness(0.95); }
   .nav-icon-btn:active { transform: scale(0.95); }
-
-  /* Full URL display without truncation */
-  #url-input {
-    text-overflow: clip !important;
-    white-space: nowrap;
-    overflow-x: auto;
-  }
 
   .find-badge {
     font-size: 12px; font-weight: 600; color: var(--link); background: var(--blue-soft);
@@ -1155,6 +1186,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .dc b { display: block; font-size: 14px; font-weight: 600; } .dc i { font-size: 12px; font-style: normal; color: var(--muted); }
   .dc.on { box-shadow: 0 0 0 2px var(--blue); } .dc:active { transform: scale(0.95); }
   .about { text-align: center; padding: 14px 0 20px; } .about-n { font-size: 21px; font-weight: 600; letter-spacing: -0.022em; }
+  .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   :is(.mi, .tile, .sn, .sb, .dc, .switch):focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
   @media (max-width: 620px) { .st-nav { flex-basis: 50px; padding: 12px 8px; } .sn { padding: 0 6px; } .sn > span:last-child { display: none; } .st-body { padding: 4px 14px 16px; } .st-bar { padding: 0 16px; } }
 
@@ -1181,7 +1213,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <div class="brand-emblem" id="btn-tabsearch" onclick="toggleDrawer('tabsearch', this)" title="Search tabs">
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><defs><linearGradient id="shunnoTile" x1="0" y1="1.5" x2="0" y2="26.5" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#48B2FF"/><stop offset="100%" stop-color="#0062EB"/></linearGradient></defs><rect x="0.5" y="0.5" width="27" height="27" rx="7.5" fill="url(#shunnoTile)"/><path d="M21.50 12.27A7.70 7.70 0 1 1 15.73 6.50" stroke="white" stroke-width="3.30" stroke-linecap="round" fill="none"/><circle cx="19.44" cy="8.56" r="1.98" fill="#FFC43D"/></svg>
       </div>
-      <div id="tabs-container"></div>
+      <div id="tabs-container" role="tablist" aria-label="Tabs"></div>
       <button class="tab-add" onclick="openNewTab()" title="New Tab (Ctrl+T)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
       </button>
@@ -1205,23 +1237,28 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <div class="nav-group left">
         <!-- One panel with Bookmarks and History. -->
         <button class="tb" id="btn-library" onclick="openBookmarks('bookmarks', this)" title="Bookmarks and History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg></button>
-        <button class="tb" onclick="send('BACK')" title="Back">
+        <button class="tb" id="btn-back" onclick="send('BACK')" title="Back">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
         </button>
-        <button class="tb" onclick="send('FORWARD')" title="Forward">
+        <button class="tb" id="btn-forward" onclick="send('FORWARD')" title="Forward">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </button>
-        <button class="tb" id="btn-reload" onclick="send('RELOAD')" title="Reload (Ctrl+R)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+        <button class="tb" id="btn-reload" onclick="send(this.classList.contains('busy') ? 'STOP' : 'RELOAD')" title="Reload (Ctrl+R)">
+          <svg class="again" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          <svg class="stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
 
       <div class="firefox-capsule">
         <button class="engine-logo-btn" id="engine-logo-btn" onclick="toggleEngineMenu(event)" title="Switch Search Engine"></button>
-        <input id="url-input" placeholder="Search or enter address..."
-               onfocus="this.dataset.justFocused='1'; this.select();"
-               onmouseup="if(this.dataset.justFocused==='1'){ event.preventDefault(); this.dataset.justFocused='0'; }"
-               onkeydown="if(event.key==='Enter'){ event.preventDefault(); navigateFromBar(); }" />
+        <span id="not-secure" style="display:none" title="This page is not encrypted, or its certificate is wrong. Others on the way can read and change it: type no password here.">Not secure</span>
+        <div class="url-box" id="url-box">
+          <input id="url-input" placeholder="Search or enter address..." aria-label="Search or enter address"
+                 onfocus="this.dataset.justFocused='1'; this.select();"
+                 onmouseup="if(this.dataset.justFocused==='1'){ event.preventDefault(); this.dataset.justFocused='0'; }"
+                 onkeydown="if(event.key==='Enter'){ event.preventDefault(); navigateFromBar(); }" />
+          <div id="url-view" aria-hidden="true"></div>
+        </div>
         <span class="zoom-pill" id="zoom-badge" style="display:none" onclick="send('ZOOM_RESET')" title="Click to reset zoom">100%</span>
         <button class="store-add" id="store-add" style="display:none" onclick="storeAdd()" title="Install this extension in Shunno">Add to Shunno</button>
         <button class="field-btn" id="reader-btn" style="display:none" onclick="send('READER_MODE')" title="Reader (F9)">
@@ -1308,6 +1345,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     </div>
   </div>
   <button class="fs-exit-pill" onclick="send('TOGGLE_FULLSCREEN')">Exit Full Screen (F11)</button>
+  <div class="fs-note" id="fs-note" role="status"><b></b><span> is now full screen. Press Esc to leave.</span></div>
   <div class="palette-backdrop" id="cmd-palette" onclick="if(event.target===this) closePalette()">
     <div class="palette-box">
       <input class="palette-input" id="palette-input" placeholder="Search tabs, bookmarks, history, or actions... (Esc to close)"
@@ -1405,12 +1443,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <section class="ss" id="ss-tabs"><h2>Tabs</h2>
               <div class="sg" id="sg-tabs"></div>
               <div class="sg">
-              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
-              <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" aria-label="Free the memory of unused tabs after" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" aria-label="Close unused tabs after" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
               </div>
             </section>
             <section class="ss" id="ss-privacy"><h2>Privacy</h2>
               <div class="sg" id="sg-privacy"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Cookies and cache</b><i>Everything websites have stored on this PC</i></div><button class="sb red" onclick="askConfirm('Clear cookies and cache?', 'You will be signed out of every website. Bookmarks, history and passwords stay.', 'Clear').then(ok => { if (ok) { send('CLEAR_ALL_SITE_DATA'); this.textContent = 'Cleared'; } })">Clear…</button></div></div>
             </section>
             <section class="ss" id="ss-passwords"><h2>Passwords</h2>
               <div class="sg" id="sg-passwords"></div>
@@ -1438,7 +1477,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div class="sfoot cb-notice" id="cb-notice" style="display:none"></div>
               <div class="sg">
               <div class="sr"><div class="sr-t"><b>Update lists automatically</b></div><button class="switch" id="cb-auto" role="switch" aria-label="Update lists automatically" onclick="this.classList.toggle('on'); send('FILTER_AUTO:' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>
-              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
+              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" aria-label="Check every" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
               </div>
               <div id="cb-lists"></div>
               <div class="sh">My rules <span id="cb-user-count"></span></div>
@@ -1517,6 +1556,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div class="about"><div class="about-n">Shunno Browser</div><div class="meta" id="version-badge"></div></div>
               <div class="sg"><div class="sr"><div class="sr-t"><b>Updates</b><i id="update-label"></i></div><button class="sb" id="btn-update"></button></div></div>
               <div class="sg" id="sg-about"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Licenses</b><i>Of Shunno and of the open source parts in it</i></div><button class="sb" onclick="send('NAV_NEW_TAB:https://github.com/asanaim/ShunnoBrowser/blob/main/THIRD_PARTY_NOTICES.md'); closeDrawer();">Show</button></div></div>
             </section>
           </div>
           </div>
@@ -1683,8 +1723,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   let activeDlStatus = 'all';
   const DL_STATUS_GROUPS = [
     ['all', 'All', () => true],
-    ['active', 'Downloading', d => d.status === 'DOWNLOADING' || d.status === 'QUEUED' || d.status === 'MUXING'],
-    ['done', 'Downloaded', d => d.status === 'COMPLETED'],
+    ['active', 'Active', d => d.status === 'DOWNLOADING' || d.status === 'QUEUED' || d.status === 'MUXING'],
+    ['done', 'Done', d => d.status === 'COMPLETED'],
     ['paused', 'Paused', d => d.status === 'PAUSED'],
     ['failed', 'Failed', d => d.status === 'FAILED'],
   ];
@@ -1728,8 +1768,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       document.body.appendChild(scrim);
     }
     scrim.classList.remove('anchored');
-    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true">${inner}</div>`;
+    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title">${inner}</div>`;
     const card = scrim.querySelector('#ask-card');
+    (card.querySelector('h3') || {}).id = 'ask-title';
     card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(null); } });
     askResolve = () => {};
     send('SHEET:1');
@@ -1748,15 +1789,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     scrim.classList.remove('anchored');
     const fields = o.fields || [];
-    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true"${fields.length ? '' : ' class="alert"'}>
-      <h3>${escapeHtml(o.title || '')}</h3>${o.message ? `<p>${escapeHtml(o.message)}</p>` : ''}
+    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title"${fields.length ? '' : ' class="alert"'}>
+      <h3 id="ask-title">${escapeHtml(o.title || '')}</h3>${o.message ? `<p>${escapeHtml(o.message)}</p>` : ''}
       ${fields.map((f, i) => `${f.label ? `<label for="ask-f${i}">${escapeHtml(f.label)}</label>` : ''}
         <input id="ask-f${i}" value="${escapeHtml(f.value || '')}" placeholder="${escapeHtml(f.placeholder || '')}"${f.list ? ` list="ask-l${i}"` : ''} spellcheck="false">
         ${f.list ? `<datalist id="ask-l${i}">${f.list.map(v => `<option value="${escapeHtml(v)}">`).join('')}</datalist>` : ''}`).join('')}
-      <div class="ask-btns"><button class="cancel">Cancel</button><button class="ok${o.danger ? ' danger' : ''}">${escapeHtml(o.ok || 'OK')}</button></div></div>`;
+      <div class="ask-btns">${o.notice ? '' : '<button class="cancel">Cancel</button>'}<button class="ok${o.danger ? ' danger' : ''}">${escapeHtml(o.ok || 'OK')}</button></div></div>`;
     const card = scrim.querySelector('#ask-card');
     const done = () => askClose(fields.length ? fields.map((_, i) => card.querySelector('#ask-f' + i).value) : true);
-    card.querySelector('.cancel').onclick = () => askClose(null);
+    if (!o.notice) card.querySelector('.cancel').onclick = () => askClose(null);
     card.querySelector('.ok').onclick = done;
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(null); }
@@ -1778,7 +1819,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (r) r(value);
   }
   window.askText = (title, value, ok) => askSheet({ title, fields: [{ value: value || '' }], ok: ok || 'OK' }).then(v => v ? v[0] : null);
-  window.askNotice = (title, message) => askSheet({ title, message, ok: 'OK' });
+  window.askNotice = (title, message) => askSheet({ title, message, ok: 'OK', notice: true });
   window.askConfirm = (title, message, ok, danger) => askSheet({ title, message, ok: ok || 'OK', danger: danger !== false }).then(v => v === true);
 
   // ---------------------------------------------------------------- Library (sidebar popover)
@@ -1789,8 +1830,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.querySelectorAll('#lib-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
     const q = document.getElementById('lib-search'); q.value = '';
     q.placeholder = v === 'history' ? 'Search History' : 'Search Bookmarks';
+    if (v === 'history') send('HISTORY_GET');
     renderLibrary();
   }
+  // Toolbar updates carry only the newest pages; the open History panel asks for all of them.
+  let allHistory = null;
+  window.__setHistory = (list) => { allHistory = list; if (activeDrawer === 'bookmarks') renderLibrary(); };
   function openBookmarks(view, btn) {
     const open = activeDrawer === 'bookmarks';
     if (open && (btn || libView === view)) { closeDrawer(); return; }
@@ -1835,7 +1880,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       if (!all.length) html = `<div class="lib-empty big">No bookmarks yet.<br>Press ★ in the address field or Ctrl+D to add the page you are on.</div>`;
       else if (!html) html = '<div class="lib-empty">No matches.</div>';
     } else {
-      const items = (st.history || []).filter(h => match(h.title, h.url));
+      const items = (allHistory || st.history || []).filter(h => match(h.title, h.url));
       const day = 86400;
       const now = Date.now() / 1000;
       const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -1883,7 +1928,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const letter = (Array.from((title || host || '?').trim())[0] || '?').toUpperCase();
     let h = 0;
     for (const c of host || title || '?') h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    return `<span class="${cls || 'site-ic'}" style="background:hsl(${h % 360},52%,50%)">${escapeHtml(letter)}</span>`;
+    return `<span class="${cls || 'site-ic'}" data-l="${escapeHtml(letter)}" aria-hidden="true" style="background:hsl(${h % 360},52%,50%)"></span>`;
   }
   function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return url; } }
   function bookmarkCurrentPage() {
@@ -2205,6 +2250,37 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     });
   }
 
+  let addressShown = null;
+  window.__fsNote = (site) => {
+    const note = document.getElementById('fs-note');
+    note.querySelector('b').textContent = site || 'This page';
+    note.classList.add('on');
+    document.body.classList.add('fullscreen');
+  };
+
+  function drawAddress(url, site) {
+    const input = document.getElementById('url-input');
+    // The caret stays in the field when the user clicks into the page: what was typed waits there
+    // until the page's address changes.
+    const typing = document.activeElement === input;
+    if (!typing || (!document.hasFocus() && url !== addressShown)) input.value = url;
+    addressShown = url;
+    const view = document.getElementById('url-view');
+    if (view.dataset.url === url) return;
+    view.dataset.url = url;
+    let u = null;
+    try { u = new URL(url); } catch (e) {}
+    const web = !!u && /^https?:$/.test(u.protocol) && !!site && u.hostname.endsWith(site);
+    document.getElementById('url-box').classList.toggle('view', web);
+    if (!web) { view.textContent = ''; return; }
+    // Behind "//" and a user name, if there is one ("https://bank.com@some-site.example/").
+    const from = url.indexOf('//') + 2, rest = url.slice(from).search(/[/?#]/);
+    const authority = rest < 0 ? url.slice(from) : url.slice(from, from + rest);
+    const end = from + authority.lastIndexOf('@') + 1 + u.hostname.length;
+    view.replaceChildren(...[['span', url.slice(0, end - site.length)], ['b', url.slice(end - site.length, end)], ['span', url.slice(end)]]
+      .map(([tag, text]) => { const e = document.createElement(tag); e.textContent = text; return e; }));
+  }
+
   function navigateFromBar() {
     const input = document.getElementById('url-input');
     const val = input.value.trim();
@@ -2445,6 +2521,17 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }, 150);
   }
 
+  // The native side has closed the panel (the page needs its place): at once, without the fade.
+  window.__panelGone = () => {
+    if (!activeDrawer) return;
+    closeDrawer();
+    clearTimeout(drawerCloseTimer);
+    drawerCloseTimer = null;
+    document.getElementById('drawer').classList.remove('open');
+    document.getElementById('floating-sheet').classList.remove('closing');
+    send('DRAWER_CLOSE'); // should another one have been asked for meanwhile, it is closed on both sides
+  };
+
   // Instant feedback: highlight the choice now; the native side applies it and pushes state.
   // Sliding thumb for every segmented control: follows whichever button has class "on".
   function syncSegThumb(seg, instant) {
@@ -2612,6 +2699,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       } else if (el.classList.contains('is-new')) {
         el.classList.toggle('active', idx === activeIdx);
         el.classList.toggle('incognito', !!t.incognito);
+        el.classList.toggle('pinned', !!t.pinned);
       }
 
       el.draggable = true;
@@ -2661,6 +2749,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       el.onauxclick = (ev) => { if (ev.button === 1) { ev.preventDefault(); ev.stopPropagation(); closeTabFromStrip(el, idx); } };
       el.oncontextmenu = (ev) => { ev.preventDefault(); openTabMenu(idx, el); };
       el.title = t.title || 'New Tab';
+      const said = (t.incognito ? 'Private, ' : '') + el.title;
+      if (el.getAttribute('aria-label') !== said) { el.setAttribute('role', 'tab'); el.setAttribute('aria-label', said); }
+      if (el.ariaSelected !== String(idx === activeIdx)) { el.ariaSelected = String(idx === activeIdx); el.tabIndex = idx === activeIdx ? 0 : -1; }
 
       const displayTitle = (t.sleeping ? '💤 ' : '') + (t.title || 'New Tab');
       const hasAudio = !!(t.playing_audio || t.muted);
@@ -2684,7 +2775,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         const audioHtml = hasAudio
           ? `<span class="tab-audio" onclick="event.stopPropagation(); send('TOGGLE_MUTE_TAB:${idx}')" title="${t.muted ? 'Unmute' : 'Mute'}">${t.muted ? '🔇' : '🔊'}</span>`
           : '';
-        el.innerHTML = `<span class="tab-close" title="Close Tab" role="button" aria-label="Close Tab"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>${tabLogoHtml}<span class="tab-title">${escapeHtml(displayTitle)}</span>${audioHtml}`;
+        el.innerHTML = `<span class="tab-close" title="Close Tab" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>${tabLogoHtml}<span class="tab-title">${escapeHtml(displayTitle)}</span>${audioHtml}`;
       }
       const closeBtn = el.querySelector('.tab-close');
       if (closeBtn) closeBtn.onclick = (ev) => { ev.stopPropagation(); closeTabFromStrip(el, idx); };
@@ -2700,6 +2791,19 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     updateTabFades();
   }
+
+  // With the keyboard, as in every list of tabs: arrows go along it, Enter opens, Delete closes.
+  document.addEventListener('keydown', e => {
+    const el = e.target.closest && e.target.closest('#tabs-container .tab');
+    if (!el || e.ctrlKey || e.altKey) return;
+    const all = [...document.querySelectorAll('#tabs-container .tab:not(.closing)')], i = all.indexOf(el);
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to !== undefined) all[(to + all.length) % all.length].focus();
+    else if (e.key === 'Enter' || e.key === ' ') el.click();
+    else if (e.key === 'Delete') el.querySelector('.tab-close').click();
+    else return;
+    e.preventDefault();
+  });
 
   // Safari: closing tabs with the mouse keeps the other tabs' widths while the pointer stays in the
   // strip, so the next tab's close button slides under the pointer. Widths relax when it leaves.
@@ -2979,7 +3083,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
   }
   function ctxRow(label, cmd, extra) {
-    return `<button class="ctx-row ${extra && extra.danger ? 'danger' : ''}" onclick="${cmd}; closeDrawer()">${extra && extra.dot ? `<span class="dot" style="background:${extra.dot}"></span>` : ''}${escapeHtml(label)}</button>`;
+    return `<button class="ctx-row ${extra && extra.danger ? 'danger' : ''}" onclick="${cmd}; closeDrawer()">${extra && extra.dot ? `<span class="dot" style="background:${escapeHtml(extra.dot)}"></span>` : ''}${escapeHtml(label)}</button>`;
   }
   function openTabMenu(idx, anchor) {
     const st = lastState; const t = st && st.tabs[idx];
@@ -3792,6 +3896,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       state.bookmarks = known ? lastState.bookmarks : [];
       state.history = known ? lastState.history : [];
       state.__partial = !known;
+    } else if (activeDrawer === 'bookmarks' && libView === 'history') {
+      send('HISTORY_GET');
+    } else {
+      allHistory = null;
     }
     lastState = state;
     window.__shunnoLastState = state;
@@ -3826,11 +3934,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       document.getElementById('menu-update').style.display = due ? '' : 'none';
       document.getElementById('menu-update-t').textContent = k === 'ready' ? 'Restart to Update' : 'Update Available';
     }
-    if (state.is_fullscreen) {
-      document.body.classList.add('fullscreen');
-    } else {
-      document.body.classList.remove('fullscreen');
-    }
+    document.body.classList.toggle('fullscreen', !!state.is_fullscreen);
+    if (!state.is_fullscreen) document.getElementById('fs-note').classList.remove('on');
 
     const reopenBtn = document.getElementById('btn-reopen-tab');
     if (reopenBtn) {
@@ -3930,12 +4035,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       `).join('');
     }
 
-    const urlBox = document.getElementById('url-input');
-    if (document.activeElement !== urlBox) {
-      urlBox.value = isHome ? '' : (state.active_url || '');
-    }
-
-
+    drawAddress(isHome ? '' : (state.active_url || ''), state.active_site || '');
+    document.getElementById('not-secure').style.display = state.insecure ? '' : 'none';
+    const busy = !!state.loading && !isHome, again = document.getElementById('btn-reload');
+    document.querySelector('.firefox-capsule').classList.toggle('loading', busy);
+    again.classList.toggle('busy', busy);
+    again.title = busy ? 'Stop' : 'Reload (Ctrl+R)';
+    document.getElementById('btn-back').disabled = state.can_back === false;
+    document.getElementById('btn-forward').disabled = state.can_forward === false;
 
     // Downloads: always in the toolbar; while some run, a ring shows
     // their combined progress and the badge counts them.
@@ -4037,7 +4144,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.getElementById('btn-update-filters').title = 'Filter lists: ' + (state.adblock_status || 'built-in list');
     switchRows('site-toggles-grid', 'TOGGLE_SITE', [
       ['adblock', 'Block ads and trackers', '', state.site.adblock],
-      ['sponsorblock', 'Skip YouTube ads', '', state.site.sponsorblock],
       ['auto_reject_cookies', 'Reject cookie banners', '', state.site.auto_reject_cookies],
       ['fp_protect', 'Fingerprint shield', '', state.site.fp_protect],
       ['js_enabled', 'JavaScript', '', state.site.js_enabled],
@@ -4048,8 +4154,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ? '<div class="sr"><div class="sr-t"><b>No scripts</b><i>Put .js files in the scripts folder</i></div></div>'
       : state.userscripts.map(us => `
           <div class="sr">
-            <div class="sr-t"><b>${escapeHtml(us.file_name)}</b><i>${escapeHtml(us.match_pattern)}, SHA ${us.sha256.slice(0, 10)}</i></div>
-            <button class="sb ${us.approved ? '' : 'pri'}" onclick="send('TOGGLE_SCRIPT:${us.sha256}')">${us.approved ? 'Approved' : 'Approve'}</button>
+            <div class="sr-t"><b>${escapeHtml(us.file_name)}</b><i>${escapeHtml(us.match_pattern)}, SHA ${escapeHtml(us.sha256.slice(0, 10))}</i></div>
+            <button class="sb ${us.approved ? '' : 'pri'}" onclick="send('TOGGLE_SCRIPT:${encodeAttr(us.sha256)}')">${us.approved ? 'Approved' : 'Approve'}</button>
           </div>`).join('');
 
     document.getElementById('search-engines-list').innerHTML = (state.global.search_engines || []).map((se, i) => `
@@ -4190,6 +4296,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       closeDrawer();
     }
   });
+
+  // Loaded (at the start, or again after its process ended): Shunno answers with everything to show.
+  send('REFRESH_UI');
 </script>
 </body>
 </html>
