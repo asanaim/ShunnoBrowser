@@ -140,7 +140,7 @@ if True:
             cmd(bar,'NAV:about:blank' if False else 'NAV:'+U+f'/w?b{i}'); time.sleep(1.2); q=nav(b,bar,U+f'/probe?{i}'); time.sleep(1.5); r+=q.evaluate('got')
         print('   first frame of each new page',r)
         print('   fetch of a replaced file',q.evaluate("""fetch('%s/data.json').then(r=>r.text().then(t=>[r.status,t])).catch(e=>String(e))"""%V))
-        yes=no=0
+        yes=no=0; ms=[]
         for i in range(40):
             cmd(bar,'NAV:'+(U if i%2 else V)+f'/quick?{i}')
             for _ in range(60):
@@ -149,6 +149,15 @@ if True:
                 except Exception: t=''
                 if t in('yes','no'): break
             yes+=t=='yes'; no+=t!='yes'
+            try: ms.append(round(q.evaluate("(()=>{const n=performance.getEntriesByType('navigation')[0];return n.responseStart-n.startTime})()"),1))
+            except Exception: pass
+        ms.sort(); print('   first visit to a site, start to first byte: middle',ms[len(ms)//2],'ms, slowest',ms[-3:])
+        ms=[]
+        for i in range(20):
+            cmd(bar,'NAV:'+U+f'/quick?again{i}'); time.sleep(.5); q=page(b,f'/quick?again{i}')
+            try: ms.append(round(q.evaluate("(()=>{const n=performance.getEntriesByType('navigation')[0];return n.responseStart-n.startTime})()"),1))
+            except Exception: pass
+        ms.sort(); print('   next page of the same site: middle',ms[len(ms)//2],'ms, slowest',ms[-3:])
         print('scriptlet there before the first script of the page:',yes,'of',yes+no,'(site changes each time)')
     go(f)
     def f():
@@ -172,7 +181,7 @@ if True:
         sect('YouTube in the real browser')
         q=nav(b,bar,'https://www.youtube.com/','youtube.com',20); time.sleep(6); q=page(b,'youtube.com'); print('home',q.title(),q.url[:60]); 
         q.evaluate("(()=>{const a=document.createElement('a');a.href='/watch?v=aqz-KE-bpKQ';document.body.append(a);a.click()})()"); time.sleep(3); 
-        for i in range(10):
+        for i in range(2):
             time.sleep(5); q=page(b,'youtube.com')
             r=q.evaluate("""(()=>{const v=document.querySelector('video'),e=document.querySelector('ytd-enforcement-message-view-model');return [location.pathname+location.search,v?[Math.round(v.currentTime*10)/10,v.paused,v.readyState]:null,'wall',!!(e&&e.offsetParent),'error',(document.querySelector('.ytp-error')||{}).innerText||'', 'ad',!!document.querySelector('.ad-showing')]})()""")
             print('   ',i*5+8,'s',r)
@@ -181,7 +190,7 @@ if True:
     go(f)
     def f():
         sect('Back, Forward, Reload against a page that replaces them; F5 in the toolbar')
-        nav(b,bar,U+'/one'); q=nav(b,bar,U+'/two'); cmd(bar,'BACK'); time.sleep(2); print('back',[t for t in tabs(bar) if t[2]]); cmd(bar,'FORWARD'); time.sleep(2); print('forward',[t for t in tabs(bar) if t[2]])
+        nav(b,bar,U+'/one'); q=nav(b,bar,U+'/two') or page(b,'/two'); cmd(bar,'BACK'); time.sleep(2); print('back',[t for t in tabs(bar) if t[2]]); cmd(bar,'FORWARD'); time.sleep(2); print('forward',[t for t in tabs(bar) if t[2]])
         q=page(b,'/two'); q.evaluate('window.mark=7'); cmd(bar,'RELOAD'); time.sleep(2); print('reloaded',page(b,'/two').evaluate('window.mark'))
         page(b,'/two').evaluate('window.mark=9'); bar.evaluate('window.__same=1'); bar.click('#url-input'); time.sleep(.5)
         h=ctypes.windll.user32.FindWindowW(None,None); 

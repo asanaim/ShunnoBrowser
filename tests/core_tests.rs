@@ -1603,6 +1603,11 @@ example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
     assert!(page.contains("\"example.com\"") && !page.contains("__HOST__") && !page.contains("__CODE__"));
     let main = include_str!("../src/main.rs");
     assert!(main.contains("add_FrameNavigationStarting(") && main.matches("install_scriptlets(").count() == 3);
+    // Installing takes WebView2 5 to 80 ms: the document is asked for only then, on YouTube too, where
+    // most requests are not looked at.
+    let asked = main.split("WebResourceRequestedEventHandler::create(").nth(1).unwrap().split("add_WebResourceRequested(").next().unwrap();
+    assert!(asked.contains("hold_document(&args, tab_id, &uri, &ad_proxy);"));
+    assert!(main.contains("(\"*\", COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT),"));
     assert!(scriptlets::page_script("example.com", "  ").is_none());
     for n in ["set.js", "aopr.js", "acis.js", "nostif.js", "nano-stb.js", "rmnt.js", "jpfr.js", "aeld.js", "nowoif.js"] {
         assert!(scriptlets::names().contains(&n), "{n}");
@@ -2703,4 +2708,17 @@ fn a_link_can_open_behind_the_page() {
     let nw = main.split("Event::UserEvent(AppEvent::NewWindow(id, opener_id)) => {").nth(1).unwrap().split("AppEvent::CloseSelf(tab_id)").next().unwrap();
     assert!(nw.contains("let behind = w.behind ||") && nw.matches(", behind);").count() == 2);
     assert!(main.contains("if !$behind {\n                        active_tab_idx = tabs.len() - 1;"));
+}
+
+/// The notices of the open source parts go with the EXE, and the app says where they are.
+#[test]
+fn licenses_are_published_with_the_exe() {
+    let ci = include_str!("../.github/workflows/main.yml");
+    assert_eq!(ci.matches("release-exe/THIRD_PARTY_LICENSES.txt").count(), 2, "made and published");
+    let notices = include_str!("../THIRD_PARTY_NOTICES.md");
+    let lock = include_str!("../Cargo.lock");
+    for mpl in ["adblock", "selectors", "cssparser", "cssparser-macros", "dtoa-short", "option-ext"] {
+        assert!(lock.contains(&format!("name = \"{mpl}\"")) && notices.contains(&format!("`{mpl}`")), "{mpl}");
+    }
+    assert!(notices.contains("GPL-3.0") && include_str!("../src/ui_chrome.rs").contains("THIRD_PARTY_NOTICES.md"));
 }

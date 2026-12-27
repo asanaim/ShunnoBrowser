@@ -1532,6 +1532,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div class="about"><div class="about-n">Shunno Browser</div><div class="meta" id="version-badge"></div></div>
               <div class="sg"><div class="sr"><div class="sr-t"><b>Updates</b><i id="update-label"></i></div><button class="sb" id="btn-update"></button></div></div>
               <div class="sg" id="sg-about"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Licenses</b><i>Of Shunno and of the open source parts in it</i></div><button class="sb" onclick="send('NAV_NEW_TAB:https://github.com/asanaim/ShunnoBrowser/blob/main/THIRD_PARTY_NOTICES.md'); closeDrawer();">Show</button></div></div>
             </section>
           </div>
           </div>
