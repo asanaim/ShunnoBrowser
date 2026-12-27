@@ -1,7 +1,6 @@
 import sys; sys.stdout.reconfigure(encoding="utf8",errors="replace")
 import json,os,subprocess,time,threading,http.server,urllib.request,glob,ctypes,sqlite3,shutil,traceback,hashlib
 import psutil
-from playwright.sync_api import sync_playwright
 from PIL import ImageGrab
 APP=os.path.join(os.environ['LOCALAPPDATA'],'ShunnoBrowser'); EXE=os.path.abspath('new.exe')
 BASE=dict(full_dark_mode=False,block_popups=True,save_passwords=True,auto_update=False,https_only=False,strip_tracking_params=True,auto_archive_hours=0,vertical_tabs=False,peek_links=False,download_takeover=True,search_engines=[dict(name="DuckDuckGo",query_url="https://duckduckgo.com/?q=%s")],active_search_engine=0,quick_shortcuts=[])
@@ -48,20 +47,43 @@ def start(session=None,clean=True):
     kill(); os.makedirs(APP,exist_ok=True); json.dump(BASE,open(APP+'/global_settings.json','w')); os.makedirs(APP+'/filters',exist_ok=True); open(APP+'/filters/user.txt','w').write(RULES)
     if session is not None: json.dump(session,open(APP+'/session.json','w'))
     subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait()
-def allpages(b):
-    return [q for c in b.contexts for q in c.pages]
-def bar_of(b,t=20):
+import websocket
+def targets():
+    try: return json.load(urllib.request.urlopen('http://127.0.0.1:9222/json/list',timeout=5))
+    except Exception: return []
+class T:
+    """One page, spoken to only while a question is asked: no debugger stays attached."""
+    def __init__(s,t): s.t=t; s.url=t['url']
+    def send(s,*calls,t=10):
+        w=websocket.create_connection(s.t['webSocketDebuggerUrl'],timeout=t,suppress_origin=True); out=None
+        try:
+            for n,(m,a) in enumerate(calls,1):
+                w.send(json.dumps(dict(id=n,method=m,params=a)))
+                while True:
+                    r=json.loads(w.recv())
+                    if r.get('id')==n: out=r; break
+        finally: w.close()
+        if 'error' in out: raise RuntimeError(out['error']['message'])
+        return out['result']
+    def evaluate(s,x,a=None):
+        if a is not None: x=f'({x})({json.dumps(a)})'
+        r=s.send(('Runtime.evaluate',dict(expression=x,returnByValue=True,awaitPromise=True)))
+        if 'exceptionDetails' in r: raise RuntimeError(r['exceptionDetails'].get('exception',{}).get('description','?')[:200])
+        return r['result'].get('value')
+    def title(s): return s.evaluate('document.title')
+    def click(s,sel):
+        x,y=s.evaluate('(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})('+json.dumps(sel)+')')
+        m=dict(x=x,y=y,button='left',clickCount=1); s.send(('Input.dispatchMouseEvent',dict(m,type='mousePressed')),('Input.dispatchMouseEvent',dict(m,type='mouseReleased')))
+def allpages(b=None): return [T(t) for t in targets() if t['type'] in('page','iframe','webview')]
+def bar_of(b=None,t=20):
     for _ in range(t*2):
-        for q in allpages(b):
+        for q in allpages():
+            if q.url.startswith('http'): continue
             try:
                 if q.evaluate('typeof window.renderChromeState==="function"&&!!lastState'): return q
             except Exception: pass
         time.sleep(.5)
-def page(b,part):
-    for q in allpages(b):
-        try:
-            if part in q.url: return q
-        except Exception: pass
+def page(b,part): return next((q for q in allpages() if part in q.url),None)
 def cmd(bar,c): bar.evaluate('c=>send(c)',c)
 def tabs(bar): return bar.evaluate('lastState.tabs.map((t,i)=>[t.title.slice(0,30),t.url.slice(0,50),i===lastState.active_tab])')
 def shot(n): ImageGrab.grab().save(f'out/{n}.png')
@@ -73,8 +95,7 @@ def go(f):
     try: f()
     except Exception: print('   EXCEPTION',traceback.format_exc()[-900:])
 ENV={}
-def connect(p):
-    b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); return b,bar_of(b)
+def connect(p): return None,bar_of()
 def nav(b,bar,u,part=None,t=15):
     cmd(bar,'NAV:'+u)
     for _ in range(t*4):
@@ -84,7 +105,8 @@ def nav(b,bar,u,part=None,t=15):
                 if q.evaluate('document.readyState')=='complete': return q
             except Exception: pass
         time.sleep(.25)
-with sync_playwright() as p:
+p=None
+if True:
     sect('start, toolbar, lazy tabs')
     S3=[dict(title='First',url=U+'/w?1'),dict(title='Second saved title',url=U+'/w?2',pinned=True),dict(title='Third',url=U+'/w?3')]
     t0=time.time(); start(S3); b,bar=connect(p); print('toolbar up',bar is not None,'after',round(time.time()-t0,1)); print('tabs',tabs(bar)); print('asked for by the pages so far',[h[0] for h in HITS]); print('pinned',bar.evaluate('lastState.tabs.map(t=>t.pinned)'))
@@ -98,9 +120,11 @@ with sync_playwright() as p:
         sect('rules in page and frame, stand-ins, blocked frame')
         q=nav(b,bar,U+'/probe'); time.sleep(3); print('title',q.title(),'| frame',q.evaluate('got'),'| scripts',q.evaluate('ev'),'| real ad ran',q.evaluate('!!window.realAd'))
         print('boxes',q.evaluate('[...document.querySelectorAll(".labbox")].map(e=>[e.textContent,getComputedStyle(e).display])'),'outline',q.evaluate('getComputedStyle(document.body).outline')); shot('probe')
-        for fr in q.frames: 
-            try: print('   frame',fr.url[:60],'|',repr(fr.evaluate('document.body?document.body.innerText.slice(0,80):null')))
-            except Exception as e: print('   frame',fr.url[:60],str(e)[:80])
+        print('   blocked frame',q.evaluate('(()=>{try{const d=document.querySelector("[name=blocked]").contentDocument;return d?["same origin",d.URL,d.body&&d.body.innerText]:"another origin"}catch(e){return String(e)}})()'))
+        for fr in allpages():
+            if 'player.test' in fr.url or 'chrome-error' in fr.url:
+                try: print('   frame',fr.t['type'],fr.url[:60],'|',repr(fr.evaluate('document.body?document.body.innerText.slice(0,80):null')))
+                except Exception as e: print('   frame',fr.url[:60],str(e)[:80])
         yes=no=0
         for i in range(40):
             cmd(bar,'NAV:'+(U if i%2 else V)+f'/quick?{i}')
@@ -133,7 +157,7 @@ with sync_playwright() as p:
     go(f)
     def f():
         sect('Clear History')
-        db=APP+'/EBWebView/Default/History'
+        db=glob.glob(APP+'/**/EBWebView/Default/History',recursive=True)[0]
         def count():
             shutil.copy(db,'h.db'); c=sqlite3.connect('h.db'); n=c.execute('select count(*) from urls').fetchone()[0]; c.close(); return n
         time.sleep(12); print('engine list before',count(),'shunno',bar.evaluate('lastState.history.length')); cmd(bar,'CLEAR_HISTORY'); time.sleep(12); print('after',count(),'shunno',bar.evaluate('lastState.history.length'))
@@ -151,15 +175,13 @@ with sync_playwright() as p:
     def f():
         sect('a page crashes, the toolbar crashes')
         q=nav(b,bar,U+'/w?crash'); 
-        try: q.context.new_cdp_session(q).send('Page.crash')
+        try: q.send(('Page.crash',{}),t=3)
         except Exception as e: print('   ',str(e)[:80])
         time.sleep(3); print('log',log()[-3:]); cmd(bar,'RELOAD'); time.sleep(3); print('hits',[h[0] for h in HITS if 'crash' in h[0]])
-        try: bar.context.new_cdp_session(bar).send('Page.crash')
+        try: bar.send(('Page.crash',{}),t=3)
         except Exception as e: print('   ',str(e)[:80])
         time.sleep(4); print('log',log()[-3:]); shot('toolbar_back')
     go(f)
-    try: b.close()
-    except Exception: pass
     def f():
         global b,bar
         b,bar=connect(p); print('toolbar again',bar is not None,tabs(bar) if bar else None)
@@ -171,7 +193,10 @@ with sync_playwright() as p:
         me=[q for q in psutil.process_iter(['name','pid']) if q.info['name']=='new.exe']; print('shunno',[q.pid for q in me])
         root=[q for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='msedgewebview2.exe' and not any('--type=' in a for a in q.info['cmdline'] or [])]; print('engine main processes',len(root))
         for q in root: q.kill()
-        t0=time.time(); time.sleep(5); wait(); me2=[q for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='new.exe']; print('new shunno',[(q.pid,q.info['cmdline'][1:]) for q in me2],'after',round(time.time()-t0,1)); print('log',log()[-4:])
+        t0=time.time()
+        for _ in range(4):
+            time.sleep(4); print('   ',round(time.time()-t0),'s:',[(q.pid,(q.info['cmdline'] or [])[1:]) for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='new.exe'],'engine processes',len([1 for q in psutil.process_iter(['name']) if q.info['name']=='msedgewebview2.exe']),'| log',log()[-3:])
+        shot('engine_gone'); wait(); me2=[q for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='new.exe']; print('new shunno',[(q.pid,q.info['cmdline'][1:]) for q in me2],'after',round(time.time()-t0,1)); print('log',log()[-4:])
         b,bar=connect(p); time.sleep(3); print('tabs back',tabs(bar)); print('told',bar.evaluate('document.getElementById("ask-card")?document.getElementById("ask-card").innerText.slice(0,200):null')); shot('after_crash')
     go(f)
     def f():

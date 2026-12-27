@@ -11,6 +11,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<title>Shunno</title>
 <!-- Nothing is loaded into the toolbar or sent from it: its page is complete, and it talks to Shunno only. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
 <style>
@@ -464,7 +465,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   #url-view b + span { flex: 1 1 0; }
   .url-box.view:not(:focus-within) #url-view { display: flex; }
   .url-box.view:not(:focus-within) #url-input { color: transparent; }
-  #not-secure { flex: none; padding: 0 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--red); white-space: nowrap; }
+  #not-secure { flex: none; padding: 0 6px 0 4px; font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--red) 88%, var(--ink)); white-space: nowrap; }
   .zoom-pill {
     font-size: 12px; font-weight: 600; color: var(--link); background: var(--blue-soft);
     padding: 2px 7px; border-radius: var(--r-sm); cursor: pointer; flex-shrink: 0;
@@ -857,7 +858,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .palette-item:hover, .palette-item.sel { background: var(--blue-soft); color: var(--link); }
   .palette-kind {
     font-size: 10px; font-weight: 600; text-transform: uppercase;
-    padding: 2px 6px; border-radius: var(--r-sm); background: var(--input-bg); color: var(--muted); flex-shrink: 0;
+    padding: 2px 6px; border-radius: var(--r-sm); background: var(--input-bg); color: var(--text); flex-shrink: 0;
   }
 
   /* Larger Top-Left Navigation Hit Areas (34x34px) */
@@ -1163,6 +1164,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .dc b { display: block; font-size: 14px; font-weight: 600; } .dc i { font-size: 12px; font-style: normal; color: var(--muted); }
   .dc.on { box-shadow: 0 0 0 2px var(--blue); } .dc:active { transform: scale(0.95); }
   .about { text-align: center; padding: 14px 0 20px; } .about-n { font-size: 21px; font-weight: 600; letter-spacing: -0.022em; }
+  .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   :is(.mi, .tile, .sn, .sb, .dc, .switch):focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
   @media (max-width: 620px) { .st-nav { flex-basis: 50px; padding: 12px 8px; } .sn { padding: 0 6px; } .sn > span:last-child { display: none; } .st-body { padding: 4px 14px 16px; } .st-bar { padding: 0 16px; } }
 
@@ -1189,7 +1191,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <div class="brand-emblem" id="btn-tabsearch" onclick="toggleDrawer('tabsearch', this)" title="Search tabs">
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><defs><linearGradient id="shunnoTile" x1="0" y1="1.5" x2="0" y2="26.5" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#48B2FF"/><stop offset="100%" stop-color="#0062EB"/></linearGradient></defs><rect x="0.5" y="0.5" width="27" height="27" rx="7.5" fill="url(#shunnoTile)"/><path d="M21.50 12.27A7.70 7.70 0 1 1 15.73 6.50" stroke="white" stroke-width="3.30" stroke-linecap="round" fill="none"/><circle cx="19.44" cy="8.56" r="1.98" fill="#FFC43D"/></svg>
       </div>
-      <div id="tabs-container"></div>
+      <div id="tabs-container" role="tablist" aria-label="Tabs"></div>
       <button class="tab-add" onclick="openNewTab()" title="New Tab (Ctrl+T)">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
       </button>
@@ -1417,8 +1419,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <section class="ss" id="ss-tabs"><h2>Tabs</h2>
               <div class="sg" id="sg-tabs"></div>
               <div class="sg">
-              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
-              <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" aria-label="Unload background tabs after" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" aria-label="Close unused tabs after" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
               </div>
             </section>
             <section class="ss" id="ss-privacy"><h2>Privacy</h2>
@@ -1450,7 +1452,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div class="sfoot cb-notice" id="cb-notice" style="display:none"></div>
               <div class="sg">
               <div class="sr"><div class="sr-t"><b>Update lists automatically</b></div><button class="switch" id="cb-auto" role="switch" aria-label="Update lists automatically" onclick="this.classList.toggle('on'); send('FILTER_AUTO:' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>
-              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
+              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" aria-label="Update lists every" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
               </div>
               <div id="cb-lists"></div>
               <div class="sh">My rules <span id="cb-user-count"></span></div>
@@ -1740,8 +1742,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       document.body.appendChild(scrim);
     }
     scrim.classList.remove('anchored');
-    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true">${inner}</div>`;
+    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title">${inner}</div>`;
     const card = scrim.querySelector('#ask-card');
+    (card.querySelector('h3') || {}).id = 'ask-title';
     card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(null); } });
     askResolve = () => {};
     send('SHEET:1');
@@ -1760,8 +1763,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     scrim.classList.remove('anchored');
     const fields = o.fields || [];
-    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true"${fields.length ? '' : ' class="alert"'}>
-      <h3>${escapeHtml(o.title || '')}</h3>${o.message ? `<p>${escapeHtml(o.message)}</p>` : ''}
+    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title"${fields.length ? '' : ' class="alert"'}>
+      <h3 id="ask-title">${escapeHtml(o.title || '')}</h3>${o.message ? `<p>${escapeHtml(o.message)}</p>` : ''}
       ${fields.map((f, i) => `${f.label ? `<label for="ask-f${i}">${escapeHtml(f.label)}</label>` : ''}
         <input id="ask-f${i}" value="${escapeHtml(f.value || '')}" placeholder="${escapeHtml(f.placeholder || '')}"${f.list ? ` list="ask-l${i}"` : ''} spellcheck="false">
         ${f.list ? `<datalist id="ask-l${i}">${f.list.map(v => `<option value="${escapeHtml(v)}">`).join('')}</datalist>` : ''}`).join('')}
@@ -2701,6 +2704,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       el.onauxclick = (ev) => { if (ev.button === 1) { ev.preventDefault(); ev.stopPropagation(); closeTabFromStrip(el, idx); } };
       el.oncontextmenu = (ev) => { ev.preventDefault(); openTabMenu(idx, el); };
       el.title = t.title || 'New Tab';
+      const said = (t.incognito ? 'Private, ' : '') + el.title;
+      if (el.getAttribute('aria-label') !== said) { el.setAttribute('role', 'tab'); el.setAttribute('aria-label', said); }
+      if (el.ariaSelected !== String(idx === activeIdx)) { el.ariaSelected = String(idx === activeIdx); el.tabIndex = idx === activeIdx ? 0 : -1; }
 
       const displayTitle = (t.sleeping ? '💤 ' : '') + (t.title || 'New Tab');
       const hasAudio = !!(t.playing_audio || t.muted);
@@ -2724,7 +2730,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         const audioHtml = hasAudio
           ? `<span class="tab-audio" onclick="event.stopPropagation(); send('TOGGLE_MUTE_TAB:${idx}')" title="${t.muted ? 'Unmute' : 'Mute'}">${t.muted ? '🔇' : '🔊'}</span>`
           : '';
-        el.innerHTML = `<span class="tab-close" title="Close Tab" role="button" aria-label="Close Tab"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>${tabLogoHtml}<span class="tab-title">${escapeHtml(displayTitle)}</span>${audioHtml}`;
+        el.innerHTML = `<span class="tab-close" title="Close Tab" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>${tabLogoHtml}<span class="tab-title">${escapeHtml(displayTitle)}</span>${audioHtml}`;
       }
       const closeBtn = el.querySelector('.tab-close');
       if (closeBtn) closeBtn.onclick = (ev) => { ev.stopPropagation(); closeTabFromStrip(el, idx); };
@@ -2740,6 +2746,19 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     updateTabFades();
   }
+
+  // With the keyboard, as in every list of tabs: arrows go along it, Enter opens, Delete closes.
+  document.addEventListener('keydown', e => {
+    const el = e.target.closest && e.target.closest('#tabs-container .tab');
+    if (!el || e.ctrlKey || e.altKey) return;
+    const all = [...document.querySelectorAll('#tabs-container .tab:not(.closing)')], i = all.indexOf(el);
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to !== undefined) all[(to + all.length) % all.length].focus();
+    else if (e.key === 'Enter' || e.key === ' ') el.click();
+    else if (e.key === 'Delete') el.querySelector('.tab-close').click();
+    else return;
+    e.preventDefault();
+  });
 
   // Safari: closing tabs with the mouse keeps the other tabs' widths while the pointer stays in the
   // strip, so the next tab's close button slides under the pointer. Widths relax when it leaves.

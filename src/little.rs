@@ -285,7 +285,7 @@ pub fn register_hotkey(_hwnd: isize) -> bool {
 
 /// The Little window's own toolbar: address/search field, "Open in Shunno", theme-aware.
 pub const BAR_HTML: &str = r##"<!DOCTYPE html>
-<html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>
+<html lang="en"><head><meta charset="utf-8"><title>Little Shunno</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>
   :root { --bg:#f0f0f3; --field:#ffffff; --text:#1c2024; --muted:#60646c; --blue:#0062eb; --focus:#0062eb; --border:#d9d9e0; }
   body.dark { --bg:#18191b; --field:#212225; --text:#edeef0; --muted:#b0b4ba; --border:#363a3f; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text);

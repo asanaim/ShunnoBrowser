@@ -543,6 +543,38 @@ def toolbar_marks_pages_that_are_not_secure(b):
     assert not seen()
 
 
+@test
+def toolbar_tabs_work_with_the_keyboard(b):
+    """And say what they are to a screen reader."""
+    t = Toolbar(b)
+    tab = lambda i: {"id": i, "title": f"Page {i}", "url": f"https://a{i}.example/", "favicon": "", "incognito": False, "pinned": False,
+                     "sleeping": False, "playing_audio": False, "muted": False, "group": None}
+    t.show("https://a2.example/", tabs=[tab(1), tab(2), tab(3)], active_tab=1)
+    t.p.wait_for_timeout(350)
+    said = lambda: t.p.evaluate("() => [...document.querySelectorAll('#tabs-container [role=tab]')].map(e => [e.getAttribute('aria-label'), e.getAttribute('aria-selected'), e.tabIndex])")
+    assert said() == [["Page 1", "false", -1], ["Page 2", "true", 0], ["Page 3", "false", -1]], said()
+    assert t.p.evaluate("() => document.getElementById('tabs-container').getAttribute('role')") == "tablist"
+    sent = lambda: t.p.evaluate("() => window.__sent.filter(m => /^(SWITCH|CLOSE)_TAB/.test(m))")
+    t.p.evaluate("() => document.querySelector('#tabs-container [aria-selected=true]').focus()")
+    t.p.keyboard.press("ArrowRight")
+    t.p.keyboard.press("Enter")
+    t.p.keyboard.press("ArrowRight")
+    t.p.keyboard.press("Delete")
+    assert sent() == ["SWITCH_TAB:2", "CLOSE_TAB:0"], sent()
+
+
+@test
+def toolbar_controls_have_names(b):
+    t = Toolbar(b)
+    t.show("https://a.example/")
+    assert t.p.title() == "Shunno"
+    nameless = t.p.evaluate("""() => [...document.querySelectorAll('select, input:not([type=hidden]), textarea')]
+      .filter(e => !(e.labels && e.labels.length) && !e.getAttribute('aria-label') && !e.title && !e.placeholder).map(e => e.id || e.outerHTML.slice(0, 80))""")
+    assert not nameless, nameless
+    t.p.evaluate("() => { askNotice('Shunno started again', 'x'); }")
+    assert t.p.evaluate("() => { const d = document.querySelector('[role=dialog]'); return document.getElementById(d.getAttribute('aria-labelledby')).textContent; }") == "Shunno started again"
+
+
 def main():
     want = sys.argv[1:]
     failed = []
