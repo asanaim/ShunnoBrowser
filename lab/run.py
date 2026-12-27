@@ -124,7 +124,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['upgrade from']
+ONLY=['upgrade from the published']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -488,15 +488,16 @@ if True:
         subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); print('after more than a minute',tabs(bar)); cmd(bar,'WIN_CLOSE'); time.sleep(4); print('closed properly: file there',os.path.exists(APP+'/running'))
     go(f)
     kill()
-    REAL=os.path.abspath('up/ShunnoBrowser.exe'); OLD_COPY=os.path.abspath('up/ShunnoBrowser.old.exe'); UPENV=dict(os.environ,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=ARGS)
-    def published():
+    REAL=os.path.abspath('up/ShunnoBrowser.exe'); OLD_COPY=os.path.abspath('up/ShunnoBrowser.old.exe'); UPENV=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)
+    def published(port=False):
         if not os.path.exists('old.exe'): urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe')
         os.makedirs('up',exist_ok=True)
         for f in(REAL,OLD_COPY):
             for _ in range(20):
                 try: os.path.exists(f) and os.remove(f); break
                 except PermissionError: time.sleep(.5)
-        shutil.copy('old.exe',REAL)
+        b=open('old.exe','rb').read(); sw=b'--disable-features=msWebOOUI,msPdfOOUI'; pt=b'--remote-debugging-port=9222'.ljust(len(sw))
+        open(REAL,'wb').write(b.replace(sw,pt) if port else b)   # the published program; with a port only where its data are read
     def swap(): os.rename(REAL,OLD_COPY); shutil.copy('new.exe',REAL)   # as the published updater does it
     SEE="""(()=>{const s=lastState,g=s.global;return {version:s.version,tabs:s.tabs.map((t,i)=>[t.title.slice(0,24),t.url.replace('http://bench.test:8088',''),!!t.pinned,t.group===undefined?null:t.group,i===s.active_tab]),groups:s.tab_groups.map(x=>[x.id,x.name,x.color,x.collapsed]),theme:g.theme_mode,conc:g.max_concurrent_downloads,engines:g.search_engines.map(x=>x.name),engine:g.active_search_engine,shortcuts:g.quick_shortcuts.map(x=>x.title),toggles:Object.entries(g).filter(x=>typeof x[1]==='boolean').map(x=>x[0]+'='+(x[1]?1:0)).join(' '),passwords:s.passwords.map(x=>[x.origin||x.site||x.host,x.username||x.user]),permissions:s.permissions,downloads:s.downloads.map(d=>[d.file_name,d.status,d.total_bytes,Math.round(d.downloaded_bytes/1048576)+' MB'])}})()"""
     def files():
@@ -510,7 +511,7 @@ if True:
         except Exception as e: return repr(e)
     def f():
         sect('upgrade from the published v2.54.0')
-        kill(); shutil.rmtree(APP,ignore_errors=True); published(); print('profile empty',not os.path.exists(APP))
+        kill(); shutil.rmtree(APP,ignore_errors=True); published(True); print('profile empty',not os.path.exists(APP))
         a=subprocess.Popen([REAL],env=UPENV); wait(); bar=bar_of(); print('toolbar of the old one',bar is not None, bar and bar.evaluate('lastState.version'))
         cmd(bar,'SET_THEME:dark'); cmd(bar,'SET_MAX_CONCURRENT:5'); cmd(bar,'ADD_SEARCH_ENGINE:Lab|'+U+'/w?q=%s'); cmd(bar,'SHORTCUT_SAVE:'+json.dumps(dict(idx=-1,title='Short',url=U+'/w?short')))
         for k in('https_only','download_takeover','vertical_tabs','bookmarks_bar','auto_update'): cmd(bar,'TOGGLE_GLOBAL:'+k)
@@ -545,7 +546,7 @@ if True:
         cmd(bar,'WIN_CLOSE'); time.sleep(5); b=subprocess.Popen([REAL],env=UPENV); wait(); bar=bar_of(); time.sleep(2); again=bar.evaluate(SEE); print('started once more: tabs',len(again['tabs']),'groups',again['groups'],'old exe there',os.path.exists(OLD_COPY),'crash log',log()[-3:])
     go(f)
     def f():
-        sect('upgrade from the published v2.54.0: many tabs, the real switches')
+        sect('many tabs: from the published v2.54.0 to this one')
         W=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://news.ycombinator.com/']
         CLEAN={k:v for k,v in os.environ.items() if not k.startswith('WEBVIEW2')}
         for name,urls,turns in(('1 tab',[U+'/w?m1'],6),('8 tabs',[U+'/w?m1']+W,4),('30 tabs',[U+'/w?m1']+[U+f'/w?m{i}' for i in range(2,17)]+W*2,3)):
