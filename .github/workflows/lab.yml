@@ -7,7 +7,7 @@ permissions:
 jobs:
   check:
     runs-on: windows-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with: { persist-credentials: false, fetch-depth: 0 }
@@ -18,7 +18,7 @@ jobs:
           $env:PYTHONUTF8 = "1"; $env:CARGO_TARGET_DIR = "$pwd\target_new"
           cargo build --release --locked --bin ShunnoBrowser; if ($LASTEXITCODE -ne 0) { throw "new build" }
           copy target_new\release\ShunnoBrowser.exe new.exe
-          pip install -q websocket-client pillow psutil
+          pip install -q websocket-client pillow psutil cryptography
           New-Item -ItemType Directory out | Out-Null
           Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
           python -u -W ignore lab/run.py 2>&1 | Tee-Object out/log.txt

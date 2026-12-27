@@ -160,16 +160,20 @@ pub fn hand_off_to_running_instance(url: Option<&str>) -> bool {
     // It may also be on its way out (restart after an update): once its owning thread has exited
     // the mutex can be taken, and this launch becomes the instance.
     for _ in 0..40 {
-        if send_to_profile(crate::state::profile_id(), url.unwrap_or("")) {
+        let taken = send_to_profile(crate::state::profile_id(), url.unwrap_or(""));
+        // One that took it may still be closing (the versions before 2.56 restart like that after an
+        // update): it is watched a little before this process leaves.
+        const STAYS_MS: u32 = 2000;
+        let w = unsafe { WaitForSingleObject(handle, if taken { STAYS_MS } else { 0 }) };
+        if w == WAIT_OBJECT_0 || w == WAIT_ABANDONED {
+            // Owned now; the handle stays open for the life of the process.
+            return false;
+        }
+        if taken {
             unsafe {
                 let _ = CloseHandle(handle);
             }
             return true;
-        }
-        let w = unsafe { WaitForSingleObject(handle, 0) };
-        if w == WAIT_OBJECT_0 || w == WAIT_ABANDONED {
-            // Owned now; the handle stays open for the life of the process.
-            return false;
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }

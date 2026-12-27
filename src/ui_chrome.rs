@@ -240,6 +240,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .tb:hover { background: var(--input-bg); opacity: 1; }
   .tb:active { transform: scale(0.95); }
   .tb.open { background: var(--input-bg); opacity: 1; }
+  .tb:disabled { opacity: 0.28; background: transparent; transform: none; cursor: default; }
   .tb.marked { color: var(--link); opacity: 1; }
   #btn-bookmark > svg { width: 16px; height: 16px; }
   #btn-downloads > svg { width: 19px; height: 19px; }
@@ -1236,10 +1237,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <div class="nav-group left">
         <!-- One panel with Bookmarks and History. -->
         <button class="tb" id="btn-library" onclick="openBookmarks('bookmarks', this)" title="Bookmarks and History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg></button>
-        <button class="tb" onclick="send('BACK')" title="Back">
+        <button class="tb" id="btn-back" onclick="send('BACK')" title="Back">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
         </button>
-        <button class="tb" onclick="send('FORWARD')" title="Forward">
+        <button class="tb" id="btn-forward" onclick="send('FORWARD')" title="Forward">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </button>
         <button class="tb" id="btn-reload" onclick="send(this.classList.contains('busy') ? 'STOP' : 'RELOAD')" title="Reload (Ctrl+R)">
@@ -4029,6 +4030,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.querySelector('.firefox-capsule').classList.toggle('loading', busy);
     again.classList.toggle('busy', busy);
     again.title = busy ? 'Stop' : 'Reload (Ctrl+R)';
+    document.getElementById('btn-back').disabled = state.can_back === false;
+    document.getElementById('btn-forward').disabled = state.can_forward === false;
 
     // Downloads: always in the toolbar; while some run, a ring shows
     // their combined progress and the badge counts them.

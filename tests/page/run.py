@@ -727,6 +727,20 @@ def the_full_screen_notice_names_the_site(b):
     assert not t.p.evaluate(look)["shown"]
 
 
+@test
+def back_and_forward_are_off_when_there_is_nowhere_to_go(b):
+    t = Toolbar(b)
+    look = "() => ['Back', 'Forward'].map(n => { const e = document.querySelector(`.nav-group button[title=${n}]`); return [e.disabled, getComputedStyle(e).opacity < 0.5]; })"
+    t.show("https://a.example/", can_back=False, can_forward=False)
+    t.p.wait_for_timeout(300)
+    assert t.p.evaluate(look) == [[True, True], [True, True]], t.p.evaluate(look)
+    t.show("https://a.example/", can_back=True, can_forward=False)
+    t.p.wait_for_timeout(300)
+    assert t.p.evaluate(look) == [[False, False], [True, True]], t.p.evaluate(look)
+    t.p.click(".nav-group button[title=Back]")
+    assert "BACK" in t.p.evaluate("() => window.__sent")
+
+
 # Text that would run as script if some place in the toolbar forgot to escape it.
 ATTACKS = [
     """\"'><img src=x onerror=__x(1)>""", "');__x(2);//", "\\');__x(3);//", "&#39;);__x(4);//", "\u2028');__x(5);//", "</script><script>__x(6)</script>",

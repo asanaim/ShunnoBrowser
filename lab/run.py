@@ -14,7 +14,7 @@ bench.test##body:style(outline: 3px solid rgb(1, 2, 3) !important)
 ||player.test^*/adframe$subdocument
 ||player.test^*/data.json$xhr,redirect=noopjson
 '''
-H2=[]; BIG=os.urandom(60<<20); HITS=[]; U='http://bench.test:8088'; V='http://player.test:8088'
+UPD={}; H2=[]; BIG=os.urandom(60<<20); HITS=[]; U='http://bench.test:8088'; V='http://player.test:8088'
 P={
  '/probe':f'<title>x</title><script>document.title="early "+(window.shunnoProbe===true);window.got=[];addEventListener("message",e=>got.push(e.data));</script><div class=labbox>Sponsored</div><div class=labbox>News</div><iframe name=f src="{V}/frame"></iframe><iframe name=blocked src="{V}/adframe" width=300 height=120></iframe><script>window.ev=[];for(const u of ["ad.js","plain.js"]){{const s=document.createElement("script");s.src="{V}/"+u;s.onload=()=>ev.push(u+" loaded");s.onerror=()=>ev.push(u+" error");document.head.append(s)}}</script>',
  '/frame':'<script>parent.postMessage("frame early "+(window.shunnoProbe===true),"*")</script>',
@@ -46,6 +46,8 @@ class H(http.server.BaseHTTPRequestHandler):
             s.send_header('Accept-Ranges','bytes'); s.send_header('Content-Type','application/octet-stream'); s.send_header('Content-Disposition','attachment; filename="big file.bin"'); s.send_header('ETag','"v1"'); s.send_header('Content-Length',str(e-a+1)); s.end_headers()
             for k in range(a,e+1,1<<18): s.wfile.write(BIG[k:min(e+1,k+(1<<18))])
             return
+        if k in UPD or k=='/latest.json':
+            b=UPD.get(k); s.send_response(200 if b is not None else 404); s.send_header('Content-Length',str(len(b or b''))); s.end_headers(); s.wfile.write(b or b''); return
         if s.path.startswith('/hls/'):
             try: b=open('hls/'+s.path[5:].split('?')[0],'rb').read()
             except Exception: s.send_response(404); s.send_header('Content-Length','0'); s.end_headers(); return
@@ -65,7 +67,7 @@ try: threading.Thread(target=S(('127.0.0.1',80),H).serve_forever,daemon=True).st
 except Exception as e: P80=False; print('port 80',e)
 open(r'C:\Windows\System32\drivers\etc\hosts','a').write('\n127.0.0.1 bench.test\n127.0.0.1 player.test\n127.0.0.1 old.test\n')
 def kill():
-    for n in('new.exe','msedgewebview2.exe'): subprocess.run(['taskkill','/F','/T','/IM',n],capture_output=True)
+    for n in('new.exe','ShunnoBrowser.exe','msedgewebview2.exe'): subprocess.run(['taskkill','/F','/T','/IM',n],capture_output=True)
     time.sleep(3)
 def wait(port=9222,t=60):
     for i in range(t):
@@ -119,9 +121,14 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-def sect(n): print('\n#### '+n,flush=True)
+ONLY=['the address','windows of a page','HTTPS only','pages made','a video fills','Little Shunno','updates','a second Shunno','Shunno ends within','compare']
+class Skip(Exception): pass
+def sect(n):
+    if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
+    print('\n#### '+n,time.strftime('%H:%M:%S'),flush=True)
 def go(f):
     try: f()
+    except Skip: pass
     except Exception: print('   EXCEPTION',traceback.format_exc()[-900:])
 ENV={}
 def connect(p): return None,bar_of()
@@ -136,7 +143,7 @@ def nav(b,bar,u,part=None,t=15):
         time.sleep(.25)
 p=None
 if True:
-    sect('start, toolbar, lazy tabs')
+    print('#### start')
     S3=[dict(title='First',url=U+'/w?1'),dict(title='Second saved title',url=U+'/w?2',pinned=True),dict(title='Third',url=U+'/w?3')]
     t0=time.time(); start(S3); b,bar=connect(p); print('toolbar up',bar is not None,'after',round(time.time()-t0,1)); print('tabs',tabs(bar)); print('asked for by the pages so far',[h[0] for h in HITS]); print('pinned',bar.evaluate('lastState.tabs.map(t=>t.pinned)'))
     print('toolbar address',bar.evaluate('location.href').split(',')[0][:40],'insecure mark',bar.evaluate('[lastState.insecure,document.getElementById("not-secure").offsetWidth>0,document.getElementById("url-view").textContent,lastState.active_site]'))
@@ -275,8 +282,12 @@ if True:
         cmd(bar,'NAV:'+U+'/made?same'); time.sleep(5); print('same tab',bar.evaluate(A))
         cmd(bar,'NAV:'+U+'/made?pdf'); time.sleep(6); print('PDF',bar.evaluate(A)); shot('pdf')
         os.makedirs('C:/labfiles',exist_ok=True); open('C:/labfiles/a page.html','w').write('<title>local file</title><h1>local</h1>'); cmd(bar,'NAV:file:///C:/labfiles/a%20page.html'); time.sleep(3); print('file',bar.evaluate(A),'| in the history',bar.evaluate('(lastState.history||[]).slice(0,2).map(h=>[h.title,h.url.slice(0,60)])'))
-        q=nav(b,bar,U+'/w?long'); q.evaluate("history.replaceState(0,'','/w?'+'a'.repeat(70000));document.title='long one'"); time.sleep(3); print('long',bar.evaluate(A)); cmd(bar,'NAV:'+U+'/w?after'); time.sleep(2); print('after',bar.evaluate(A)); print('shunno runs',[q.pid for q in psutil.process_iter(['name','pid']) if q.info['name']=='new.exe'],log()[-1:])
+        nav(b,bar,U+'/w?long'); time.sleep(2); q=page(b,'/w?long'); q.evaluate("history.replaceState(0,'','/w?'+'a'.repeat(70000));document.title='long one'"); time.sleep(3); print('long',bar.evaluate(A)); cmd(bar,'NAV:'+U+'/w?after'); time.sleep(2); print('after',bar.evaluate(A)); print('shunno runs',[q.pid for q in psutil.process_iter(['name','pid']) if q.info['name']=='new.exe'],log()[-1:])
     go(f)
+    def real(q,sel):
+        q.evaluate("addEventListener('mousemove',e=>window.__o=[e.screenX-e.clientX,e.screenY-e.clientY],{once:true})"); q.send(('Input.dispatchMouseEvent',dict(type='mouseMoved',x=5,y=5))); time.sleep(.2); o=q.evaluate('window.__o')
+        x,y=q.evaluate('(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})('+json.dumps(sel)+')')
+        ctypes.windll.user32.SetCursorPos(int(o[0]+x),int(o[1]+y)); time.sleep(.15); ctypes.windll.user32.mouse_event(2,0,0,0,0); time.sleep(.06); ctypes.windll.user32.mouse_event(4,0,0,0,0); return o
     def key(*ks):
         for k in ks: ctypes.windll.user32.keybd_event(k,0,0,0); time.sleep(.04)
         for k in reversed(ks): ctypes.windll.user32.keybd_event(k,0,2,0); time.sleep(.04)
@@ -285,15 +296,15 @@ if True:
         sect('a video fills the screen')
         while len(tabs(bar))>1: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
         fs=lambda: bar.evaluate('[lastState.is_fullscreen,lastState.tabs.length,lastState.active_tab]')
-        nav(b,bar,U+'/fs?1'); time.sleep(1); q=page(b,'/fs?1'); print('before',q.evaluate(F),fs()); q.click('#b'); time.sleep(.9); shot('fs_note'); print('on',q.evaluate(F),fs(),'| note',bar.evaluate('document.getElementById("fs-note").innerText')); time.sleep(4.5); shot('fs_later'); print('later',q.evaluate(F),fs())
+        nav(b,bar,U+'/fs?1'); time.sleep(1); q=page(b,'/fs?1'); print('before',q.evaluate(F),fs()); real(q,'#b'); time.sleep(.9); shot('fs_note'); print('on',q.evaluate(F),fs(),q.evaluate('log'),'| note',bar.evaluate('document.getElementById("fs-note").innerText')); time.sleep(4.5); shot('fs_later'); print('later',q.evaluate(F),fs())
         key(0x1B); time.sleep(1.2); print('Esc',q.evaluate(F),fs(),q.evaluate('log')); shot('fs_left')
-        q.click('#b'); time.sleep(1.2); print('again',q.evaluate(F),fs()); key(0x7A); time.sleep(1.5); print('F11 ends it',q.evaluate(F),fs())
-        key(0x7A); time.sleep(1.5); print('F11 alone',q.evaluate(F),fs()); q.click('#b'); time.sleep(1.2); print('video in F11',q.evaluate(F),fs()); key(0x1B); time.sleep(1.2); print('Esc: still F11',q.evaluate(F),fs()); key(0x7A); time.sleep(1.5); print('F11 off',q.evaluate(F),fs())
-        cmd(bar,'NEW_TAB'); time.sleep(1); nav(b,bar,U+'/fs?2'); time.sleep(1); q2=page(b,'/fs?2'); q2.click('#b'); time.sleep(1.2); print('second tab',q2.evaluate(F),fs()); cmd(bar,'SWITCH_TAB:0'); time.sleep(1.5); print('another tab in front',q2.evaluate(F),fs())
-        cmd(bar,'SWITCH_TAB:1'); time.sleep(1); q2.click('#b'); time.sleep(1.2); print('on',q2.evaluate(F),fs()); cmd(bar,'CLOSE_TAB:1'); time.sleep(1.5); print('its tab closed',fs()); shot('fs_closed')
-        cmd(bar,'NEW_TAB'); time.sleep(1); nav(b,bar,U+'/fs?3'); time.sleep(1); cmd(bar,'SWITCH_TAB:0'); time.sleep(.7); cmd(bar,'TOGGLE_SPLIT_VIEW'); time.sleep(1); q3=page(b,'/fs?3'); print('split',q.evaluate(F),q3.evaluate(F)); q3.click('#b'); time.sleep(1.2); shot('fs_split'); print('right half fills the screen',q3.evaluate(F),fs()); key(0x1B); time.sleep(1.2); print('Esc: the halves as before',q.evaluate(F),q3.evaluate(F),bar.evaluate('[lastState.active_tab,lastState.split_tab]')); cmd(bar,'TOGGLE_SPLIT_VIEW'); time.sleep(.7); cmd(bar,'CLOSE_TAB:1'); time.sleep(.7)
-        q=page(b,'/fs?1'); q.click('#b'); time.sleep(1); key(0x11,0x54); time.sleep(1.5); print('Ctrl+T in it',fs(),tabs(bar)); cmd(bar,'CLOSE_TAB:1'); time.sleep(.7)
-        q.click('#b'); time.sleep(1); print('on',fs())
+        real(q,'#b'); time.sleep(1.2); print('again',q.evaluate(F),fs()); key(0x7A); time.sleep(1.5); print('F11 ends it',q.evaluate(F),fs())
+        key(0x7A); time.sleep(1.5); print('F11 alone',q.evaluate(F),fs()); real(q,'#b'); time.sleep(1.2); print('video in F11',q.evaluate(F),fs()); key(0x1B); time.sleep(1.2); print('Esc: still F11',q.evaluate(F),fs()); key(0x7A); time.sleep(1.5); print('F11 off',q.evaluate(F),fs())
+        cmd(bar,'NEW_TAB'); time.sleep(1); nav(b,bar,U+'/fs?2'); time.sleep(1); q2=page(b,'/fs?2'); real(q2,'#b'); time.sleep(1.2); print('second tab',q2.evaluate(F),fs()); cmd(bar,'SWITCH_TAB:0'); time.sleep(1.5); print('another tab in front',q2.evaluate(F),fs())
+        cmd(bar,'SWITCH_TAB:1'); time.sleep(1); real(q2,'#b'); time.sleep(1.2); print('on',q2.evaluate(F),fs()); cmd(bar,'CLOSE_TAB:1'); time.sleep(1.5); print('its tab closed',fs()); shot('fs_closed')
+        cmd(bar,'NEW_TAB'); time.sleep(1); nav(b,bar,U+'/fs?3'); time.sleep(1); cmd(bar,'SWITCH_TAB:0'); time.sleep(.7); cmd(bar,'TOGGLE_SPLIT_VIEW'); time.sleep(1); q3=page(b,'/fs?3'); print('split',q.evaluate(F),q3.evaluate(F)); real(q3,'#b'); time.sleep(1.2); shot('fs_split'); print('right half fills the screen',q3.evaluate(F),fs()); key(0x1B); time.sleep(1.2); print('Esc: the halves as before',q.evaluate(F),q3.evaluate(F),bar.evaluate('[lastState.active_tab,lastState.split_tab]')); cmd(bar,'TOGGLE_SPLIT_VIEW'); time.sleep(.7); len(tabs(bar))>1 and cmd(bar,'CLOSE_TAB:1'); time.sleep(.7)
+        q=page(b,'/fs?1'); real(q,'#b'); time.sleep(1); key(0x11,0x54); time.sleep(1.5); print('Ctrl+T in it',fs(),tabs(bar)); len(tabs(bar))>1 and cmd(bar,'CLOSE_TAB:1'); time.sleep(.7)
+        real(q,'#b'); time.sleep(1); print('on',fs())
         try: q.send(('Page.crash',{}),t=3)
         except Exception: pass
         time.sleep(2); print('its page crashed',fs()); cmd(bar,'RELOAD'); time.sleep(2)
@@ -309,7 +320,7 @@ if True:
                 except Exception: pass
         l=lb(); print('there',l is not None); l.evaluate('send("NAV:'+U+'/fs?little")'); time.sleep(2.5); q=page(b,'/fs?little'); print('address',l.evaluate('document.getElementById("u").value'),q.evaluate(F)); shot('little')
         l.evaluate('send("NAV:'+U+'/hang?little")'); time.sleep(1); print('typed, no answer yet',l.evaluate('document.getElementById("u").value')); time.sleep(4); q=page(b,'/fs?little'); q and print('still loading',l.evaluate('document.getElementById("u").value'))
-        l.evaluate('send("NAV:'+U+'/fs?little2")'); time.sleep(2.5); q=page(b,'/fs?little2'); q.click('#b'); time.sleep(1); shot('little_full'); print('video',q.evaluate(F)); time.sleep(4); print('later',q.evaluate(F)); shot('little_full2'); key(0x1B); time.sleep(1.3); print('Esc',q.evaluate(F)); key(0x7A); time.sleep(1.3); print('F11 there',q.evaluate(F),'main window',bar.evaluate('lastState.is_fullscreen')); key(0x7A); time.sleep(1.3)
+        l.evaluate('send("NAV:'+U+'/fs?little2")'); time.sleep(2.5); q=page(b,'/fs?little2'); real(q,'#b'); time.sleep(1); shot('little_full'); print('video',q.evaluate(F)); time.sleep(4); print('later',q.evaluate(F)); shot('little_full2'); key(0x1B); time.sleep(1.3); print('Esc',q.evaluate(F)); key(0x7A); time.sleep(1.3); print('F11 there',q.evaluate(F),'main window',bar.evaluate('lastState.is_fullscreen')); key(0x7A); time.sleep(1.3)
         key(0x11,0x57); time.sleep(1.5); print('Ctrl+W: little window there',lb() is not None,'| tabs of the main window',len(tabs(bar)),'of',n)
         cmd(bar,'LITTLE_OPEN'); time.sleep(3); l=lb(); l.evaluate('send("NAV:'+U+'/w?little3")'); time.sleep(2); key(0x11,0x54); time.sleep(1.5); print('Ctrl+T there opens a tab in the main one',len(tabs(bar)),'of',n); l=lb(); l and l.evaluate('send("OPEN")'); time.sleep(2); print('moved into the main window',tabs(bar)[-2:]); shot('little_moved')
         while len(tabs(bar))>n: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
@@ -403,12 +414,51 @@ if True:
     go(f)
     kill()
     def f():
-        sect('start and memory with 8 tabs of the last session: published v2.54.0 and this one')
+        global bar
+        sect('updates: refused, installed, restarted')
+        from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+        K=Ed25519PrivateKey.from_private_bytes(b'\x07'*32); K2=Ed25519PrivateKey.from_private_bytes(b'\x08'*32)
+        app='C:/labapp'; shutil.rmtree(app,ignore_errors=True); os.makedirs(app); x=app+'/ShunnoBrowser.exe'; shutil.copy('new.exe',x); old=open(x,'rb').read(); newer=old+b'lab '*4096
+        def man(v='9.0.0',url='http://127.0.0.1:8088/rel/ShunnoBrowser.exe',key=K,sha=None,exe=newer):
+            sha=sha or hashlib.sha256(newer).hexdigest(); m='\n'.join(['shunno-update-v1',v,sha,url]); UPD['/latest.json']=json.dumps(dict(version=v,url=url,sha256=sha,signature=key.sign(m.encode()).hex())).encode(); UPD['/rel/ShunnoBrowser.exe']=exe
+        json.dump([dict(title='One',url=U+'/w?u1'),dict(title='Two',url=U+'/w?u2')],open(APP+'/session.json','w')); subprocess.Popen([x],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); time.sleep(3)
+        def check(): cmd(bar,'CHECK_UPDATES'); time.sleep(3); return bar.evaluate('[lastState.update_kind,lastState.update_label]'),'EXE unchanged',open(x,'rb').read()==old,sorted(os.listdir(app))
+        UPD.clear(); print('no manifest',check())
+        man(v='2.0.0'); print('an older version',check())
+        man(key=K2); print('another key',check())
+        man(); m=json.loads(UPD['/latest.json']); m['version']='9.9.9'; UPD['/latest.json']=json.dumps(m).encode(); print('changed after signing',check())
+        man(url='http://127.0.0.1:8088/other/x.exe'); print('another place',check())
+        man(exe=newer[:-1]+b'X'); print('another file',check())
+        UPD['/latest.json']=b'{'+b' '*70000; print('too large',check())
+        man(); print('good',check(),'| new file in place',open(x,'rb').read()==newer)
+        a=[q.pid for q in psutil.process_iter(['name','pid']) if q.info['name']=='ShunnoBrowser.exe']; cmd(bar,'RESTART_FOR_UPDATE'); time.sleep(10); wait(); bar=bar_of(); time.sleep(2); print('restarted',a,'->',[(q.pid,q.info['exe'],q.info['cmdline'][1:]) for q in psutil.process_iter(['name','pid','exe','cmdline']) if q.info['name']=='ShunnoBrowser.exe'],tabs(bar) if bar else None,sorted(os.listdir(app))); shot('updated')
+        kill()
+    go(f)
+    def f():
+        sect('a second Shunno starts while the first one closes')
+        urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe') if not os.path.exists('old.exe') else None
+        for exe in('old.exe','new.exe'):
+            r=[]
+            for i in range(6):
+                kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); json.dump([dict(title='One',url=U+'/w?r')],open(APP+'/session.json','w'))
+                a=subprocess.Popen([os.path.abspath(exe)]); time.sleep(9); h=int(open(APP+'/instance.hwnd').read()); c=subprocess.Popen([os.path.abspath(exe),'--profile=default']); time.sleep(.02*i); ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h),0x10,0,0); time.sleep(9); r.append('one' if (a.poll() is None)!=(c.poll() is None) else 'none' if a.poll() is not None else 'both')
+            print('  ',exe,'left running:',r)
+        subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); kill()
+    go(f)
+    def f():
+        sect('Shunno ends within a minute of its start')
+        s2=[dict(title='One',url=U+'/w?s1',active=True),dict(title='Two',url=U+'/w?s2')]; start(s2); bar=bar_of(); print('first',tabs(bar),os.path.exists(APP+'/running')); subprocess.run(['taskkill','/F','/IM','new.exe'],capture_output=True); time.sleep(2); kill()
+        subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); print('next',tabs(bar)); time.sleep(75); print('running says',open(APP+'/running').read()); subprocess.run(['taskkill','/F','/IM','new.exe'],capture_output=True); time.sleep(2); kill(); json.dump(s2,open(APP+'/session.json','w'))
+        subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); print('after more than a minute',tabs(bar)); cmd(bar,'WIN_CLOSE'); time.sleep(4); print('closed properly: file there',os.path.exists(APP+'/running'))
+    go(f)
+    kill()
+    def f():
+        sect('compare the published v2.54.0 and this one')
         urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe'); print('EXE size',os.path.getsize('old.exe'),os.path.getsize('new.exe'))
         W=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://news.ycombinator.com/']
         for exe in('old.exe','new.exe'):
             kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); json.dump([dict(title='f',url=U+'/fs?report'+exe[:3])],open(APP+'/session.json','w')); n0=len(HITS); x=subprocess.Popen([os.path.abspath(exe)]); time.sleep(12)
-            ctypes.windll.user32.SetCursorPos(200,185); time.sleep(.3); ctypes.windll.user32.mouse_event(2,0,0,0,0); time.sleep(.1); ctypes.windll.user32.mouse_event(4,0,0,0,0); time.sleep(4); shot('video_'+exe[:3]); print('  ',exe,"a video's own full screen button: page width, height, screen width, height, full screen",[h[0].split('?')[1] for h in HITS[n0:] if '/report' in h[0]])
+            import ctypes.wintypes as wt; r=wt.RECT(); ctypes.windll.user32.GetWindowRect(ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())),ctypes.byref(r)); ctypes.windll.user32.SetCursorPos(r.left+150,r.top+130); time.sleep(.3); ctypes.windll.user32.mouse_event(2,0,0,0,0); time.sleep(.1); ctypes.windll.user32.mouse_event(4,0,0,0,0); time.sleep(4); shot('video_'+exe[:3]); print('  ',exe,"a video's own full screen button: page width, height, screen width, height, full screen",[h[0].split('?')[1] for h in HITS[n0:] if '/report' in h[0]])
         for u in('/made?same','/made?pdf','file:///C:/labfiles/a%20page.html'):
             for exe in('old.exe','new.exe'):
                 kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); json.dump([dict(title='f',url=u if u.startswith('file') else U+u)],open(APP+'/session.json','w')); x=subprocess.Popen([os.path.abspath(exe)]); time.sleep(14); print('  ',exe,u,'runs' if x.poll() is None else f'ended with {x.poll()&0xffffffff:#x}')

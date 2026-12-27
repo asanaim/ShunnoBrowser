@@ -22,6 +22,8 @@ mod scriptlets;
 mod blocker;
 #[path = "../src/updater.rs"]
 mod updater;
+#[path = "../src/crashlog.rs"]
+mod crashlog;
 #[path = "../src/importer.rs"]
 mod importer;
 #[path = "../src/passwords.rs"]
@@ -2949,6 +2951,9 @@ fn addresses_and_page_messages_come_from_the_engine() {
     for part in ["p.starts(", "p.arrives(None)", "p.arrives(Some(", "p.moved()", "p.ends(", "add_ContentLoading("] {
         assert!(hooks.contains(part), "{part}");
     }
+    // Shunno's own warning (NavigateToString) is not "initiated by the user" for the engine. Pages
+    // cannot open a data: address in a tab.
+    assert!(hooks.contains("by_user.as_bool() || uri.starts_with(\"data:\")"));
     // wry reads a page's address with a parser that refuses blob:, file:/// and very long ones, and
     // ends the program then (http::Request ... unwrap).
     let tab = main.split("\nfn create_tab_webview(").nth(1).unwrap().split("\n}\n").next().unwrap();
@@ -3019,4 +3024,42 @@ fn keys_in_a_small_window_do_not_reach_the_main_one() {
     let full = main.split("Event::UserEvent(AppEvent::ToggleFullscreen(view)) => {").nth(1).unwrap();
     assert!(full.split("last_fs_toggle = ").next().unwrap().contains("elapsed()"));
     assert!(full.split("\n            Event::UserEvent(").next().unwrap().contains("little_full("));
+}
+
+/// A page that ends Shunno as soon as it is there must not do so at every start.
+#[test]
+fn a_start_that_ended_at_once_opens_a_new_tab_next_time() {
+    use crashlog::ended_at_once;
+    assert!(ended_at_once("1000 1000")); // never reached the first minute
+    assert!(ended_at_once("1000 1059"));
+    assert!(!ended_at_once("1000 1060"));
+    assert!(!ended_at_once("1000 90000"));
+    assert!(!ended_at_once("") && !ended_at_once("1000") && !ended_at_once("x y"));
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("let at_once = crashlog::begin("));
+    assert!(main.contains("if restart.again || at_once {"));
+    let end = main.split("if let Event::LoopDestroyed = event {").nth(1).unwrap().split("return;").next().unwrap();
+    assert!(end.contains("crashlog::end();") && main.contains("crashlog::alive();"));
+}
+
+/// Back and Forward say whether there is anywhere to go.
+#[test]
+fn back_and_forward_are_off_when_there_is_nowhere_to_go() {
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("can_back: ") && main.contains("can_forward: ") && main.contains("c.CanGoForward(&mut can)"));
+    assert!(main.contains("add_HistoryChanged("));
+}
+
+/// The published versions start the new EXE after an update and end themselves, without telling it
+/// which process to wait for. Handing over to one that is just closing would leave no Shunno at all.
+#[test]
+fn handing_over_to_a_closing_shunno_is_noticed() {
+    let little = include_str!("../src/little.rs");
+    let hand = little.split("pub fn hand_off_to_running_instance(url: Option<&str>) -> bool {").nth(1).unwrap().split("\n}\n").next().unwrap();
+    let sent = hand.split("let taken = send_to_profile(").nth(1).unwrap().split("std::thread::sleep").next().unwrap();
+    let (wait, leave) = (sent.find("if taken { STAYS_MS } else { 0 }").unwrap(), sent.find("return true;").unwrap());
+    assert!(wait < leave && sent.contains("const STAYS_MS: u32 = 2000;"));
+    let main = include_str!("../src/main.rs");
+    let restart = main.split("cmd == \"RESTART_FOR_UPDATE\" {").nth(1).unwrap().split("} else if cmd").next().unwrap();
+    assert!(restart.contains("--after={}"));
 }

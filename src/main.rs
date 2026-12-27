@@ -959,6 +959,8 @@ struct ChromeSnapshot {
     /// Not encrypted, or its certificate is wrong.
     insecure: bool,
     loading: bool,
+    can_back: bool,
+    can_forward: bool,
     active_zoom: f64,
     active_reader: bool,
     site_data_cleared: bool,
@@ -1334,8 +1336,19 @@ fn can_go_back(webview: &WebView) -> bool {
     unsafe { webview.controller().CoreWebView2().and_then(|c| c.CanGoBack(&mut can)).is_ok() && can.as_bool() }
 }
 
+#[cfg(windows)]
+fn can_go_forward(webview: &WebView) -> bool {
+    use wry::WebViewExtWindows;
+    let mut can = windows::Win32::Foundation::BOOL(0);
+    unsafe { webview.controller().CoreWebView2().and_then(|c| c.CanGoForward(&mut can)).is_ok() && can.as_bool() }
+}
+
 #[cfg(not(windows))]
 fn can_go_back(_webview: &WebView) -> bool {
+    true
+}
+#[cfg(not(windows))]
+fn can_go_forward(_webview: &WebView) -> bool {
     true
 }
 
@@ -2503,6 +2516,16 @@ fn attach_native_webview2_hooks(
             Ok(())
         }));
         let _ = core.add_SourceChanged(&src_handler, &mut src_token);
+        // Back and Forward in the toolbar follow the page's history.
+        let mut hc_token = Default::default();
+        let hc_proxy = proxy.clone();
+        let hc_handler = webview2_com::HistoryChangedEventHandler::create(Box::new(move |sender, _| {
+            if let Some(url) = sender.and_then(|wv| source_of(&wv)) {
+                let _ = hc_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
+            }
+            Ok(())
+        }));
+        let _ = core.add_HistoryChanged(&hc_handler, &mut hc_token);
         // A new document at the same address, too.
         let mut cl_token = Default::default();
         let cl_proxy = proxy.clone();
@@ -2602,17 +2625,18 @@ fn attach_native_webview2_hooks(
             let ns_proxy = proxy.clone();
             let ns_handler = NavigationStartingEventHandler::create(Box::new(move |sender, args| {
                 let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
-                let (mut id, mut by_user, mut stopped) = (0u64, BOOL::default(), BOOL::default());
-                let _ = (args.NavigationId(&mut id), args.IsUserInitiated(&mut by_user), args.Cancel(&mut stopped));
-                place(tab_id, |p| p.starts(id, by_user.as_bool(), stopped.as_bool()));
-                if let Some(url) = source_of(&sender) {
-                    let _ = ns_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
-                }
                 let mut p = windows::core::PWSTR::null();
                 if args.Uri(&mut p).is_err() {
                     return Ok(());
                 }
                 let uri = webview2_com::take_pwstr(p);
+                let (mut id, mut by_user, mut stopped) = (0u64, BOOL::default(), BOOL::default());
+                let _ = (args.NavigationId(&mut id), args.IsUserInitiated(&mut by_user), args.Cancel(&mut stopped));
+                // (Shunno's warning page is a data: address, which no page can open in a tab.)
+                place(tab_id, |p| p.starts(id, by_user.as_bool() || uri.starts_with("data:"), stopped.as_bool()));
+                if let Some(url) = source_of(&sender) {
+                    let _ = ns_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
+                }
                 let host = extract_host(&uri);
                 let pol = state::site_policy_for(&host);
                 TAB_NET_POLICY.with(|m| m.borrow_mut().insert(tab_id, (pol.adblock, !pol.images_enabled)));
@@ -4849,6 +4873,7 @@ fn main() -> wry::Result<()> {
     crashlog::install(BrowserStorage::app_data_dir());
     let wv2_data_dir = BrowserStorage::app_data_dir().join("WebView2");
     let _ = fs::create_dir_all(&wv2_data_dir);
+    let at_once = crashlog::begin(&BrowserStorage::app_data_dir());
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv2_data_dir);
     let mut web_context = WebContext::new(Some(wv2_data_dir.clone()));
 
@@ -5029,8 +5054,8 @@ fn main() -> wry::Result<()> {
     }
 
     let mut initial = initial;
-    if restart.again {
-        // Twice in a row: the page in front may be the reason, so it is not loaded by itself.
+    if restart.again || at_once {
+        // The page in front may be the reason, so it is not loaded by itself.
         initial.iter_mut().for_each(|t| t.active = false);
         initial.insert(0, SavedTab { title: "New Tab".into(), url: "shunno://newtab".into(), active: true, ..Default::default() });
     }
@@ -5316,6 +5341,8 @@ fn main() -> wry::Result<()> {
             split_tab,
             insecure: is_insecure(&active_url),
             loading: active_loading,
+            can_back: tabs.get(active_idx).is_some_and(|t| !t.past.is_empty() || t.webview.get().is_some_and(can_go_back)),
+            can_forward: tabs.get(active_idx).and_then(|t| t.webview.get()).is_some_and(can_go_forward),
             active_site: sanitizer::site_name(&active_host).to_string(),
             active_url,
             active_host,
@@ -5374,6 +5401,7 @@ fn main() -> wry::Result<()> {
             // Shunno is quitting: FFmpeg / yt-dlp runs end now, not after the process is gone.
             downloader::end_all_tools();
             save_history_if_due(None, &history);
+            crashlog::end();
             return;
         }
 
@@ -6086,6 +6114,7 @@ fn main() -> wry::Result<()> {
                 }
                 switch_to!(focused_key);
                 refresh_window_locals!();
+                crashlog::alive();
                 // The open tabs, written when they changed: a crash, a power cut or a Windows restart
                 // costs at most the last minute. Not while windows of the last session are still opening.
                 if RESTORES_PENDING.with(|r| r.get()) == 0 {

@@ -22,3 +22,13 @@ fn lab(t: &str) {
 }
 """
 open(p,'w',encoding='utf8',newline='\n').write(s)
+
+p='src/updater.rs'; s=open(p,encoding='utf8').read()
+import re
+def u(a,b):
+    global s
+    s,n=re.subn(a,b,s); assert n==1,(a,n)
+u(r'UPDATE_PUBLIC_KEY_HEX: &str = "[0-9a-f]+"','UPDATE_PUBLIC_KEY_HEX: &str = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"')
+u(r'MANIFEST_URL: &str = "[^"]+"','MANIFEST_URL: &str = "http://127.0.0.1:8088/latest.json"')
+u(r'ALLOWED_URL_PREFIX: &str = "[^"]+"','ALLOWED_URL_PREFIX: &str = "http://127.0.0.1:8088/rel/"')
+open(p,'w',encoding='utf8',newline='\n').write(s)
