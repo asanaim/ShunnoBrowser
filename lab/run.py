@@ -30,6 +30,7 @@ P={
  '/leave':'<title>leave</title><script>addEventListener("beforeunload",e=>{e.preventDefault();e.returnValue="x"})</script><button id=b style="width:300px;height:80px">x</button>',
  '/made':'<title>made</title><script>const mk=(t,x)=>URL.createObjectURL(new Blob([x],{type:t}));const PDF="%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\\ntrailer<</Root 1 0 R>>";const q=location.search;if(q.includes("same"))setTimeout(()=>location.href=mk("text/html","<title>blob page</title><h1>made here</h1>"),1500);if(q.includes("pdf"))setTimeout(()=>location.href=mk("application/pdf",PDF),1500)</script><button id=b style="width:300px;height:80px" onclick="window.open(mk(\'text/html\',\'<title>blob window</title><h1>made here</h1>\'))">open</button>',
  '/fs':'<title>fs</title><style>#v{width:200px;height:100px;background:#264;color:#fff}</style><button id=b style="width:300px;height:80px" onclick="document.getElementById(\'v\').requestFullscreen()">full</button><div id=v>video</div><script>window.log=[];document.addEventListener("fullscreenchange",()=>log.push(!!document.fullscreenElement));addEventListener("click",()=>{if(location.search.includes("report"))setTimeout(()=>fetch("/report?"+[innerWidth,innerHeight,screen.width,screen.height,!!document.fullscreenElement].join("_")),1500)})</script>',
+ '/login':'<title>login</title><form action="/w"><input name=u id=u autocomplete=username><input name=p id=p type=password><button id=b style="width:200px;height:60px">Sign in</button></form>',
  '/one':'<title>one</title><script>window.mark=1;History.prototype.back=()=>{};history.back=()=>{}</script>one',
  '/two':'<title>two</title><script>window.mark=1;History.prototype.back=()=>{window.stolen=1};history.back=()=>{window.stolen=1}</script>two',
 }
@@ -44,7 +45,9 @@ class H(http.server.BaseHTTPRequestHandler):
             if r: x=r.split('=')[1].split('-'); a=int(x[0]); e=int(x[1]) if x[1] else e; s.send_response(206); s.send_header('Content-Range',f'bytes {a}-{e}/{len(BIG)}')
             else: s.send_response(200)
             s.send_header('Accept-Ranges','bytes'); s.send_header('Content-Type','application/octet-stream'); s.send_header('Content-Disposition','attachment; filename="big file.bin"'); s.send_header('ETag','"v1"'); s.send_header('Content-Length',str(e-a+1)); s.end_headers()
-            for k in range(a,e+1,1<<18): s.wfile.write(BIG[k:min(e+1,k+(1<<18))])
+            for k in range(a,e+1,1<<18):
+                if 'drip' in s.path and not UPD.get('fast'): time.sleep(.45)
+                s.wfile.write(BIG[k:min(e+1,k+(1<<18))])
             return
         if k in UPD or k=='/latest.json':
             b=UPD.get(k); s.send_response(200 if b is not None else 404); s.send_header('Content-Length',str(len(b or b''))); s.end_headers(); s.wfile.write(b or b''); return
@@ -121,7 +124,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=None
+ONLY=['upgrade from']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -485,6 +488,77 @@ if True:
         subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait(); bar=bar_of(); print('after more than a minute',tabs(bar)); cmd(bar,'WIN_CLOSE'); time.sleep(4); print('closed properly: file there',os.path.exists(APP+'/running'))
     go(f)
     kill()
+    REAL=os.path.abspath('up/ShunnoBrowser.exe'); OLD_COPY=os.path.abspath('up/ShunnoBrowser.old.exe'); UPENV=dict(os.environ,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=ARGS)
+    def published():
+        if not os.path.exists('old.exe'): urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe')
+        os.makedirs('up',exist_ok=True)
+        for f in(REAL,OLD_COPY):
+            for _ in range(20):
+                try: os.path.exists(f) and os.remove(f); break
+                except PermissionError: time.sleep(.5)
+        shutil.copy('old.exe',REAL)
+    def swap(): os.rename(REAL,OLD_COPY); shutil.copy('new.exe',REAL)   # as the published updater does it
+    SEE="""(()=>{const s=lastState,g=s.global;return {version:s.version,tabs:s.tabs.map((t,i)=>[t.title.slice(0,24),t.url.replace('http://bench.test:8088',''),!!t.pinned,t.group===undefined?null:t.group,i===s.active_tab]),groups:s.tab_groups.map(x=>[x.id,x.name,x.color,x.collapsed]),theme:g.theme_mode,conc:g.max_concurrent_downloads,engines:g.search_engines.map(x=>x.name),engine:g.active_search_engine,shortcuts:g.quick_shortcuts.map(x=>x.title),toggles:Object.entries(g).filter(x=>typeof x[1]==='boolean').map(x=>x[0]+'='+(x[1]?1:0)).join(' '),passwords:s.passwords.map(x=>[x.origin||x.site||x.host,x.username||x.user]),permissions:s.permissions,downloads:s.downloads.map(d=>[d.file_name,d.status,d.total_bytes,Math.round(d.downloaded_bytes/1048576)+' MB'])}})()"""
+    def files():
+        r={}
+        for f in('bookmarks.json','history.json','session.json','tab_groups.json','site_policies.json','permissions.json','downloads_queue.json'):
+            try: v=json.load(open(APP+'/'+f,encoding='utf8')); r[f]=len(v)
+            except Exception as e: r[f]=type(e).__name__
+        return r
+    def bm():
+        try: return [(b['title'],b['folder'],b['url'][22:]) for b in json.load(open(APP+'/bookmarks.json',encoding='utf8'))]
+        except Exception as e: return repr(e)
+    def f():
+        sect('upgrade from the published v2.54.0')
+        kill(); shutil.rmtree(APP,ignore_errors=True); published(); print('profile empty',not os.path.exists(APP))
+        a=subprocess.Popen([REAL],env=UPENV); wait(); bar=bar_of(); print('toolbar of the old one',bar is not None, bar and bar.evaluate('lastState.version'))
+        cmd(bar,'SET_THEME:dark'); cmd(bar,'SET_MAX_CONCURRENT:5'); cmd(bar,'ADD_SEARCH_ENGINE:Lab|'+U+'/w?q=%s'); cmd(bar,'SHORTCUT_SAVE:'+json.dumps(dict(idx=-1,title='Short',url=U+'/w?short')))
+        for k in('https_only','download_takeover','vertical_tabs','bookmarks_bar','auto_update'): cmd(bar,'TOGGLE_GLOBAL:'+k)
+        cmd(bar,'FILTERS_USER_SAVE:bench.test##.labbox\n||player.test^*/plain.js$script'); time.sleep(1)
+        cmd(bar,'PERM_SET:'+U+'|camera|block'); cmd(bar,'PERM_SET:'+V+'|notifications|allow')
+        q=nav(None,bar,U+'/w?up1'); time.sleep(1); cmd(bar,'ADD_BOOKMARK:Work'); cmd(bar,'BOOKMARK_SAVE:'+json.dumps(dict(orig_url='',url=U+'/w?bm2',title='Second',folder='Favorites')))
+        for i in range(2,5): cmd(bar,'NEW_TAB'); time.sleep(1.2); nav(None,bar,U+f'/w?up{i}'); time.sleep(.6)
+        for i in range(8): nav(None,bar,U+f'/w?h{i%3}'); time.sleep(.3)
+        for i in range(3): cmd(bar,'ZOOM_IN'); time.sleep(.3)
+        cmd(bar,'TAB_GROUP_NEW:1'); time.sleep(.5); cmd(bar,'GROUP_EDIT:1|'+json.dumps(dict(name='Bank',color='#30D158'))); time.sleep(.3); cmd(bar,'TAB_GROUP_ADD:2|1'); time.sleep(.5); cmd(bar,'TOGGLE_PIN_TAB:3'); time.sleep(.8)
+        try:
+            cmd(bar,'NEW_TAB'); time.sleep(1.2); q=nav(None,bar,U+'/login'); q.evaluate("u.value='naim';p.value='lab-word-1';for(const x of [u,p]){x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}))}"); q.click('#b'); time.sleep(2); print('offer to save',bar.evaluate('!!lastState.pw_offer')); cmd(bar,'PW_SAVE'); time.sleep(1.5)
+        except Exception as e: print('login',repr(e)[:150])
+        q=nav(None,bar,U+'/dl'); time.sleep(1); cmd(bar,'ENQUEUE_DL:8|'+U+'/file/drip.bin?t=1'); time.sleep(4)
+        d=bar.evaluate('lastState.downloads.map(d=>[d.id,d.status])'); print('download',d); [cmd(bar,f'DL_PAUSE:{x[0]}') for x in d]; time.sleep(2); cmd(bar,'STATE_FULL'); time.sleep(1)
+        before=bar.evaluate(SEE); print('BEFORE',json.dumps(before)); shot('up_old'); print('files',files(),bm())
+        q0=open(APP+'/downloads_queue.json',encoding='utf8').read() if os.path.exists(APP+'/downloads_queue.json') else ''; print('queue of the old one says',q0[:60].replace('\n',' '),'| cookie in it',('sid=1' in q0))
+        swap(); t0=time.time(); c=subprocess.Popen([REAL,'--profile=default'],env=UPENV); cmd(bar,'WIN_CLOSE')
+        while a.poll() is None and time.time()-t0<30: time.sleep(.02)
+        print('old one ended after',round(time.time()-t0,2),'s'); time.sleep(4); wait(); bar=bar_of(); time.sleep(2); print('new one runs',c.poll() is None,'toolbar',bar is not None)
+        cmd(bar,'STATE_FULL'); time.sleep(1); after=bar.evaluate(SEE); print('AFTER ',json.dumps(after)); shot('up_new'); print('files',files(),bm())
+        for k in before:
+            if before[k]!=after[k]: print('   differs:',k,json.dumps(before[k])[:700],'->',json.dumps(after[k])[:900])
+        print('my rules kept',repr(open(APP+'/filters/user.txt',encoding='utf8').read()),'| old exe still there',os.path.exists(OLD_COPY)); print('history',bar.evaluate('typeof historyData!=="undefined"?historyData.length:null'),[h['url'][22:] for h in json.load(open(APP+'/history.json',encoding='utf8'))][:14])
+        i=next((i for i,t in enumerate(after['tabs']) if t[1]=='/w?h1'),0); cmd(bar,f'SWITCH_TAB:{i}'); time.sleep(2.5); print('zoom of the site',bar.evaluate('[lastState.active_url,lastState.active_zoom]'))
+        q=nav(None,bar,U+'/probe'); time.sleep(3); print('my rule works',q.evaluate('[...document.querySelectorAll(".labbox")].map(e=>getComputedStyle(e).display)'))
+        d=bar.evaluate('lastState.downloads.map(d=>[d.id,d.status])'); UPD['fast']=b'1'; [cmd(bar,f'DL_RESUME:{x[0]}') for x in d]
+        for _ in range(40):
+            time.sleep(.5); d=bar.evaluate('lastState.downloads.map(d=>[d.status,d.saved_path,d.error_message])')
+            if d and d[0][0] in('COMPLETED','FAILED'): break
+        print('download goes on',d,'content right',[hashlib.sha256(open(x[1],'rb').read()).digest()==hashlib.sha256(BIG).digest() for x in d if x[1] and os.path.exists(x[1])]); UPD.pop('fast',None)
+        cmd(bar,'WIN_CLOSE'); time.sleep(5); b=subprocess.Popen([REAL],env=UPENV); wait(); bar=bar_of(); time.sleep(2); again=bar.evaluate(SEE); print('started once more: tabs',len(again['tabs']),'groups',again['groups'],'old exe there',os.path.exists(OLD_COPY),'crash log',log()[-3:])
+    go(f)
+    def f():
+        sect('upgrade from the published v2.54.0: many tabs, the real switches')
+        W=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://news.ycombinator.com/']
+        CLEAN={k:v for k,v in os.environ.items() if not k.startswith('WEBVIEW2')}
+        for name,urls,turns in(('1 tab',[U+'/w?m1'],6),('8 tabs',[U+'/w?m1']+W,4),('30 tabs',[U+'/w?m1']+[U+f'/w?m{i}' for i in range(2,17)]+W*2,3)):
+            r=[]
+            for i in range(turns):
+                kill(); shutil.rmtree(APP,ignore_errors=True); os.makedirs(APP,exist_ok=True); published(); json.dump(BASE,open(APP+'/global_settings.json','w')); json.dump([dict(title='t',url=u) for u in urls],open(APP+'/session.json','w'))
+                a=subprocess.Popen([REAL],env=CLEAN); time.sleep(12 if len(urls)==1 else 25); h=int(open(APP+'/instance.hwnd').read()); swap(); n0=len(HITS)
+                t0=time.time(); c=subprocess.Popen([REAL,'--profile=default'],env=CLEAN); time.sleep(.03*i); ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h),0x10,0,0)
+                while a.poll() is None and time.time()-t0<40: time.sleep(.02)
+                t1=time.time()-t0; time.sleep(9); seen=[x[1]-t0 for x in HITS[n0:] if '/w?m1' in x[0]]; r.append(['new one runs' if c.poll() is None else 'NONE LEFT','old ended after',round(t1,2),'first page after',round(seen[0],2) if seen else None])
+            print('  ',name); [print('     ',x) for x in r]
+        kill()
+    go(f)
     def f():
         sect('compare the published v2.54.0 and this one')
         urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe'); print('EXE size',os.path.getsize('old.exe'),os.path.getsize('new.exe'))
