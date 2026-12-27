@@ -3334,8 +3334,8 @@ fn create_tab_webview(
         })
         .with_navigation_handler(move |nav_url| {
             match https_guard::global().decide(tab_id, &nav_url) {
-                https_guard::Decision::Upgrade(secure) => {
-                    let _ = nav_proxy.send_event(AppEvent::NavigateTab(tab_id, secure));
+                https_guard::Decision::Upgrade(to) | https_guard::Decision::Continue(to) => {
+                    let _ = nav_proxy.send_event(AppEvent::NavigateTab(tab_id, to));
                     return false;
                 }
                 https_guard::Decision::Interstitial(insecure) => {

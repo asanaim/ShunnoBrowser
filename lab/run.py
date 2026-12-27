@@ -74,6 +74,7 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(s,*a): pass
 class S(http.server.ThreadingHTTPServer): daemon_threads=True; request_queue_size=128; handle_error=lambda s,*a:None
 threading.Thread(target=S(('127.0.0.1',8088),H).serve_forever,daemon=True).start()
+for n in('W3SVC','http'): subprocess.run(['net','stop',n,'/y'],capture_output=True)
 try: threading.Thread(target=S(('127.0.0.1',80),H).serve_forever,daemon=True).start(); P80=True
 except Exception as e: P80=False; print('port 80',e)
 open(r'C:\Windows\System32\drivers\etc\hosts','a').write('\n127.0.0.1 bench.test\n127.0.0.1 player.test\n127.0.0.1 old.test\n')
@@ -132,7 +133,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['files sent to a site']
+ONLY=['HTTPS only','files sent to a site','upgrade from the published']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -276,7 +277,7 @@ if True:
         sect('HTTPS only')
         A='[lastState.active_url.slice(0,70),lastState.loading,lastState.insecure,lastState.tabs[lastState.active_tab].title]'
         print('port 80',P80,'on',bar.evaluate('lastState.global.https_only')); nav(b,bar,U+'/w?before'); time.sleep(1)
-        cmd(bar,'NAV:http://old.test/w?old'); 
+        cmd(bar,'NAV:http://old.test/w?old#part-2'); 
         for w in(.3,1,3,4): time.sleep(w); print('  ',w,bar.evaluate(A))
         shot('warning'); g=[x for x in allpages() if not x.url.startswith('http')]
         for x in g:
@@ -284,7 +285,7 @@ if True:
             except Exception as e: t=str(e)[:60]
             print('   view',x.url[:40],repr(t))
         w=next((x for x in g if 'no secure connection' in (x.evaluate('document.body?document.body.innerText:""') or '')),None)
-        if w: w.click('.ghost'); time.sleep(2.5); print('went on',bar.evaluate(A)); cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A)); cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A))
+        if w: w.click('.ghost'); time.sleep(2.5); print('went on',bar.evaluate(A)); q=page(b,'/w?old'); print('the site sees',q and q.evaluate('[location.href,document.title,history.length]')); print('in the history',[(h['title'],h['url']) for h in json.load(open(APP+'/history.json',encoding='utf8'))][:3] if not time.sleep(6) else 0); shot('went_on'); cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A)); cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A))
     go(f)
     def f():
         sect('pages made by a page, a local file, a very long address')
@@ -511,7 +512,7 @@ if True:
         os.makedirs('C:/labfiles',exist_ok=True); A='C:\\labfiles\\small one.txt'; B='C:\\labfiles\\big one.bin'; open(A,'w').write('hello '*2000)
         with open(B,'wb') as x: [x.write(os.urandom(1<<20)) for _ in range(300)]
         sha=lambda p: hashlib.sha256(open(p,'rb').read()).hexdigest()[:16]
-        start([dict(title='up',url=U+'/up',active=True),dict(title='two',url=U+'/w?two')]); bar=bar_of(); alive=lambda: sum(q.info['name']=='new.exe' for q in psutil.process_iter(['name']))
+        kill(); os.path.exists(APP+'/running') and os.remove(APP+'/running'); start([dict(title='up',url=U+'/up',active=True),dict(title='two',url=U+'/w?two')]); bar=bar_of(); print(tabs(bar)); alive=lambda: sum(q.info['name']=='new.exe' for q in psutil.process_iter(['name']))
         def ask():
             q=page(None,'/up'); real(q,'#f'); h=dialog(); return q,h
         def seen(q,n,t=60):
@@ -569,8 +570,8 @@ if True:
         for i in range(3): cmd(bar,'ZOOM_IN'); time.sleep(.3)
         cmd(bar,'TAB_GROUP_NEW:1'); time.sleep(.5); cmd(bar,'GROUP_EDIT:1|'+json.dumps(dict(name='Bank',color='#30D158'))); time.sleep(.3); cmd(bar,'TAB_GROUP_ADD:2|1'); time.sleep(.5); cmd(bar,'TOGGLE_PIN_TAB:3'); time.sleep(.8)
         try:
-            cmd(bar,'NEW_TAB'); time.sleep(1.2); q=nav(None,bar,U+'/login'); q.evaluate("u.value='naim';p.value='lab-word-1';for(const x of [u,p]){x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}))}"); q.click('#b'); time.sleep(2); print('offer to save',bar.evaluate('!!lastState.pw_offer')); cmd(bar,'PW_SAVE'); time.sleep(1.5)
-        except Exception as e: print('login',repr(e)[:150])
+            cmd(bar,'NEW_TAB'); time.sleep(1.2); q=nav(None,bar,U+'/login'); time.sleep(1); q=page(None,'/login'); q.evaluate("const U=document.getElementById('u'),W=document.getElementById('p');U.value='naim';W.value='lab-word-1';for(const x of [U,W]){x.dispatchEvent(new Event('input',{bubbles:true}));x.dispatchEvent(new Event('change',{bubbles:true}))}"); q.click('#b'); time.sleep(2); print('offer to save',bar.evaluate('!!lastState.pw_offer')); cmd(bar,'PW_SAVE'); time.sleep(1.5)
+        except Exception as e: print('login',repr(e)[:150],tabs(bar))
         q=nav(None,bar,U+'/dl'); time.sleep(1); cmd(bar,'ENQUEUE_DL:8|'+U+'/file/drip.bin?t=1'); time.sleep(4)
         d=bar.evaluate('lastState.downloads.map(d=>[d.id,d.status])'); print('download',d); [cmd(bar,f'DL_PAUSE:{x[0]}') for x in d]; time.sleep(2); cmd(bar,'STATE_FULL'); time.sleep(1)
         before=bar.evaluate(SEE); print('BEFORE',json.dumps(before)); shot('up_old'); print('files',files(),bm())

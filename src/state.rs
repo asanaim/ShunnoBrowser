@@ -211,6 +211,11 @@ pub fn note_visit(history: &mut Vec<HistoryEntry>, url: &str, title: &str, now: 
     history.truncate(HISTORY_CAP);
 }
 
+/// Versions before 2.56 wrote a visit several times. Newest first: the newest of a run stays.
+pub fn join_repeats(history: &mut Vec<HistoryEntry>) {
+    history.dedup_by(|older, kept| older.url == kept.url && kept.visited_at.saturating_sub(older.visited_at) <= SAME_VISIT_SECS);
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedTab {
     pub title: String,
@@ -1050,7 +1055,9 @@ impl BrowserStorage {
 
     pub fn load_history() -> Vec<HistoryEntry> {
         let path = Self::app_data_dir().join("history.json");
-        load_json(&path).unwrap_or_default()
+        let mut h: Vec<HistoryEntry> = load_json(&path).unwrap_or_default();
+        join_repeats(&mut h);
+        h
     }
 
     pub fn save_history(history: &[HistoryEntry]) {

@@ -237,11 +237,25 @@ fn test_https_only_guard() {
     assert!(matches!(g.decide(4, "http://bank.example.com/#shunno-allow-http-0123456789abcdef"), Decision::Upgrade(_)));
     let _ = g.on_navigation_done(4, true, false);
     let link = g.issue_allow_link("http://nossl.example.net/x").unwrap();
-    assert_eq!(g.decide(5, &link), Decision::Allow);
+    // The mark is Shunno's own: the page opens at its address without it (address bar, history, the site).
+    assert_eq!(g.decide(5, &link), Decision::Continue("http://nossl.example.net/x".into()));
+    assert_eq!(g.decide(5, "http://nossl.example.net/x"), Decision::Allow);
     assert_eq!(g.decide(5, "http://nossl.example.net/other"), Decision::Allow, "host stays allowed for the session");
-    // Replaying the same nonce for a different host grants nothing.
-    let other = link.replace("nossl.example.net", "bank.example.com");
+    // The link is good once, and for nothing but its own site.
+    assert_eq!(g.decide(5, &link), Decision::Allow, "used up: the site is allowed anyway");
+    let link = g.issue_allow_link("http://nossl2.example.net/x").unwrap();
+    let other = link.replace("nossl2.example.net", "bank.example.com");
     assert!(matches!(g.decide(6, &other), Decision::Upgrade(_)));
+    assert!(matches!(g.decide(7, &link), Decision::Upgrade(_)), "used up by the wrong site");
+    // The place the address names is kept; a mark that a page made up is not.
+    let link = g.issue_allow_link("http://docs.example.net/a?b=1#part-2").unwrap();
+    assert_eq!(g.decide(8, &link), Decision::Continue("http://docs.example.net/a?b=1#part-2".into()));
+    let link = g.issue_allow_link("http://made.example.net/a#shunno-allow-http-00").unwrap();
+    assert_eq!(g.decide(9, &link), Decision::Continue("http://made.example.net/a".into()));
+    // Switched off while the warning is on screen: the link still opens the page without the mark.
+    let link = g.issue_allow_link("http://late.example.net/").unwrap();
+    g.set_enabled(false);
+    assert_eq!(g.decide(10, &link), Decision::Continue("http://late.example.net/".into()));
 
     let html = https_guard::interstitial_html("http://a.example/<x>", "http://a.example/#shunno-allow-http-1");
     assert!(html.contains("a.example") && !html.contains("<x>"));
@@ -1967,6 +1981,24 @@ fn b64(s: &str) -> String {
         }
     }
     o
+}
+
+/// Until v2.55.0 a visit was written several times (load, title, address): what is on the PC from then
+/// is read as one visit too.
+#[test]
+fn repeats_written_by_older_versions_are_read_as_one_visit() {
+    let e = |url: &str, title: &str, at: u64| state::HistoryEntry { title: title.into(), url: url.into(), visited_at: at };
+    let mut h = vec![
+        e("https://a.example/", "A", 9_000),
+        e("https://a.example/", "https://a.example/", 8_990),
+        e("https://b.example/", "B", 8_000),
+        e("https://a.example/", "A", 7_990),
+        e("https://a.example/", "A", 1_000), // much earlier: a visit of its own
+    ];
+    state::join_repeats(&mut h);
+    let left: Vec<(&str, u64)> = h.iter().map(|x| (x.title.as_str(), x.visited_at)).collect();
+    assert_eq!(left, [("A", 9_000), ("B", 8_000), ("A", 7_990), ("A", 1_000)]);
+    assert!(include_str!("../src/state.rs").split("pub fn load_history()").nth(1).unwrap().split("\n    }\n").next().unwrap().contains("join_repeats(&mut h);"));
 }
 
 /// uBlock Origin's lists hold parts for other browsers between `!#if` and `!#endif`. The engine takes

@@ -22,6 +22,8 @@ pub enum Decision {
     Allow,
     /// Cancel this navigation and load the https URL instead.
     Upgrade(String),
+    /// Cancel and load this address: the user chose on the warning page to go on without encryption.
+    Continue(String),
     /// Cancel and show the warning page for this http URL.
     Interstitial(String),
 }
@@ -30,7 +32,7 @@ pub enum Decision {
 pub struct HttpsGuard {
     enabled: AtomicBool,
     allowed_hosts: Mutex<HashSet<String>>,
-    nonces: Mutex<HashMap<String, String>>,          // nonce -> host
+    nonces: Mutex<HashMap<String, String>>,          // nonce -> the address to go on to
     // (tab id, host) -> when we upgraded it. Per tab: two tabs opening the same http site at once
     // must not read each other's upgrade as a redirect loop.
     in_flight_hosts: Mutex<HashMap<(usize, String), Instant>>,
@@ -51,14 +53,30 @@ impl HttpsGuard {
         self.enabled.load(Ordering::Relaxed)
     }
 
+    /// The link of the warning page: what it stands for, once and only for its own site. The address
+    /// comes from here, so the mark reaches neither the address bar and the history nor the site.
+    fn consent(&self, link: &Url) -> Option<String> {
+        let nonce = link.fragment()?.strip_prefix(ALLOW_MARK)?;
+        let to = self.nonces.lock().ok()?.remove(nonce)?;
+        let host = Url::parse(&to).ok()?.host_str()?.to_ascii_lowercase();
+        if link.host_str()?.to_ascii_lowercase() != host {
+            return None;
+        }
+        self.allowed_hosts.lock().ok()?.insert(host);
+        Some(to)
+    }
+
     /// Decide what to do with a top-level navigation in `tab_id`.
     pub fn decide(&self, tab_id: usize, raw: &str) -> Decision {
-        if !self.is_enabled() {
-            return Decision::Allow;
-        }
         let Ok(mut u) = Url::parse(raw) else {
             return Decision::Allow;
         };
+        if let Some(to) = self.consent(&u) {
+            return Decision::Continue(to);
+        }
+        if !self.is_enabled() {
+            return Decision::Allow;
+        }
         if u.scheme() != "http" || !is_public_http_url(raw) {
             return Decision::Allow;
         }
@@ -68,20 +86,6 @@ impl HttpsGuard {
         }
         let host = u.host_str().unwrap_or("").to_ascii_lowercase();
 
-        if let Some(nonce) = u.fragment().and_then(|f| f.strip_prefix(ALLOW_MARK)) {
-            let granted = self
-                .nonces
-                .lock()
-                .ok()
-                .and_then(|mut n| n.remove(nonce))
-                .is_some_and(|h| h == host);
-            if granted {
-                if let Ok(mut a) = self.allowed_hosts.lock() {
-                    a.insert(host);
-                }
-                return Decision::Allow;
-            }
-        }
         if self.allowed_hosts.lock().map(|a| a.contains(&host)).unwrap_or(false) {
             return Decision::Allow;
         }
@@ -138,10 +142,11 @@ impl HttpsGuard {
 
     /// One-time permission for the user to continue to `http_url` over plain http.
     pub fn issue_allow_link(&self, http_url: &str) -> Option<String> {
-        let mut u = Url::parse(http_url).ok()?;
-        let host = u.host_str()?.to_ascii_lowercase();
+        let to = strip_allow_mark(http_url);
+        let mut u = Url::parse(&to).ok()?;
+        u.host_str()?;
         let nonce = format!("{:016x}{:016x}", rand::random::<u64>(), rand::random::<u64>());
-        self.nonces.lock().ok()?.insert(nonce.clone(), host);
+        self.nonces.lock().ok()?.insert(nonce.clone(), to);
         u.set_fragment(Some(&format!("{}{}", ALLOW_MARK, nonce)));
         Some(u.to_string())
     }
