@@ -1182,6 +1182,12 @@
   }, true);
 
   entry('PeekOn', (on) => { peekOn = !!on; });
+  // A link opened with the middle button or Ctrl opens behind this page.
+  const behind = (e) => {
+    if (e.isTrusted && !e.shiftKey && (e.button === 1 || (e.button === 0 && e.ctrlKey)) && e.composedPath().some(n => n.localName === 'a' && n.href)) postSecure('BEHIND');
+  };
+  document.addEventListener('click', behind, true);
+  document.addEventListener('auxclick', behind, true);
   // Peek (Arc): Shift+click a link previews it in a floating panel instead of a new window.
   document.addEventListener('click', (e) => {
     if (!e.isTrusted || !peekOn || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.button !== 0) return;

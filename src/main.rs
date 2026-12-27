@@ -268,6 +268,8 @@ struct NewWindow {
     id: u64,
     url: String,
     clicked: bool,
+    /// Asked for with Ctrl held: the page stays in front.
+    behind: bool,
     args: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2NewWindowRequestedEventArgs,
     deferral: webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Deferral,
 }
@@ -286,6 +288,8 @@ thread_local! {
     static ADOPT_WINDOW: std::cell::RefCell<Option<NewWindow>> = const { std::cell::RefCell::new(None) };
 }
 thread_local! {
+    /// A page's link was clicked with the middle button or with Ctrl: (tab, when).
+    static OPEN_BEHIND: std::cell::Cell<Option<(usize, std::time::Instant)>> = const { std::cell::Cell::new(None) };
     /// Tab -> the tab whose page opened it: where the user goes back to when it closes itself.
     static OPENERS: std::cell::RefCell<HashMap<usize, usize>> = std::cell::RefCell::new(HashMap::new());
 }
@@ -2160,8 +2164,8 @@ fn engine_message(text: &str) {
     #[cfg(windows)]
     unsafe {
         use windows::core::{w, HSTRING};
-        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-        MessageBoxW(None, &HSTRING::from(text), w!("Shunno Browser"), MB_OK | MB_ICONERROR);
+        use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST};
+        MessageBoxW(None, &HSTRING::from(text), w!("Shunno Browser"), MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST);
     }
     #[cfg(not(windows))]
     eprintln!("{text}");
@@ -2287,6 +2291,7 @@ fn attach_native_webview2_hooks(
         // 0a2. Windows a page wants to open, and pages that close themselves.
         {
             use webview2_com::{NewWindowRequestedEventHandler, WindowCloseRequestedEventHandler};
+            use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VIRTUAL_KEY, VK_CONTROL, VK_SHIFT};
             let nw_proxy = proxy.clone();
             let nw_handler = NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -2298,7 +2303,9 @@ fn attach_native_webview2_hooks(
                 let _ = args.IsUserInitiated(&mut clicked);
                 let Ok(deferral) = args.GetDeferral() else { return Ok(()) };
                 let id = PERM_NEXT_ID.fetch_add(1, Ordering::Relaxed);
-                NEW_WINDOWS.with(|w| w.borrow_mut().push(NewWindow { id, url, clicked: clicked.as_bool(), args, deferral }));
+                let held = |k: VIRTUAL_KEY| GetAsyncKeyState(k.0 as i32) < 0;
+                let behind = held(VK_CONTROL) && !held(VK_SHIFT);
+                NEW_WINDOWS.with(|w| w.borrow_mut().push(NewWindow { id, url, clicked: clicked.as_bool(), behind, args, deferral }));
                 let _ = nw_proxy.send_event(AppEvent::NewWindow(id, tab_id));
                 Ok(())
             }));
@@ -5302,9 +5309,10 @@ fn main() -> wry::Result<()> {
             }};
         }
 
-        // A new tab in front of the others, opened by the page or part of the browser with id `$opener`.
+        // A new tab opened by the page or part of the browser with id `$opener`; `$behind`: the tab in
+        // front stays there.
         macro_rules! open_tab {
-            ($url:expr, $private:expr, $opener:expr) => {{
+            ($url:expr, $private:expr, $opener:expr, $behind:expr) => {{
                 let (url, private): (String, bool) = ($url, $private);
                 let pol = site_policies.get(&extract_host(&url)).cloned().unwrap_or_default();
                 let tid = next_tab_id.fetch_add(1, Ordering::SeqCst);
@@ -5326,7 +5334,9 @@ fn main() -> wry::Result<()> {
                         past: Vec::new(),
                         webview: TabView(Some(wv)),
                     });
-                    active_tab_idx = tabs.len() - 1;
+                    if !$behind {
+                        active_tab_idx = tabs.len() - 1;
+                    }
                     layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                 }
             }};
@@ -6673,6 +6683,7 @@ fn main() -> wry::Result<()> {
                     return;
                 }
                 let private = is_private_view(&tabs, opener_id);
+                let behind = w.behind || OPEN_BEHIND.with(|b| b.take()).is_some_and(|(t, at)| t == opener_id && at.elapsed() < Duration::from_secs(1));
                 let origin = match from_little {
                     Some(u) => passwords::origin_of(&u),
                     None => tab_origin(&tabs, opener_id).map(|(o, _)| o),
@@ -6686,13 +6697,13 @@ fn main() -> wry::Result<()> {
                         if stripped {
                             // A link with tracking parameters: opened without them, as an ordinary tab.
                             drop(w);
-                            open_tab!(clean, private, opener_id);
+                            open_tab!(clean, private, opener_id, behind);
                         } else {
                             // The page gets this tab as its window: they can talk (sign in, payment,
                             // bank confirmation), and it can close itself.
                             let url = if w.url.is_empty() { "about:blank".to_string() } else { w.url.clone() };
                             ADOPT_WINDOW.with(|a| *a.borrow_mut() = Some(w));
-                            open_tab!(url, private, opener_id);
+                            open_tab!(url, private, opener_id, behind);
                             ADOPT_WINDOW.with(|a| a.borrow_mut().take()); // the tab could not be made
                         }
                     }
@@ -6755,7 +6766,7 @@ fn main() -> wry::Result<()> {
                 let opener_private = is_private_view(&tabs, opener_id);
                 if popup_url.starts_with("http") || (opener_id == 0 && popup_url.starts_with("file:///")) {
                     // file:/// only from outside (Explorer, the command line), never from a page.
-                    open_tab!(sanitize_url(&popup_url, &global_settings), opener_private, opener_id);
+                    open_tab!(sanitize_url(&popup_url, &global_settings), opener_private, opener_id, false);
                 }
                 push_chrome_state(
                     &window,
@@ -7022,6 +7033,9 @@ fn main() -> wry::Result<()> {
                         }
                         None => blocker::global().set_notice("That element cannot be hidden with a rule.".to_string()),
                     }
+                    return;
+                } else if msg == "BEHIND" {
+                    OPEN_BEHIND.with(|b| b.set(Some((tab_id, std::time::Instant::now()))));
                     return;
                 } else if msg == "PICK_DONE" {
                     pending_picks.remove(&tab_id);

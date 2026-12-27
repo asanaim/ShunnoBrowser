@@ -324,6 +324,22 @@ def pages_cannot_call_what_the_browser_calls(b):
 
 
 @test
+def links_opened_with_ctrl_or_the_middle_button_stay_behind(b):
+    g = Page(b, "<!doctype html><title>t</title><body><a href='https://n.example/' target=_blank id=a style='display:block;height:40px'><b>link</b></a><p id=p>text</p></body>")
+    g.wait(100)
+    g.p.click("#a b", button="middle")
+    g.p.click("#a b", modifiers=["Control"])
+    g.wait(100)
+    assert g.said("BEHIND") == ["BEHIND"] * 2, g.log
+    g.p.click("#a b")
+    g.p.click("#a b", modifiers=["Control", "Shift"])
+    g.p.click("#p", modifiers=["Control"])
+    g.p.evaluate("() => document.getElementById('a').dispatchEvent(new MouseEvent('click', { ctrlKey: true, bubbles: true }))")
+    g.wait(100)
+    assert g.said("BEHIND") == ["BEHIND"] * 2, g.log
+
+
+@test
 def frames_carry_only_what_works_in_them(b):
     """A frame has no channel to the browser, so the download button there could only disappoint."""
     g = Page(b, "<!doctype html><title>t</title><body><iframe id=f srcdoc='<video style=\"width:300px;height:200px\"></video>' style='width:400px;height:300px;border:0;position:absolute;left:0;top:0'></iframe></body>")

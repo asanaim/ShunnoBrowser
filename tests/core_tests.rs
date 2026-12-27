@@ -2695,3 +2695,12 @@ fn cookies_and_cache_can_be_cleared() {
     let h = main.split("cmd == \"CLEAR_ALL_SITE_DATA\" {").nth(1).unwrap().split("} else if").next().unwrap();
     assert!(h.contains("COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE") && h.contains("COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE") && h.contains("&chrome_wv"));
 }
+
+/// Ctrl+click and the middle button open a tab without leaving the page, as in every browser.
+#[test]
+fn a_link_can_open_behind_the_page() {
+    let main = include_str!("../src/main.rs");
+    let nw = main.split("Event::UserEvent(AppEvent::NewWindow(id, opener_id)) => {").nth(1).unwrap().split("AppEvent::CloseSelf(tab_id)").next().unwrap();
+    assert!(nw.contains("let behind = w.behind ||") && nw.matches(", behind);").count() == 2);
+    assert!(main.contains("if !$behind {\n                        active_tab_idx = tabs.len() - 1;"));
+}

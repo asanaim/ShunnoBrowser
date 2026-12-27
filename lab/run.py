@@ -9,10 +9,10 @@ RULES='''bench.test##+js(set-constant, shunnoProbe, true)
 player.test##+js(set-constant, shunnoProbe, true)
 bench.test##.labbox:has-text(Sponsored)
 bench.test##body:style(outline: 3px solid rgb(1, 2, 3) !important)
-||player.test:8088/ad.js$script,redirect=noopjs
-||player.test:8088/plain.js$script
-||player.test:8088/adframe$subdocument
-||player.test:8088/data.json$xhr,redirect=noopjson
+||player.test^*/ad.js$script,redirect=noopjs
+||player.test^*/plain.js$script
+||player.test^*/adframe$subdocument
+||player.test^*/data.json$xhr,redirect=noopjson
 '''
 HITS=[]; U='http://bench.test:8088'; V='http://player.test:8088'
 P={
@@ -22,6 +22,7 @@ P={
  '/quick':'<title>q</title><script>document.title=(window.shunnoProbe===true)?"yes":"no"</script>',
  '/pop':f'<title>pop</title><script>window.msgs=[];addEventListener("message",e=>msgs.push(e.data));window.auto=window.open("{U}/w?auto")===null</script><button id=b style="width:300px;height:80px" onclick="window.w=window.open(\'{U}/child\')">open</button>',
  '/child':'<title>child</title><script>window.hasOpener=!!opener;if(opener){opener.postMessage("hello from child","*")}setTimeout(()=>close(),3500)</script>child',
+ '/links':f'<title>links</title><a id=a href="{U}/w?mid" style="display:block;height:60px">middle</a><a id=c href="{U}/w?ctrl" style="display:block;height:60px">ctrl</a><a id=t target=_blank href="{U}/w?front" style="display:block;height:60px">plain</a>',
  '/one':'<title>one</title><script>window.mark=1;History.prototype.back=()=>{};history.back=()=>{}</script>one',
  '/two':'<title>two</title><script>window.mark=1;History.prototype.back=()=>{window.stolen=1};history.back=()=>{window.stolen=1}</script>two',
 }
@@ -73,9 +74,9 @@ class T:
         if 'exceptionDetails' in r: raise RuntimeError(r['exceptionDetails'].get('exception',{}).get('description','?')[:200])
         return r['result'].get('value')
     def title(s): return s.evaluate('document.title')
-    def click(s,sel):
+    def click(s,sel,button='left',mod=0):
         x,y=s.evaluate('(q=>{const r=document.querySelector(q).getBoundingClientRect();return [r.left+r.width/2,r.top+r.height/2]})('+json.dumps(sel)+')')
-        m=dict(x=x,y=y,button='left',clickCount=1); s.send(('Input.dispatchMouseEvent',dict(m,type='mousePressed')),('Input.dispatchMouseEvent',dict(m,type='mouseReleased')))
+        m=dict(x=x,y=y,button=button,clickCount=1,modifiers=mod); s.send(('Input.dispatchMouseEvent',dict(m,type='mousePressed')),('Input.dispatchMouseEvent',dict(m,type='mouseReleased')))
 def allpages(b=None): return [T(t) for t in targets() if t['type'] in('page','iframe','webview')]
 def bar_of(b=None,t=20):
     for _ in range(t*2):
@@ -159,6 +160,24 @@ if True:
         if pr: 
             cmd(bar,f"PERM_DECIDE:{pr.get('id')}|allow"); time.sleep(3); print('allowed:',tabs(bar)); 
         print('page scripts in a pop-up:',[ (x.url[:40],x.evaluate('typeof chrome.webview')) for x in allpages(b) if 'w?auto' in x.url])
+    go(f)
+    def f():
+        sect('links behind the page')
+        q=nav(b,bar,U+'/links'); q.click('#a','middle'); time.sleep(2); print('middle button',tabs(bar)[-2:],'front',[t[0] for t in tabs(bar) if t[2]])
+        q=page(b,'/links'); q.click('#c','left',2); time.sleep(2); print('Ctrl+click',tabs(bar)[-2:],'front',[t[0] for t in tabs(bar) if t[2]])
+        q=page(b,'/links'); q.click('#t'); time.sleep(2); print('plain click',tabs(bar)[-2:],'front',[t[0] for t in tabs(bar) if t[2]])
+        while len(tabs(bar))>4: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
+    go(f)
+    def f():
+        sect('YouTube in the real browser')
+        q=nav(b,bar,'https://www.youtube.com/','youtube.com',20); time.sleep(6); q=page(b,'youtube.com'); print('home',q.title(),q.url[:60]); 
+        q.evaluate("(()=>{const a=document.createElement('a');a.href='/watch?v=aqz-KE-bpKQ';document.body.append(a);a.click()})()"); time.sleep(3); 
+        for i in range(10):
+            time.sleep(5); q=page(b,'youtube.com')
+            r=q.evaluate("""(()=>{const v=document.querySelector('video'),e=document.querySelector('ytd-enforcement-message-view-model');return [location.pathname+location.search,v?[Math.round(v.currentTime*10)/10,v.paused,v.readyState]:null,'wall',!!(e&&e.offsetParent),'error',(document.querySelector('.ytp-error')||{}).innerText||'', 'ad',!!document.querySelector('.ad-showing')]})()""")
+            print('   ',i*5+8,'s',r)
+        shot('youtube')
+        print('blocked in this session',bar.evaluate('lastState.blocked_count'))
     go(f)
     def f():
         sect('Back, Forward, Reload against a page that replaces them; F5 in the toolbar')
