@@ -299,6 +299,8 @@ pub const BAR_HTML: &str = r##"<!DOCTYPE html>
   button:active { transform:scale(.95); }
   .ghost { background:transparent; color:var(--muted); padding:0 10px; font-size:20px; font-weight:400; line-height:1; }
   .ghost:hover { background:var(--border); color:var(--text); }
+  #not-secure { font-size:12px; font-weight:600; color:#b7272c; white-space:nowrap; }
+  body.dark #not-secure { color:#ff9592; }
   /* Permission request: a pill that slides in beside the address, instead of a dialog. */
   .perm { display:none; align-items:center; gap:6px; height:30px; padding:0 4px 0 10px; border-radius:9999px;
     background:rgba(0,98,235,.10); font-size:12px; white-space:nowrap; max-width:60%; animation:pin .22s cubic-bezier(.2,.8,.2,1) both; }
@@ -311,14 +313,21 @@ pub const BAR_HTML: &str = r##"<!DOCTYPE html>
 </style></head><body>
 <div class="bar">
   <button class="ghost" title="Back" onclick="send('BACK')">&#8249;</button>
-  <input id="u" placeholder="Search or enter address" spellcheck="false"
+  <span id="not-secure" style="display:none" title="This page is not encrypted, or its certificate is wrong. Others on the way can read and change it: type no password here.">Not secure</span>
+  <input id="u" placeholder="Search or enter address" aria-label="Search or enter address" spellcheck="false"
     onkeydown="if(event.key==='Enter'){send('NAV:'+this.value);this.blur();} if(event.key==='Escape'){send('CLOSE');}">
   <div class="perm" id="perm"></div>
   <button class="open" title="Move this page into the main Shunno window" onclick="send('OPEN')">Open in Shunno</button>
 </div>
 <script>
   function send(m){ window.ipc.postMessage(m); }
-  window.__setUrl = function(u){ const i=document.getElementById('u'); if (document.activeElement!==i) i.value = (u==='about:blank') ? '' : u; };
+  // `bad`: not encrypted, or a wrong certificate. The caret may still be in the field while the page
+  // has the keyboard: the address shown is the page's all the same.
+  window.__setUrl = function(u, bad){
+    const i = document.getElementById('u');
+    if (document.activeElement !== i || !document.hasFocus()) i.value = (u==='about:blank') ? '' : u;
+    document.getElementById('not-secure').style.display = bad ? '' : 'none';
+  };
   window.__setDark = function(d){ document.body.classList.toggle('dark', !!d); };
   window.__perm = function(o){
     const el = document.getElementById('perm');

@@ -9,9 +9,10 @@ RULES='''bench.test##+js(set-constant, shunnoProbe, true)
 player.test##+js(set-constant, shunnoProbe, true)
 bench.test##.labbox:has-text(Sponsored)
 bench.test##body:style(outline: 3px solid rgb(1, 2, 3) !important)
-||player.test/ad.js$script,redirect=noopjs
-||player.test/plain.js$script
-||player.test/adframe$subdocument
+||player.test:8088/ad.js$script,redirect=noopjs
+||player.test:8088/plain.js$script
+||player.test:8088/adframe$subdocument
+||player.test:8088/data.json$xhr,redirect=noopjson
 '''
 HITS=[]; U='http://bench.test:8088'; V='http://player.test:8088'
 P={
@@ -28,6 +29,7 @@ class H(http.server.BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
     def do_GET(s):
         HITS.append((s.headers.get('Host','').split(':')[0]+s.path,time.time())); k=s.path.split('?')[0]
+        if 'slow' in s.path: time.sleep(.3)
         b=P.get(k); ct='text/html'
         if b is None: b=('<title>page '+s.path+'</title><h1>'+s.path+'</h1>') if k=='/w' else 'x'; 
         if k.endswith('.js'): b='window.realAd=1;'; ct='application/javascript'
@@ -125,6 +127,18 @@ if True:
             if 'player.test' in fr.url or 'chrome-error' in fr.url:
                 try: print('   frame',fr.t['type'],fr.url[:60],'|',repr(fr.evaluate('document.body?document.body.innerText.slice(0,80):null')))
                 except Exception as e: print('   frame',fr.url[:60],str(e)[:80])
+        for v in('fast','slow'):
+            r=[]
+            for i in range(6):
+                q.evaluate("""([v,n])=>{window.got=[];const f=document.createElement('iframe');f.src=n+'/frame?'+v+Math.random();document.body.append(f)}""",[v,V]); time.sleep(1.2); r+=q.evaluate('got')
+            print('   frames added later,',v,r)
+        nav(b,bar,U+'/w?between'); 
+        q=nav(b,bar,U+'/probe?slowframe'); 
+        r=[]
+        for i in range(6):
+            cmd(bar,'NAV:about:blank' if False else 'NAV:'+U+f'/w?b{i}'); time.sleep(1.2); q=nav(b,bar,U+f'/probe?{i}'); time.sleep(1.5); r+=q.evaluate('got')
+        print('   first frame of each new page',r)
+        print('   fetch of a replaced file',q.evaluate("""fetch('%s/data.json').then(r=>r.text().then(t=>[r.status,t])).catch(e=>String(e))"""%V))
         yes=no=0
         for i in range(40):
             cmd(bar,'NAV:'+(U if i%2 else V)+f'/quick?{i}')
@@ -163,6 +177,10 @@ if True:
         time.sleep(12); print('engine list before',count(),'shunno',bar.evaluate('lastState.history.length')); cmd(bar,'CLEAR_HISTORY'); time.sleep(12); print('after',count(),'shunno',bar.evaluate('lastState.history.length'))
     go(f)
     def f():
+        sect('cookies and cache')
+        q=nav(b,bar,U+'/w?cookie'); q.evaluate("document.cookie='a=1;max-age=9999';localStorage.x=1"); print('before',q.evaluate('[document.cookie,localStorage.x]')); cmd(bar,'CLEAR_ALL_SITE_DATA'); time.sleep(4); q=nav(b,bar,U+'/w?cookie2'); print('after',q.evaluate('[document.cookie,localStorage.x||null]'))
+    go(f)
+    def f():
         sect('certificate')
         q=nav(b,bar,'https://expired.badssl.com/','badssl',10); time.sleep(4); 
         for x in allpages(b): print('   ',x.url[:60])
@@ -197,7 +215,13 @@ if True:
         for _ in range(4):
             time.sleep(4); print('   ',round(time.time()-t0),'s:',[(q.pid,(q.info['cmdline'] or [])[1:]) for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='new.exe'],'engine processes',len([1 for q in psutil.process_iter(['name']) if q.info['name']=='msedgewebview2.exe']),'| log',log()[-3:])
         shot('engine_gone'); wait(); me2=[q for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='new.exe']; print('new shunno',[(q.pid,q.info['cmdline'][1:]) for q in me2],'after',round(time.time()-t0,1)); print('log',log()[-4:])
-        b,bar=connect(p); time.sleep(3); print('tabs back',tabs(bar)); print('told',bar.evaluate('document.getElementById("ask-card")?document.getElementById("ask-card").innerText.slice(0,200):null')); shot('after_crash')
+        b,bar=connect(p); time.sleep(3); print('tabs back',tabs(bar),'loaded',[h[0] for h in HITS][-2:]); print('told',bar.evaluate('document.getElementById("ask-card")?document.getElementById("ask-card").innerText.slice(0,200):null')); shot('after_crash')
+        for n in(2,3):
+            print('--- killed again, within a minute:',n)
+            for q in [q for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='msedgewebview2.exe' and not any('--type=' in a for a in q.info['cmdline'] or [])]: q.kill()
+            time.sleep(12); print('   ',[(q.info['cmdline'] or [])[1:] for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='new.exe'],'log',log()[-1:]); shot(f'killed{n}')
+            bar=bar_of(t=8); print('   tabs',tabs(bar) if bar else None)
+        kill(); start(None); bar=bar_of(); print('started by hand:',tabs(bar) if bar else None)
     go(f)
     def f():
         sect('tools')

@@ -336,7 +336,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .tab[data-narrow] .tab-title, .tab[data-narrow] .tab-audio { display: none; }
   .tab[data-narrow] .tab-close { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; pointer-events: none; background: var(--surface-solid); }
   .tab[data-narrow].active .tab-close { opacity: 1; pointer-events: auto; }
-  .tab[data-narrow].active .tab-close ~ .tab-fav, .tab[data-narrow].active > .tab-fav, .tab[data-narrow].active > .tab-logo { visibility: hidden; }
+  .tab[data-narrow].active:not(.pinned) > :is(.tab-fav, .tab-logo) { visibility: hidden; }
 
   .tab-add {
     border: none; background: rgba(128, 128, 128, 0.14); color: var(--link); font-weight: 600;
@@ -1419,12 +1419,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <section class="ss" id="ss-tabs"><h2>Tabs</h2>
               <div class="sg" id="sg-tabs"></div>
               <div class="sg">
-              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" aria-label="Unload background tabs after" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" aria-label="Free the memory of unused tabs after" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
               <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" aria-label="Close unused tabs after" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
               </div>
             </section>
             <section class="ss" id="ss-privacy"><h2>Privacy</h2>
               <div class="sg" id="sg-privacy"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Cookies and cache</b><i>Everything websites have stored on this PC</i></div><button class="sb red" onclick="askConfirm('Clear cookies and cache?', 'You will be signed out of every website. Bookmarks, history and passwords stay.', 'Clear').then(ok => { if (ok) { send('CLEAR_ALL_SITE_DATA'); this.textContent = 'Cleared'; } })">Clear…</button></div></div>
             </section>
             <section class="ss" id="ss-passwords"><h2>Passwords</h2>
               <div class="sg" id="sg-passwords"></div>
@@ -1452,7 +1453,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div class="sfoot cb-notice" id="cb-notice" style="display:none"></div>
               <div class="sg">
               <div class="sr"><div class="sr-t"><b>Update lists automatically</b></div><button class="switch" id="cb-auto" role="switch" aria-label="Update lists automatically" onclick="this.classList.toggle('on'); send('FILTER_AUTO:' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>
-              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" aria-label="Update lists every" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
+              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" aria-label="Check every" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
               </div>
               <div id="cb-lists"></div>
               <div class="sh">My rules <span id="cb-user-count"></span></div>
@@ -1902,7 +1903,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const letter = (Array.from((title || host || '?').trim())[0] || '?').toUpperCase();
     let h = 0;
     for (const c of host || title || '?') h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    return `<span class="${cls || 'site-ic'}" style="background:hsl(${h % 360},52%,50%)">${escapeHtml(letter)}</span>`;
+    return `<span class="${cls || 'site-ic'}" aria-hidden="true" style="background:hsl(${h % 360},52%,50%)">${escapeHtml(letter)}</span>`;
   }
   function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return url; } }
   function bookmarkCurrentPage() {
@@ -2655,6 +2656,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       } else if (el.classList.contains('is-new')) {
         el.classList.toggle('active', idx === activeIdx);
         el.classList.toggle('incognito', !!t.incognito);
+        el.classList.toggle('pinned', !!t.pinned);
       }
 
       el.draggable = true;

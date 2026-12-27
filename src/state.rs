@@ -213,6 +213,9 @@ pub struct SavedTab {
     pub url: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pinned: bool,
+    /// The tab in front in its window.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
     /// Tab group id (see tab_groups.json), if the tab was in a group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<u32>,
@@ -223,6 +226,34 @@ pub struct SavedTab {
 
 fn is_zero(v: &u32) -> bool {
     *v == 0
+}
+
+/// Which of a window's saved tabs was in front.
+pub fn front_tab(tabs: &[SavedTab]) -> usize {
+    tabs.iter().position(|t| t.active).unwrap_or(0)
+}
+
+/// What a Shunno tells the one it starts in its place.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Restart {
+    /// `--after=<process id>`: wait until this one has ended.
+    pub after: Option<u32>,
+    /// `--crashed`: its web engine stopped.
+    pub crashed: bool,
+    /// `--crashed-again`: after less than a minute.
+    pub again: bool,
+}
+
+pub fn restart_args(args: impl Iterator<Item = String>) -> Restart {
+    let mut r = Restart::default();
+    for a in args {
+        if let Some(pid) = a.strip_prefix("--after=") {
+            r.after = pid.parse().ok();
+        }
+        r.again |= a == "--crashed-again";
+        r.crashed |= a == "--crashed" || a == "--crashed-again";
+    }
+    r
 }
 
 /// Split a saved session into windows, in window order (window 0 first). Empty windows are dropped.

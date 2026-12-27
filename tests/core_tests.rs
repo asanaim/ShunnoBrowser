@@ -2477,11 +2477,15 @@ fn popups_become_tabs_that_keep_their_opener() {
 /// Tabs come back after a crash as well as after a normal end, pinned ones pinned.
 #[test]
 fn a_saved_session_keeps_titles_and_pins() {
-    let t = state::SavedTab { title: "A".into(), url: "https://a.example/".into(), pinned: true, ..Default::default() };
+    let t = state::SavedTab { title: "A".into(), url: "https://a.example/".into(), pinned: true, active: true, ..Default::default() };
     let json = serde_json::to_string(&t).unwrap();
     assert_eq!(serde_json::from_str::<state::SavedTab>(&json).unwrap(), t);
     let old: state::SavedTab = serde_json::from_str(r#"{"title":"B","url":"https://b.example/"}"#).unwrap();
-    assert!(!old.pinned);
+    assert!(!old.pinned && !old.active);
+    // The tab that was in front comes back in front.
+    assert_eq!(state::front_tab(&[old.clone(), t.clone(), old.clone()]), 1);
+    assert_eq!(state::front_tab(&[old.clone(), old.clone()]), 0);
+    assert_eq!(state::front_tab(&[]), 0);
     let main = include_str!("../src/main.rs");
     let tick = main.split("Event::UserEvent(AppEvent::SleepCheck) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::ToggleFullscreen)").next().unwrap();
     assert!(tick.contains("save_session(&open)"), "written every minute when it changed, not only when Shunno is closed");
@@ -2498,6 +2502,15 @@ fn engine_failures_are_noticed() {
     assert!(!h.contains(".Source("), "no page address goes into the log");
     // Every kind of view: tabs, both toolbars, Little Shunno's bar.
     assert!(main.matches("watch_engine(").count() >= 5);
+    // The next Shunno waits for this one to be gone. Until then the profile is taken: it would hand
+    // over to the one that is ending, and none would be left.
+    let args = |a: &str| state::restart_args(a.split(' ').map(str::to_string));
+    assert_eq!(args("--profile=default --after=4711 --crashed"), state::Restart { after: Some(4711), crashed: true, again: false });
+    assert_eq!(args("--after=4711 --crashed-again"), state::Restart { after: Some(4711), crashed: true, again: true });
+    assert_eq!(args("--after=x https://a.example/?--crashed"), state::Restart::default());
+    assert!(main.find("wait_for_process(pid);").unwrap() < main.find("little::hand_off_to_running_instance(").unwrap());
+    assert_eq!(main.matches("--after={}").count(), 2, "after a crash and after an update");
+    assert!(main.contains("wry::webview_version()"), "a missing engine is said, not left as a window that never opens");
     // The toolbar's page asks for its state when it has loaded, at the start and after a failure.
     assert!(include_str!("../src/ui_chrome.rs").contains("send('REFRESH_UI')"));
     // Back, Forward and Reload are the engine's own: a page could redefine history.back(), and a
@@ -2546,7 +2559,7 @@ fn the_address_bar_knows_whose_page_it_is() {
     }
     // A page the user went on to although its certificate is wrong is marked too.
     let main = include_str!("../src/main.rs");
-    assert!(main.contains("add_ServerCertificateErrorDetected(") && main.contains("insecure: sanitizer::is_unencrypted(&active_url) ||"));
+    assert!(main.contains("add_ServerCertificateErrorDetected(") && main.contains("insecure: is_insecure(&active_url),"));
 }
 
 /// yt-dlp and FFmpeg read files that strangers made, and sites change: Shunno's own copies follow
@@ -2671,4 +2684,14 @@ fn style_text_and_action_rules_reach_the_page() {
     );
     assert!(e.cosmetic("https://shop.example/", &["a".into()], &[], false).actions.is_empty(), "once per page");
     assert!(include_str!("../src/main.rs").contains("if !c.css.is_empty() || !c.generic || !c.actions.is_empty() {"));
+}
+
+/// Cookies and stored files of every site can be deleted in one go, not only a site at a time.
+#[test]
+fn cookies_and_cache_can_be_cleared() {
+    let main = include_str!("../src/main.rs");
+    let ui = include_str!("../src/ui_chrome.rs");
+    assert!(ui.contains("send('CLEAR_ALL_SITE_DATA')"));
+    let h = main.split("cmd == \"CLEAR_ALL_SITE_DATA\" {").nth(1).unwrap().split("} else if").next().unwrap();
+    assert!(h.contains("COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE") && h.contains("COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE") && h.contains("&chrome_wv"));
 }

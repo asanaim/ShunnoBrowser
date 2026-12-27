@@ -2146,22 +2146,40 @@ fn watch_engine(webview: &WebView, whose: &'static str, toolbar_of: Option<u64>,
 #[cfg(not(windows))]
 fn watch_engine(_webview: &WebView, _whose: &'static str, _toolbar_of: Option<u64>, _proxy: EventLoopProxy<AppEvent>) {}
 
-/// Given to the Shunno that starts in place of one whose web engine ended.
-const AFTER_CRASH_ARG: &str = "--after-crash";
+/// Did this page come without encryption, or from a site with a wrong certificate?
+fn is_insecure(url: &str) -> bool {
+    sanitizer::is_unencrypted(url) || CERT_ERRORS.with(|c| c.borrow().contains(&extract_host(url)))
+}
 
-/// The engine ended right after the start: a plain Windows message, since nothing else can be drawn.
-fn engine_gone_message() {
+fn show_in_little_bar(bar: &WebView, url: &str) {
+    let _ = bar.evaluate_script(&format!("window.__setUrl({}, {})", serde_json::json!(url), is_insecure(url)));
+}
+
+/// Without the web engine nothing can be drawn: a plain Windows message.
+fn engine_message(text: &str) {
     #[cfg(windows)]
     unsafe {
-        use windows::core::w;
+        use windows::core::{w, HSTRING};
         use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-        MessageBoxW(
-            None,
-            w!("The web engine Shunno runs on (Microsoft Edge WebView2) stopped right after the start.\n\nYour tabs are saved. Restart Windows and try again; if it goes on, repair \"Microsoft Edge WebView2 Runtime\" in Windows Settings, Apps."),
-            w!("Shunno Browser"),
-            MB_OK | MB_ICONERROR,
-        );
+        MessageBoxW(None, &HSTRING::from(text), w!("Shunno Browser"), MB_OK | MB_ICONERROR);
     }
+    #[cfg(not(windows))]
+    eprintln!("{text}");
+}
+
+/// Waits, ten seconds at most, until the process has ended.
+fn wait_for_process(pid: u32) {
+    #[cfg(windows)]
+    unsafe {
+        use windows::Win32::Foundation::CloseHandle;
+        use windows::Win32::System::Threading::{OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE};
+        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+            WaitForSingleObject(h, 10_000);
+            let _ = CloseHandle(h);
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = pid;
 }
 
 /// For the pages Shunno is made of (its toolbars): they stay the page they were made with, open no
@@ -4506,6 +4524,10 @@ fn main() -> wry::Result<()> {
             &BrowserStorage::load_profiles(),
         ));
     }
+    let restart = state::restart_args(std::env::args());
+    if let Some(pid) = restart.after {
+        wait_for_process(pid);
+    }
     if little::hand_off_to_running_instance(start_url.as_deref()) {
         return Ok(());
     }
@@ -4562,28 +4584,48 @@ fn main() -> wry::Result<()> {
         .build(&event_loop)
         .unwrap();
 
-    let chrome_proxy = proxy.clone();
-    #[allow(unused_mut)]
-    let mut chrome_builder = WebViewBuilder::new_as_child(&window);
-    #[cfg(windows)]
-    {
-        // Must match the tab web views' arguments: they share one WebView2 environment.
-        use wry::WebViewBuilderExtWindows;
-        chrome_builder = chrome_builder.with_additional_browser_args(state::browser_args(global_settings.force_dark_pages));
-    }
-    let chrome_builder = lock_own_page(chrome_builder);
-    let mut chrome_wv = chrome_builder
-        .with_web_context(&mut web_context)
-        .with_bounds(Rect {
-            position: LogicalPosition::new(0.0, 0.0).into(),
-            size: LogicalSize::new(1240.0, CHROME_BAR_HEIGHT).into(),
-        })
-        .with_transparent(true)
-        .with_html(ui_chrome::chrome_html())
-        .with_ipc_handler(move |req| {
-            let _ = chrome_proxy.send_event(AppEvent::ChromeIpcW(1, req.body().clone()));
-        })
-        .build()?;
+    let mut tries = 0;
+    let mut chrome_wv = loop {
+        let chrome_proxy = proxy.clone();
+        #[allow(unused_mut)]
+        let mut chrome_builder = WebViewBuilder::new_as_child(&window);
+        #[cfg(windows)]
+        {
+            // Must match the tab web views' arguments: they share one WebView2 environment.
+            use wry::WebViewBuilderExtWindows;
+            chrome_builder = chrome_builder.with_additional_browser_args(state::browser_args(global_settings.force_dark_pages));
+        }
+        let chrome_builder = lock_own_page(chrome_builder);
+        let built = chrome_builder
+            .with_web_context(&mut web_context)
+            .with_bounds(Rect {
+                position: LogicalPosition::new(0.0, 0.0).into(),
+                size: LogicalSize::new(1240.0, CHROME_BAR_HEIGHT).into(),
+            })
+            .with_transparent(true)
+            .with_html(ui_chrome::chrome_html())
+            .with_ipc_handler(move |req| {
+                let _ = chrome_proxy.send_event(AppEvent::ChromeIpcW(1, req.body().clone()));
+            })
+            .build();
+        match built {
+            Ok(wv) => break wv,
+            // The engine of a Shunno that has just ended can hold the profile folder a little longer.
+            Err(_) if tries < 10 && wry::webview_version().is_ok() => {
+                tries += 1;
+                std::thread::sleep(Duration::from_millis(500));
+            }
+            Err(e) => {
+                crashlog::write("start", &format!("the web engine did not start: {e}"));
+                engine_message(if wry::webview_version().is_ok() {
+                    "The web engine Shunno runs on (Microsoft Edge WebView2) did not start.\n\nRestart Windows and try again. If it goes on, repair \"Microsoft Edge WebView2 Runtime\" in Windows Settings, Apps."
+                } else {
+                    "Shunno needs the Microsoft Edge WebView2 Runtime, which is part of Windows 11 but missing on this PC.\n\nInstall it from https://developer.microsoft.com/microsoft-edge/webview2/ and start Shunno again."
+                });
+                return Err(e);
+            }
+        }
+    };
 
     install_native_win32_window_features(&window, &chrome_wv);
     #[cfg(windows)]
@@ -4634,7 +4676,6 @@ fn main() -> wry::Result<()> {
 
     let next_tab_id = Arc::new(AtomicUsize::new(1));
     let mut tabs: Vec<BrowserTab> = Vec::new();
-    let mut active_tab_idx: usize = 0;
     let mut drawer_open = false;
     let mut engine_menu_open = false;
     let mut palette_open = false;
@@ -4675,12 +4716,19 @@ fn main() -> wry::Result<()> {
         let _ = proxy.send_event(AppEvent::RestoreWindow(w));
     }
 
+    let mut initial = initial;
+    if restart.again {
+        // Twice in a row: the page in front may be the reason, so it is not loaded by itself.
+        initial.iter_mut().for_each(|t| t.active = false);
+        initial.insert(0, SavedTab { title: "New Tab".into(), url: "shunno://newtab".into(), active: true, ..Default::default() });
+    }
+    let mut active_tab_idx = state::front_tab(&initial);
     for (i, t) in initial.into_iter().enumerate() {
         let tid = next_tab_id.fetch_add(1, Ordering::SeqCst);
         set_tab_group(tid, t.group);
         let pol = site_policies.get(&extract_host(&t.url)).cloned().unwrap_or_default();
         let mut tab = restored_tab(tid, t, pol.zoom);
-        if i == 0 {
+        if i == active_tab_idx {
             tab.webview = TabView(create_tab_webview(&window, &mut web_context, tid, &tab.url, &pol, &global_settings, &ipc_token, proxy.clone(), false).ok());
         }
         tabs.push(tab);
@@ -4927,7 +4975,7 @@ fn main() -> wry::Result<()> {
             menu_note: MENU_NOTE.with(|n| n.borrow().clone()),
             active_tab: active_idx,
             split_tab,
-            insecure: sanitizer::is_unencrypted(&active_url) || CERT_ERRORS.with(|c| c.borrow().contains(&active_host)),
+            insecure: is_insecure(&active_url),
             active_site: sanitizer::site_name(&active_host).to_string(),
             active_url,
             active_host,
@@ -4970,7 +5018,7 @@ fn main() -> wry::Result<()> {
     let mut next_window_key: u64 = 2;
 
     let started_at = std::time::Instant::now();
-    if std::env::args().any(|a| a == AFTER_CRASH_ARG) {
+    if restart.crashed {
         let px = proxy.clone();
         rt_handle.spawn(async move {
             tokio::time::sleep(Duration::from_millis(1500)).await;
@@ -5101,10 +5149,10 @@ fn main() -> wry::Result<()> {
         macro_rules! session_tabs {
             () => {{
                 let mut v: Vec<SavedTab> = Vec::new();
-                let all = std::iter::once(&tabs).chain(parked.iter().map(|p| &p.tabs));
-                for (w, ts) in all.enumerate() {
-                    for t in ts.iter().filter(|t| !t.incognito) {
-                        v.push(SavedTab { title: t.title.clone(), url: t.url.clone(), pinned: t.pinned, group: tab_group(t.id), window: w as u32 });
+                let all = std::iter::once((&tabs, active_tab_idx)).chain(parked.iter().map(|p| (&p.tabs, p.active_tab_idx)));
+                for (w, (ts, front)) in all.enumerate() {
+                    for (i, t) in ts.iter().enumerate().filter(|(_, t)| !t.incognito) {
+                        v.push(SavedTab { title: t.title.clone(), url: t.url.clone(), pinned: t.pinned, active: i == front, group: tab_group(t.id), window: w as u32 });
                     }
                 }
                 v
@@ -5806,7 +5854,7 @@ fn main() -> wry::Result<()> {
                     let t = new_title.trim();
                     l.window.set_title(&if t.is_empty() { "Little Shunno".to_string() } else { format!("{t} \u{2014} Little Shunno") });
                     let u = l.content.url().unwrap_or_default();
-                    let _ = l.bar.evaluate_script(&format!("window.__setUrl({})", serde_json::Value::String(u)));
+                    show_in_little_bar(&l.bar, &u);
                 }
             }
 
@@ -6281,7 +6329,7 @@ fn main() -> wry::Result<()> {
                 if let Some(l) = little.as_ref() {
                     if let Some(u) = url.as_deref() {
                         let _ = l.content.load_url(u);
-                        let _ = l.bar.evaluate_script(&format!("window.__setUrl({})", serde_json::Value::String(u.to_string())));
+                        show_in_little_bar(&l.bar, u);
                     } else {
                         let _ = l.bar.focus();
                         let _ = l.bar.evaluate_script("window.__focus()");
@@ -6328,7 +6376,8 @@ fn main() -> wry::Result<()> {
                 let pol = site_policies.get(&extract_host(&start)).cloned().unwrap_or_default();
                 watch_engine(&bar, "Little Shunno's bar", None, proxy.clone());
                 let Ok(content) = create_tab_webview(&lw, &mut web_context, tid, &start, &pol, &global_settings, &ipc_token, proxy.clone(), false) else { return };
-                let _ = bar.evaluate_script(&format!("window.__setDark({}); window.__setUrl({});", global_settings.full_dark_mode, serde_json::Value::String(start.clone())));
+                let _ = bar.evaluate_script(&format!("window.__setDark({})", global_settings.full_dark_mode));
+                show_in_little_bar(&bar, &start);
                 let l = Little { window: lw, bar, content, id: tid };
                 layout_little(&l);
                 if url.is_none() {
@@ -6438,6 +6487,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::RestoreWindow(list)) => {
                 RESTORES_PENDING.with(|r| r.set(r.get().saturating_sub(1)));
                 if open_window!(None) {
+                    let front = state::front_tab(&list);
                     for t in list {
                         let zoom = site_policies.get(&extract_host(&t.url)).map(|p| p.zoom).unwrap_or(1.0);
                         let tid = next_tab_id.fetch_add(1, Ordering::SeqCst);
@@ -6447,13 +6497,7 @@ fn main() -> wry::Result<()> {
                     if tabs.is_empty() {
                         let _ = proxy.send_event(AppEvent::ChromeIpc("NEW_TAB".into()));
                     }
-                    active_tab_idx = 0;
-                    for (i, t) in tabs.iter().enumerate() {
-                        if i != active_tab_idx {
-                            let _ = t.webview.set_visible(false);
-                            TAB_APPLIED.with(|m| { m.borrow_mut().remove(&t.id); });
-                        }
-                    }
+                    active_tab_idx = front;
                     layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                     let _ = proxy.send_event(AppEvent::RefreshChrome);
                 }
@@ -6583,11 +6627,15 @@ fn main() -> wry::Result<()> {
                 BrowserStorage::save_session(&open);
                 save_groups();
                 engine.save_queue();
-                // An engine that ends right after the start would end again: say so instead of going round.
-                if started_at.elapsed() < Duration::from_secs(20) {
-                    engine_gone_message();
+                let again = started_at.elapsed() < Duration::from_secs(60);
+                if again && restart.again {
+                    // The third time without a page to blame: say so instead of going round.
+                    engine_message("The web engine Shunno runs on (Microsoft Edge WebView2) keeps stopping. Your tabs are saved.\n\nRestart Windows and try again. If it goes on, repair \"Microsoft Edge WebView2 Runtime\" in Windows Settings, Apps.");
                 } else if let Ok(exe) = std::env::current_exe() {
-                    let _ = Command::new(exe).arg(format!("--profile={}", state::profile_id())).arg(AFTER_CRASH_ARG).spawn();
+                    let next = [format!("--profile={}", state::profile_id()), format!("--after={}", std::process::id()), if again { "--crashed-again" } else { "--crashed" }.into()];
+                    if let Err(e) = Command::new(exe).args(next).spawn() {
+                        crashlog::write("start", &format!("Shunno could not start itself again: {e}"));
+                    }
                 }
                 *control_flow = ControlFlow::Exit;
                 return;
@@ -7601,7 +7649,8 @@ fn main() -> wry::Result<()> {
                         engine.save_queue();
                         if let Ok(exe) = std::env::current_exe() {
                             // Come back in the same profile.
-                            if Command::new(exe).arg(format!("--profile={}", state::profile_id())).spawn().is_ok() {
+                            let next = [format!("--profile={}", state::profile_id()), format!("--after={}", std::process::id())];
+                            if Command::new(exe).args(next).spawn().is_ok() {
                                 *control_flow = ControlFlow::Exit;
                                 return;
                             }
@@ -7860,6 +7909,13 @@ fn main() -> wry::Result<()> {
                     if let Some(tab) = tabs.get(active_tab_idx) {
                         let js = format!("document.querySelectorAll('video,audio').forEach(m => m.playbackRate = {});", spd);
                         let _ = tab.webview.evaluate_script(&js);
+                    }
+                } else if cmd == "CLEAR_ALL_SITE_DATA" {
+                    #[cfg(windows)]
+                    {
+                        use webview2_com::Microsoft::Web::WebView2::Win32::{COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE};
+                        // Of the normal profile, which the toolbar's view belongs to; private tabs keep nothing.
+                        clear_engine_data(&chrome_wv, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE | COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE);
                     }
                 } else if cmd == "CLEAR_SITE_DATA" {
                     if let Some(tab) = tabs.get_mut(active_tab_idx) {

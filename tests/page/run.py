@@ -564,6 +564,22 @@ def toolbar_tabs_work_with_the_keyboard(b):
 
 
 @test
+def toolbar_pinned_tab_keeps_its_icon(b):
+    """It has no title and no close button: without its icon the open pinned tab is a blank square."""
+    t = Toolbar(b)
+    tab = lambda i, pinned: {"id": i, "title": f"Page {i}", "url": f"https://a{i}.example/", "favicon": "", "incognito": False, "pinned": pinned,
+                             "sleeping": False, "playing_audio": False, "muted": False, "group": None}
+    look = lambda: t.p.evaluate("() => [...document.querySelectorAll('#tabs-container .tab')].map(e => [getComputedStyle(e.querySelector('.tab-fav')).visibility, e.offsetWidth])")
+    t.show("https://a3.example/", tabs=[tab(1, True), tab(2, True), tab(3, False)], active_tab=2)
+    t.p.wait_for_timeout(500)
+    first = look()
+    assert [w for _, w in first][:2] == [36, 36], first  # small from the start (a restored session)
+    t.show("https://a1.example/", tabs=[tab(1, True), tab(2, True), tab(3, False)], active_tab=0)
+    t.p.wait_for_timeout(300)
+    assert [v for v, _ in look()] == ["visible"] * 3, look()
+
+
+@test
 def toolbar_controls_have_names(b):
     t = Toolbar(b)
     t.show("https://a.example/")
@@ -573,6 +589,21 @@ def toolbar_controls_have_names(b):
     assert not nameless, nameless
     t.p.evaluate("() => { askNotice('Shunno started again', 'x'); }")
     assert t.p.evaluate("() => { const d = document.querySelector('[role=dialog]'); return document.getElementById(d.getAttribute('aria-labelledby')).textContent; }") == "Shunno started again"
+
+
+@test
+def little_window_shows_the_address_it_is_on(b):
+    """Little Shunno's bar: the caret left in the field does not keep an old address there."""
+    rs = open(os.path.join(ROOT, "src", "little.rs"), encoding="utf8").read()
+    start = rs.index('BAR_HTML: &str = r##"') + 21
+    p = b.new_context().new_page()
+    p.add_init_script("window.ipc = { postMessage: () => {} };")
+    p.set_content(rs[start:rs.index('"##', start)])
+    seen = lambda: p.evaluate("() => [document.getElementById('u').value, document.getElementById('not-secure').offsetWidth > 0]")
+    p.evaluate("() => window.__setUrl('https://bank.example/', false)")
+    p.click("#u")
+    p.evaluate("() => { document.hasFocus = () => false; window.__setUrl('http://other.example/', true); }")
+    assert seen() == ["http://other.example/", True], seen()
 
 
 def main():
