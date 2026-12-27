@@ -4,7 +4,7 @@ import psutil
 from PIL import ImageGrab
 APP=os.path.join(os.environ['LOCALAPPDATA'],'ShunnoBrowser'); EXE=os.path.abspath('new.exe')
 BASE=dict(full_dark_mode=False,block_popups=True,save_passwords=True,auto_update=False,https_only=False,strip_tracking_params=True,auto_archive_hours=0,vertical_tabs=False,peek_links=False,download_takeover=True,search_engines=[dict(name="DuckDuckGo",query_url="https://duckduckgo.com/?q=%s")],active_search_engine=0,quick_shortcuts=[])
-ARGS='--remote-debugging-port=9222 --host-resolver-rules="MAP bench.test 127.0.0.1, MAP player.test 127.0.0.1"'
+ARGS='--remote-debugging-port=9222 --host-resolver-rules="MAP bench.test 127.0.0.1, MAP player.test 127.0.0.1, MAP old.test 127.0.0.1"'
 RULES='''bench.test##+js(set-constant, shunnoProbe, true)
 player.test##+js(set-constant, shunnoProbe, true)
 bench.test##.labbox:has-text(Sponsored)
@@ -24,6 +24,11 @@ P={
  '/child':'<title>child</title><script>window.hasOpener=!!opener;if(opener){opener.postMessage("hello from child","*")}setTimeout(()=>close(),3500)</script>child',
  '/dl':'<title>dl</title><script>document.cookie="sid=1;path=/"</script><a id=a href="/file/one?t=1" style="display:block;height:60px">get</a>',
  '/links':f'<title>links</title><a id=a href="{U}/w?mid" style="display:block;height:60px">middle</a><a id=c href="{U}/w?ctrl" style="display:block;height:60px">ctrl</a><a id=t target=_blank href="{U}/w?front" style="display:block;height:60px">plain</a>',
+ '/writes':f'<title>writes</title><button id=b style="width:300px;height:80px" onclick="window.w=window.open(\'{U}/hang?pop\')">open</button>',
+ '/takes':f'<title>takes</title><button id=b style="width:300px;height:80px" onclick="window.w=window.open(\'{U}/w?shown\')">open</button>',
+ '/hanglink':f'<title>hanglink</title><a id=a href="{U}/hang?link" style="display:block;height:60px">go</a>',
+ '/leave':'<title>leave</title><script>addEventListener("beforeunload",e=>{e.preventDefault();e.returnValue="x"})</script><button id=b style="width:300px;height:80px">x</button>',
+ '/made':'<title>made</title><script>const mk=(t,x)=>URL.createObjectURL(new Blob([x],{type:t}));const PDF="%PDF-1.4\\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj 3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 200]>>endobj\\ntrailer<</Root 1 0 R>>";const q=location.search;if(q.includes("same"))setTimeout(()=>location.href=mk("text/html","<title>blob page</title><h1>made here</h1>"),1500);if(q.includes("pdf"))setTimeout(()=>location.href=mk("application/pdf",PDF),1500)</script><button id=b style="width:300px;height:80px" onclick="window.open(mk(\'text/html\',\'<title>blob window</title><h1>made here</h1>\'))">open</button>',
  '/one':'<title>one</title><script>window.mark=1;History.prototype.back=()=>{};history.back=()=>{}</script>one',
  '/two':'<title>two</title><script>window.mark=1;History.prototype.back=()=>{window.stolen=1};history.back=()=>{window.stolen=1}</script>two',
 }
@@ -45,6 +50,7 @@ class H(http.server.BaseHTTPRequestHandler):
             except Exception: s.send_response(404); s.send_header('Content-Length','0'); s.end_headers(); return
             s.send_response(200); s.send_header('Content-Type','application/vnd.apple.mpegurl' if '.m3u8' in s.path else 'video/mp2t'); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b); return
         if 'slow' in s.path: time.sleep(.3)
+        if k=='/hang': time.sleep(25)
         import re; w=re.search(r'&d(\d+)',s.path)
         if w: time.sleep(int(w.group(1))/1000)
         b=P.get(k); ct='text/html'
@@ -54,7 +60,9 @@ class H(http.server.BaseHTTPRequestHandler):
     def log_message(s,*a): pass
 class S(http.server.ThreadingHTTPServer): daemon_threads=True; request_queue_size=128; handle_error=lambda s,*a:None
 threading.Thread(target=S(('127.0.0.1',8088),H).serve_forever,daemon=True).start()
-open(r'C:\Windows\System32\drivers\etc\hosts','a').write('\n127.0.0.1 bench.test\n127.0.0.1 player.test\n')
+try: threading.Thread(target=S(('127.0.0.1',80),H).serve_forever,daemon=True).start(); P80=True
+except Exception as e: P80=False; print('port 80',e)
+open(r'C:\Windows\System32\drivers\etc\hosts','a').write('\n127.0.0.1 bench.test\n127.0.0.1 player.test\n127.0.0.1 old.test\n')
 def kill():
     for n in('new.exe','msedgewebview2.exe'): subprocess.run(['taskkill','/F','/T','/IM',n],capture_output=True)
     time.sleep(3)
@@ -216,15 +224,58 @@ if True:
         while len(tabs(bar))>4: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
     go(f)
     def f():
-        sect('YouTube in the real browser')
-        q=nav(b,bar,'https://www.youtube.com/','youtube.com',20); time.sleep(6); q=page(b,'youtube.com'); print('home',q.title(),q.url[:60]); 
-        q.evaluate("(()=>{const a=document.createElement('a');a.href='/watch?v=aqz-KE-bpKQ';document.body.append(a);a.click()})()"); time.sleep(3); 
-        for i in range(2):
-            time.sleep(5); q=page(b,'youtube.com')
-            r=q.evaluate("""(()=>{const v=document.querySelector('video'),e=document.querySelector('ytd-enforcement-message-view-model');return [location.pathname+location.search,v?[Math.round(v.currentTime*10)/10,v.paused,v.readyState]:null,'wall',!!(e&&e.offsetParent),'error',(document.querySelector('.ytp-error')||{}).innerText||'', 'ad',!!document.querySelector('.ad-showing')]})()""")
-            print('   ',i*5+8,'s',r)
-        shot('youtube')
-        print('blocked in this session',bar.evaluate('lastState.blocked_count'))
+        sect('the address while a page loads')
+        A='[lastState.active_url.slice(0,70),lastState.loading,document.getElementById("url-input").value.slice(0,70)]'
+        a=lambda w=1: (time.sleep(w),bar.evaluate(A))[1]
+        while len(tabs(bar))>1: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
+        q=nav(b,bar,U+'/hanglink'); print('there',a()); q.click('#a'); print('link clicked, no answer yet',a()); shot('loading'); cmd(bar,'STOP'); print('stopped',a())
+        q.evaluate("setTimeout(()=>location.href='/hang?script',50)"); print('by script, no answer yet',a()); cmd(bar,'STOP'); print('stopped',a())
+        cmd(bar,'NAV:'+U+'/hang?typed'); print('typed, no answer yet',a(.4)); q.evaluate("setTimeout(()=>location.href='/hang?instead',50)"); print('the page starts something else by script',a(1.5)); cmd(bar,'STOP'); print('stopped',a())
+        cmd(bar,'NAV:'+U+'/w?arrives'); print('typed and there',a(2))
+        cmd(bar,'NAV:'+U+'/w?arrives#place'); print('a place on the same page',a(1.5)); print('three seconds later',a(3))
+        q=nav(b,bar,U+'/dl'); time.sleep(1); q.click('#a'); print('a link that is a download',a(3))
+        cmd(bar,'NAV:'+U+'/file/two?t=2'); print('a typed download',a(3))
+        cmd(bar,'NEW_TAB'); print('new tab',a(2),[t for t in tabs(bar) if t[2]]); cmd(bar,'NAV:'+U+'/file/three?t=3'); print('download typed there',a(3),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'),[t for t in tabs(bar) if t[2]])
+        nav(b,bar,U+'/w?fromnew'); print('page',a()); cmd(bar,'BACK'); print('back to the new tab',a(2),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'),[t for t in tabs(bar) if t[2]]); shot('back_home'); cmd(bar,'FORWARD'); print('forward',a(2),'start page shown',bar.evaluate('document.getElementById("home-canvas").classList.contains("active")'))
+        q=nav(b,bar,U+'/leave'); q.click('#b'); time.sleep(.5); cmd(bar,'NAV:'+U+'/w?left'); print('"Leave?" is asked',a(.6)); shot('leave'); print('later',a(4))
+        for k in(0x1B,): ctypes.windll.user32.keybd_event(k,0,0,0); time.sleep(.05); ctypes.windll.user32.keybd_event(k,0,2,0)
+        print('stayed',a(1.5))
+    go(f)
+    def f():
+        sect('windows of a page')
+        A='[lastState.active_url.slice(0,70),lastState.loading,document.getElementById("url-input").value.slice(0,70),lastState.tabs[lastState.active_tab].title]'
+        for k in range(6):
+            if any('/leave' in t[1] for t in tabs(bar)) and len(tabs(bar))>1: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(1)
+        ctypes.windll.user32.keybd_event(0x0D,0,0,0); time.sleep(.05); ctypes.windll.user32.keybd_event(0x0D,0,2,0); time.sleep(1); print(tabs(bar))
+        q=nav(b,bar,U+'/writes'); n=len(tabs(bar)); q.click('#b'); time.sleep(1.5); print('opened, no answer yet',bar.evaluate(A)); q.evaluate("(()=>{w.document.write('<title>written</title><h1>written by the opener</h1>')})()"); time.sleep(1.5); print('its opener writes in it',bar.evaluate(A)); shot('written')
+        while len(tabs(bar))>n: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
+        q=nav(b,bar,U+'/takes'); q.click('#b'); time.sleep(2); print('a page is there',bar.evaluate(A)); q.evaluate("(()=>{w.location='about:blank'})()"); time.sleep(1.5); print('taken to an empty one',bar.evaluate(A)); q.evaluate("(()=>{w.document.write('<title>written</title><h1>written by the opener</h1>')})()"); time.sleep(1); print('written in',bar.evaluate(A)); shot('taken')
+        cmd(bar,'NAV:shunno://newtab'); time.sleep(1.5); print('made a new tab by the user',bar.evaluate(A))
+        while len(tabs(bar))>n: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
+    go(f)
+    def f():
+        sect('HTTPS only')
+        A='[lastState.active_url.slice(0,70),lastState.loading,lastState.insecure,lastState.tabs[lastState.active_tab].title]'
+        print('port 80',P80); nav(b,bar,U+'/w?before'); cmd(bar,'TOGGLE_GLOBAL:https_only'); time.sleep(1); print('on',bar.evaluate('lastState.global.https_only'))
+        cmd(bar,'NAV:http://old.test/w?old'); 
+        for w in(.3,1,3,4): time.sleep(w); print('  ',w,bar.evaluate(A))
+        shot('warning'); g=[x for x in allpages() if not x.url.startswith('http')]
+        for x in g:
+            try: t=x.evaluate('document.body.innerText.slice(0,60)')
+            except Exception as e: t=str(e)[:60]
+            print('   view',x.url[:40],repr(t))
+        w=next((x for x in g if 'no secure connection' in (x.evaluate('document.body?document.body.innerText:""') or '')),None)
+        if w: w.click('.ghost'); time.sleep(2.5); print('went on',bar.evaluate(A)); cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A)); cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A))
+        cmd(bar,'TOGGLE_GLOBAL:https_only'); time.sleep(1); print('on',bar.evaluate('lastState.global.https_only'))
+    go(f)
+    def f():
+        sect('pages made by a page, a local file, a very long address')
+        A='[lastState.active_url.slice(0,60),lastState.active_url.length,lastState.tabs[lastState.active_tab].title.slice(0,40)]'
+        q=nav(b,bar,U+'/made?1'); q.click('#b'); time.sleep(3); print('window',bar.evaluate(A)); shot('blob')
+        cmd(bar,'NAV:'+U+'/made?same'); time.sleep(5); print('same tab',bar.evaluate(A))
+        cmd(bar,'NAV:'+U+'/made?pdf'); time.sleep(6); print('PDF',bar.evaluate(A)); shot('pdf')
+        os.makedirs('C:/labfiles',exist_ok=True); open('C:/labfiles/a page.html','w').write('<title>local file</title><h1>local</h1>'); cmd(bar,'NAV:file:///C:/labfiles/a%20page.html'); time.sleep(3); print('file',bar.evaluate(A),'| in the history',bar.evaluate('(lastState.history||[]).slice(0,2).map(h=>[h.title,h.url.slice(0,60)])'))
+        q=nav(b,bar,U+'/w?long'); q.evaluate("history.replaceState(0,'','/w?'+'a'.repeat(70000));document.title='long one'"); time.sleep(3); print('long',bar.evaluate(A)); cmd(bar,'NAV:'+U+'/w?after'); time.sleep(2); print('after',bar.evaluate(A)); print('shunno runs',[q.pid for q in psutil.process_iter(['name','pid']) if q.info['name']=='new.exe'],log()[-1:])
     go(f)
     def f():
         sect('Back, Forward, Reload against a page that replaces them; F5 in the toolbar')
@@ -318,7 +369,10 @@ if True:
         sect('start and memory with 8 tabs of the last session: published v2.54.0 and this one')
         urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe'); print('EXE size',os.path.getsize('old.exe'),os.path.getsize('new.exe'))
         W=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://news.ycombinator.com/']
-        for turn in range(3):
+        for u in('/made?same','/made?pdf','file:///C:/labfiles/a%20page.html'):
+            for exe in('old.exe','new.exe'):
+                kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); json.dump([dict(title='f',url=u if u.startswith('file') else U+u)],open(APP+'/session.json','w')); x=subprocess.Popen([os.path.abspath(exe)]); time.sleep(14); print('  ',exe,u,'runs' if x.poll() is None else f'ended with {x.poll()&0xffffffff:#x}')
+        for turn in range(2):
             for exe in('old.exe','new.exe'):
                 kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(4)
                 key=f'front{turn}{exe[:3]}'; json.dump([dict(title='f',url=U+'/w?'+key)]+[dict(title='t',url=u) for u in W],open(APP+'/session.json','w'))

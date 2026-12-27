@@ -420,6 +420,17 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     border: 1.5px solid transparent;
     transition: background 0.32s var(--ease-fluid), border-color 0.25s var(--ease-fluid), box-shadow 0.28s var(--ease-fluid);
   }
+  /* While the page loads a thin line fills under the address (Safari). It moves on the graphics card
+     alone and stands still after 12 seconds, however long the page takes. */
+  .firefox-capsule { position: relative; }
+  .firefox-capsule::after { content: ""; position: absolute; left: 15px; right: 15px; bottom: -1px; height: 2px; border-radius: 1px;
+    background: var(--blue); transform-origin: 0 0; opacity: 0; pointer-events: none; transition: opacity 0.35s ease 0.1s; }
+  .firefox-capsule.loading::after { opacity: 1; transition: none; animation: loadLine 12s cubic-bezier(0.08, 0.75, 0.2, 1) forwards; }
+  @keyframes loadLine { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
+  #btn-reload > svg { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease-fluid), transform var(--dur-fast) var(--ease-fluid); }
+  #btn-reload { display: inline-grid; place-items: center; }
+  #btn-reload > .stop, #btn-reload.busy > .again { opacity: 0; transform: scale(0.6); }
+  #btn-reload.busy > .stop { opacity: 1; transform: none; }
   .firefox-capsule:focus-within {
     background: var(--surface-solid);
     border-color: var(--focus);
@@ -699,6 +710,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     transition: background 0.2s var(--ease-fluid), box-shadow 0.2s var(--ease-fluid);
   }
+  #dl-status-bar button { padding: 4px; }
   .segmented button .n { color: var(--muted); font-weight: 400; margin-left: 3px; font-variant-numeric: tabular-nums; }
   .segmented button.on { background: var(--surface-solid); box-shadow: 0 0 0 1px var(--border); font-weight: 600; }
   body.dark .segmented button.on { background: #43484e; }
@@ -1223,8 +1235,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         <button class="tb" onclick="send('FORWARD')" title="Forward">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </button>
-        <button class="tb" id="btn-reload" onclick="send('RELOAD')" title="Reload (Ctrl+R)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+        <button class="tb" id="btn-reload" onclick="send(this.classList.contains('busy') ? 'STOP' : 'RELOAD')" title="Reload (Ctrl+R)">
+          <svg class="again" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          <svg class="stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
 
@@ -1701,8 +1714,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   let activeDlStatus = 'all';
   const DL_STATUS_GROUPS = [
     ['all', 'All', () => true],
-    ['active', 'Downloading', d => d.status === 'DOWNLOADING' || d.status === 'QUEUED' || d.status === 'MUXING'],
-    ['done', 'Downloaded', d => d.status === 'COMPLETED'],
+    ['active', 'Active', d => d.status === 'DOWNLOADING' || d.status === 'QUEUED' || d.status === 'MUXING'],
+    ['done', 'Done', d => d.status === 'COMPLETED'],
     ['paused', 'Paused', d => d.status === 'PAUSED'],
     ['failed', 'Failed', d => d.status === 'FAILED'],
   ];
@@ -4000,6 +4013,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
     drawAddress(isHome ? '' : (state.active_url || ''), state.active_site || '');
     document.getElementById('not-secure').style.display = state.insecure ? '' : 'none';
+    const busy = !!state.loading && !isHome, again = document.getElementById('btn-reload');
+    document.querySelector('.firefox-capsule').classList.toggle('loading', busy);
+    again.classList.toggle('busy', busy);
+    again.title = busy ? 'Stop' : 'Reload (Ctrl+R)';
 
     // Downloads: always in the toolbar; while some run, a ring shows
     // their combined progress and the badge counts them.

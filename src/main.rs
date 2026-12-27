@@ -631,7 +631,8 @@ enum AppEvent {
     ExtStoreReady(Result<(std::path::PathBuf, extensions::Meta), String>),
     /// Session restore: open another window with these tabs.
     RestoreWindow(Vec<SavedTab>),
-    ContentIpc(usize, String),
+    /// A message of the page script: (tab, address of the page that sent it, text).
+    ContentIpc(usize, String, String),
     /// "Download ... with Shunno" from a page's context menu: (tab id, url).
     DownloadIntercepted(usize, String),
     NativeDownloadStarted {
@@ -689,6 +690,8 @@ enum AppEvent {
     ToolbarGone(u64),
     /// Started again after EngineGone: tell the user.
     AfterCrash,
+    /// The visits of the last seconds go into the history file.
+    SaveHistory,
     /// What waits for these scriptlets (tab, `Scriptlets::seq`) has waited long enough.
     ScriptletsLate(usize, u64),
     NativeStreamCaptured(usize, String, String, String),
@@ -697,7 +700,10 @@ enum AppEvent {
     /// The page's icon changed: a PNG data URL, or "" when the page has none.
     TabFavicon(usize, String),
     TabTitleChanged(usize, String),
+    /// Something about a tab's address or its loading has changed: (tab, the engine's address).
     TabUrlChanged(usize, String),
+    /// The page the user asked for in this tab should have started to load by now.
+    NotStarted(usize),
     TabZoomChanged(usize, f64),
     ToggleFullscreen,
     SleepCheck,
@@ -802,7 +808,7 @@ struct ParkedWindow {
 /// Which tab an event is about, if any (to route it to that tab's window).
 fn event_tab_id(e: &AppEvent) -> Option<usize> {
     match e {
-        AppEvent::ContentIpc(t, _)
+        AppEvent::ContentIpc(t, _, _)
         | AppEvent::NavigateTab(t, _)
         | AppEvent::HttpsInterstitial(t, _)
         | AppEvent::NewWindowBlockedOrOpened(t, _)
@@ -812,6 +818,7 @@ fn event_tab_id(e: &AppEvent) -> Option<usize> {
         | AppEvent::TabFavicon(t, _)
         | AppEvent::TabTitleChanged(t, _)
         | AppEvent::TabUrlChanged(t, _)
+        | AppEvent::NotStarted(t)
         | AppEvent::TabZoomChanged(t, _)
         | AppEvent::SearchSelection(t, _)
         | AppEvent::StartPicker(t)
@@ -912,6 +919,7 @@ struct ChromeSnapshot {
     active_site: String,
     /// Not encrypted, or its certificate is wrong.
     insecure: bool,
+    loading: bool,
     active_zoom: f64,
     active_reader: bool,
     site_data_cleared: bool,
@@ -962,6 +970,15 @@ fn save_history_ordered(rt: Option<&tokio::runtime::Handle>, snapshot: Vec<Histo
     }
 }
 
+/// There are visits the history file does not have yet.
+static HISTORY_DUE: AtomicBool = AtomicBool::new(false);
+
+fn save_history_if_due(rt: Option<&tokio::runtime::Handle>, history: &[HistoryEntry]) {
+    if HISTORY_DUE.swap(false, Ordering::SeqCst) {
+        save_history_ordered(rt, history.to_vec());
+    }
+}
+
 fn generate_ipc_token() -> String {
     let mut rng = rand::thread_rng();
     let a: u64 = rng.gen();
@@ -990,6 +1007,12 @@ fn page_call(name: &str, args: &str) -> String {
     format!("window.{key}&&window.{key}(\"{word}\",\"{name}\"{sep}{args})")
 }
 
+/// The same, run only if the page there is still one of `origin`. (It may leave in the moment between
+/// Shunno's check and the script. `location` cannot be replaced by a page.)
+fn page_call_on(origin: &str, name: &str, args: &str) -> String {
+    format!("location.origin==={}&&{}", serde_json::json!(origin), page_call(name, args))
+}
+
 fn constant_time_eq(a: &str, b: &str) -> bool {
     let (a, b) = (a.as_bytes(), b.as_bytes());
     if a.len() != b.len() {
@@ -999,12 +1022,32 @@ fn constant_time_eq(a: &str, b: &str) -> bool {
 }
 
 /// A page may only make the native engine contact private/LAN hosts when the page itself is on that host.
-fn page_may_target(page_url: Option<&str>, target: &str) -> bool {
+fn page_may_target(page_url: &str, target: &str) -> bool {
     if sanitizer::is_public_http_url(target) {
         return true;
     }
     let target_host = extract_host(target);
-    !target_host.is_empty() && page_url.map(|p| extract_host(p) == target_host).unwrap_or(false)
+    !target_host.is_empty() && extract_host(page_url) == target_host
+}
+
+thread_local! {
+    /// Which address each view (tab, Peek, Little Shunno) shows.
+    static PLACES: std::cell::RefCell<HashMap<usize, state::Place>> = std::cell::RefCell::new(HashMap::new());
+}
+fn place<R>(view: usize, f: impl FnOnce(&mut state::Place) -> R) -> R {
+    PLACES.with(|p| f(p.borrow_mut().entry(view).or_default()))
+}
+
+/// The user asks for another page in this view: its address is shown from now on.
+fn user_goes(view: usize) {
+    place(view, |p| p.ahead());
+    // "Leave this page?" answered with "Stay": nothing starts then.
+    if let Some(px) = THEME_PROXY.get().and_then(|m| m.lock().ok().map(|p| p.clone())) {
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(2500));
+            let _ = px.send_event(AppEvent::NotStarted(view));
+        });
+    }
 }
 
 thread_local! {
@@ -1792,6 +1835,45 @@ fn show_html_in_tab(webview: &WebView, html: &str) {
 #[cfg(not(windows))]
 fn show_html_in_tab(_webview: &WebView, _html: &str) {}
 
+/// The engine's own word on which page is on screen.
+#[cfg(windows)]
+fn source_of(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -> Option<String> {
+    let mut p = windows::core::PWSTR::null();
+    unsafe { core.Source(&mut p) }.ok().map(|_| webview2_com::take_pwstr(p))
+}
+
+/// Messages of the page script. Not through wry: it reads the page's address with a parser that
+/// refuses blob:, file:/// and very long ones, and ends the program then.
+#[cfg(windows)]
+fn listen_to_page(webview: &WebView, tab_id: usize, ipc_token: &str, proxy: EventLoopProxy<AppEvent>) {
+    use webview2_com::{take_pwstr, WebMessageReceivedEventHandler};
+    use windows::core::PWSTR;
+    use wry::WebViewExtWindows;
+    let token = ipc_token.to_string();
+    let handler = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+        let Some(args) = args else { return Ok(()) };
+        let (mut from, mut text) = (PWSTR::null(), PWSTR::null());
+        unsafe {
+            if args.Source(&mut from).is_err() || args.TryGetWebMessageAsString(&mut text).is_err() {
+                return Ok(());
+            }
+        }
+        let (from, text) = (take_pwstr(from), take_pwstr(text));
+        // Every message must carry the per-launch token. There is deliberately no exception: a page
+        // reaches this channel too, so a message without it is a message from any site.
+        if let Some((_, msg)) = text.split_once('|').filter(|(t, _)| constant_time_eq(t, &token)) {
+            let _ = proxy.send_event(AppEvent::ContentIpc(tab_id, from, msg.to_string()));
+        }
+        Ok(())
+    }));
+    if let Ok(core) = unsafe { webview.controller().CoreWebView2() } {
+        let mut token = Default::default();
+        let _ = unsafe { core.add_WebMessageReceived(&handler, &mut token) };
+    }
+}
+#[cfg(not(windows))]
+fn listen_to_page(_webview: &WebView, _tab_id: usize, _ipc_token: &str, _proxy: EventLoopProxy<AppEvent>) {}
+
 /// Per-site engine settings that must be real, not cosmetic: JavaScript on/off.
 #[cfg(windows)]
 fn apply_site_settings(webview: &WebView, policy: &SitePolicy) {
@@ -2209,6 +2291,7 @@ enum Go {
     Back,
     Forward,
     Reload,
+    Stop,
 }
 #[cfg(windows)]
 fn go(webview: &WebView, to: Go) {
@@ -2219,6 +2302,7 @@ fn go(webview: &WebView, to: Go) {
                 Go::Back => core.GoBack(),
                 Go::Forward => core.GoForward(),
                 Go::Reload => core.Reload(),
+                Go::Stop => core.Stop(),
             };
         }
     }
@@ -2271,11 +2355,17 @@ fn attach_native_webview2_hooks(
         let mut nav_done_token = Default::default();
         let nav_done_proxy = proxy.clone();
         let nav_done_handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
-            // A navigation that was cancelled leaves the old page in place: back to its filters.
+            if let Some(args) = args.as_ref() {
+                let mut id = 0u64;
+                if args.NavigationId(&mut id).is_ok() {
+                    place(tab_id, |p| p.ends(id));
+                }
+            }
+            // A navigation that was cancelled leaves the old page in place: back to its filters and address.
             if let Some(wv) = sender {
-                let mut p = windows::core::PWSTR::null();
-                if wv.Source(&mut p).is_ok() {
-                    set_net_filters(&wv, tab_id, NetFilters::for_page(&webview2_com::take_pwstr(p)));
+                if let Some(url) = source_of(&wv) {
+                    set_net_filters(&wv, tab_id, NetFilters::for_page(&url));
+                    let _ = nav_done_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
                 }
             }
             if let Some(args) = args {
@@ -2338,23 +2428,36 @@ fn attach_native_webview2_hooks(
             let _ = c14.add_ServerCertificateErrorDetected(&cert, &mut cert_token);
         }
 
-        // 0b. Native Full-URL Synchronization (captures SPA pushState/replaceState, YouTube watch URLs, redirects)
-        use webview2_com::SourceChangedEventHandler;
+        // 0b. The address: of every new document, and of changes within one (pushState).
+        use webview2_com::{ContentLoadingEventHandler, SourceChangedEventHandler};
         let mut src_token = Default::default();
         let src_proxy = proxy.clone();
-        let src_handler = SourceChangedEventHandler::create(Box::new(move |sender, _| {
-            if let Some(wv) = sender {
-                let mut uri_ptr = windows::core::PWSTR::null();
-                if wv.Source(&mut uri_ptr).is_ok() {
-                    let uri = webview2_com::take_pwstr(uri_ptr);
-                    if uri.starts_with("http://") || uri.starts_with("https://") {
-                        let _ = src_proxy.send_event(AppEvent::TabUrlChanged(tab_id, uri));
-                    }
-                }
+        let src_handler = SourceChangedEventHandler::create(Box::new(move |sender, args| {
+            let mut new_document = BOOL::default();
+            if let Some(args) = args {
+                let _ = args.IsNewDocument(&mut new_document);
+            }
+            place(tab_id, |p| if new_document.as_bool() { p.arrives(None) } else { p.moved() });
+            if let Some(url) = sender.and_then(|wv| source_of(&wv)) {
+                let _ = src_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
             }
             Ok(())
         }));
         let _ = core.add_SourceChanged(&src_handler, &mut src_token);
+        // A new document at the same address, too.
+        let mut cl_token = Default::default();
+        let cl_proxy = proxy.clone();
+        let cl_handler = ContentLoadingEventHandler::create(Box::new(move |sender, args| {
+            let mut id = 0u64;
+            if args.is_some_and(|a| a.NavigationId(&mut id).is_ok()) {
+                place(tab_id, |p| p.arrives(Some(id)));
+            }
+            if let Some(url) = sender.and_then(|wv| source_of(&wv)) {
+                let _ = cl_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
+            }
+            Ok(())
+        }));
+        let _ = core.add_ContentLoading(&cl_handler, &mut cl_token);
 
         // 1. Native Tab Audio Playing State Listener (ICoreWebView2_8)
         if let Ok(core8) = core.cast::<ICoreWebView2_8>() {
@@ -2421,8 +2524,15 @@ fn attach_native_webview2_hooks(
             use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings2;
             use webview2_com::NavigationStartingEventHandler;
             let mut ns_token = Default::default();
+            let ns_proxy = proxy.clone();
             let ns_handler = NavigationStartingEventHandler::create(Box::new(move |sender, args| {
                 let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
+                let (mut id, mut by_user, mut stopped) = (0u64, BOOL::default(), BOOL::default());
+                let _ = (args.NavigationId(&mut id), args.IsUserInitiated(&mut by_user), args.Cancel(&mut stopped));
+                place(tab_id, |p| p.starts(id, by_user.as_bool(), stopped.as_bool()));
+                if let Some(url) = source_of(&sender) {
+                    let _ = ns_proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
+                }
                 let mut p = windows::core::PWSTR::null();
                 if args.Uri(&mut p).is_err() {
                     return Ok(());
@@ -3082,7 +3192,6 @@ fn create_tab_webview(
     let user_js = load_approved_user_scripts(&global.approved_script_hashes);
     let init_script = build_content_init_script(policy, global, ipc_token, &user_js);
 
-    let ipc_proxy = proxy.clone();
     let title_proxy = proxy.clone();
     let nav_proxy = proxy.clone();
 
@@ -3131,17 +3240,13 @@ fn create_tab_webview(
             }
             let target = nav_url.split('#').next().unwrap_or("").to_string();
             MAIN_NAV.with(|m| m.borrow_mut().insert(tab_id, target));
-            if nav_url.starts_with("http://") || nav_url.starts_with("https://") {
-                let _ = nav_proxy.send_event(AppEvent::TabUrlChanged(tab_id, nav_url));
-            }
             true
         })
-        .with_ipc_handler(move |req| {
-            let _ = ipc_proxy.send_event(AppEvent::ContentIpc(tab_id, req.body().clone()));
-        })
-
         .build()?;
 
+    // A tab that was unloaded gets a new view, which counts its navigations from the beginning.
+    PLACES.with(|p| p.borrow_mut().insert(tab_id, state::Place::default()));
+    listen_to_page(&wv, tab_id, ipc_token, proxy.clone());
     attach_page_accelerator_hook(&wv, proxy.clone());
     watch_engine(&wv, "a tab", None, proxy.clone());
     attach_native_webview2_hooks(&wv, tab_id, policy.adblock, !policy.images_enabled, proxy);
@@ -3155,13 +3260,23 @@ fn create_tab_webview(
     if url.starts_with("chrome-extension://") {
         // An extension's own page is not a web page: no page script (it carries the IPC token and
         // hooks that would break the extension's interface).
+        place(tab_id, |p| {
+            p.ahead();
+            p.sent();
+        });
         let _ = wv.load_url(url);
     } else {
         install_wake_script(&wv, tab_id);
         #[cfg(windows)]
         let then = match ADOPT_WINDOW.with(|a| a.borrow_mut().take()) {
-            Some(w) => Then::Become(w),
-            None => Then::Open(first.to_string()),
+            Some(w) => {
+                place(tab_id, |p| p.of_page = true);
+                Then::Become(w)
+            }
+            None => {
+                place(tab_id, |p| p.ahead());
+                Then::Open(first.to_string())
+            }
         };
         #[cfg(not(windows))]
         let then = Then::Open(first.to_string());
@@ -3392,6 +3507,7 @@ fn open_page(wv: &WebView, tab_id: usize, url: &str) {
     let (core2, url2) = (core.clone(), windows::core::HSTRING::from(url));
     with_scriptlets(&core, tab_id, url, move || {
         if ASKED_LAST.with(|m| m.borrow().get(&tab_id) == Some(&turn)) {
+            place(tab_id, |p| p.sent());
             let _ = unsafe { core2.Navigate(&url2) };
         }
     });
@@ -3445,6 +3561,7 @@ fn install_content_guard(wv: &WebView, tab_id: usize, script: &str, then: Then) 
             Then::Nothing => {}
             Then::Open(u) => with_scriptlets(&core2.clone(), tab_id, &u.clone(), move || {
                 if MAIN_NAV.with(|m| !m.borrow().contains_key(&tab_id)) {
+                    place(tab_id, |p| p.sent());
                     let _ = core2.Navigate(&windows::core::HSTRING::from(u));
                 }
             }),
@@ -4975,7 +5092,11 @@ fn main() -> wry::Result<()> {
             return;
         }
         PUSH_PENDING.with(|p| p.borrow_mut().remove(&win_key));
-        let active_url = tabs.get(active_idx).map(|t| t.url.clone()).unwrap_or_default();
+        let mut active_url = tabs.get(active_idx).map(|t| t.url.clone()).unwrap_or_default();
+        let active_loading = tabs.get(active_idx).is_some_and(|t| place(t.id, |p| p.loading));
+        if active_loading && active_url == "about:blank" {
+            active_url.clear(); // a page's new window: its address is not known before its page is there
+        }
         let active_zoom = tabs.get(active_idx).map(|t| t.zoom).unwrap_or(1.0);
         let active_reader = tabs.get(active_idx).map(|t| t.reader_active).unwrap_or(false);
         let active_host = extract_host(&active_url);
@@ -5065,6 +5186,7 @@ fn main() -> wry::Result<()> {
             active_tab: active_idx,
             split_tab,
             insecure: is_insecure(&active_url),
+            loading: active_loading,
             active_site: sanitizer::site_name(&active_host).to_string(),
             active_url,
             active_host,
@@ -5122,6 +5244,7 @@ fn main() -> wry::Result<()> {
         if let Event::LoopDestroyed = event {
             // Shunno is quitting: FFmpeg / yt-dlp runs end now, not after the process is gone.
             downloader::end_all_tools();
+            save_history_if_due(None, &history);
             return;
         }
 
@@ -5189,6 +5312,7 @@ fn main() -> wry::Result<()> {
                 ASKED_LAST.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
                 sniffed_streams.retain(|s| live.contains(&s.tab_id));
                 MAIN_NAV.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
+                PLACES.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
                 TAB_NET_POLICY.with(|m| m.borrow_mut().retain(|id, _| live.contains(id)));
                 #[cfg(windows)]
                 {
@@ -5404,7 +5528,8 @@ fn main() -> wry::Result<()> {
                     tabs.push(BrowserTab {
                         id: tid,
                         title: url.clone(),
-                        url,
+                        // A page's window is empty until its page is there, and that page can write in it.
+                        url: if place(tid, |p| p.of_page) { "about:blank".into() } else { url },
                         incognito: private,
                         pinned: false,
                         playing_audio: false,
@@ -5946,8 +6071,6 @@ fn main() -> wry::Result<()> {
                 if let Some(l) = little.as_ref() {
                     let t = new_title.trim();
                     l.window.set_title(&if t.is_empty() { "Little Shunno".to_string() } else { format!("{t} \u{2014} Little Shunno") });
-                    let u = l.content.url().unwrap_or_default();
-                    show_in_little_bar(&l.bar, &u);
                 }
             }
 
@@ -5979,24 +6102,51 @@ fn main() -> wry::Result<()> {
                 }
             }
 
-            Event::UserEvent(AppEvent::TabUrlChanged(tab_id, new_url)) => {
-                // The picker belongs to the page it was started on.
-                pending_picks.remove(&tab_id);
-                if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
-                    tab.url = new_url.clone();
-                    let h = extract_host(&new_url);
-                    if !h.is_empty() {
-                        if tab.title.is_empty() || tab.title == "New Tab" || tab.title.starts_with("http") {
-                            tab.title = h.clone();
-                        }
-                        let saved_zoom = site_policies.get(&h).map(|p| p.zoom).unwrap_or(1.0);
-                        if (tab.zoom - saved_zoom).abs() > 0.01 {
-                            tab.zoom = saved_zoom;
-                            if let Some(wv) = tab.webview.get() {
-                                apply_tab_zoom(wv, saved_zoom);
+            Event::UserEvent(AppEvent::NotStarted(tab_id)) => {
+                if place(tab_id, |p| p.not_started()) {
+                    let view = tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.webview.get());
+                    let view = view.or(little.as_ref().filter(|l| l.id == tab_id).map(|l| &l.content));
+                    if let Some(url) = view.and_then(|w| w.url().ok()) {
+                        let _ = proxy.send_event(AppEvent::TabUrlChanged(tab_id, url));
+                    }
+                }
+                return;
+            }
+
+            Event::UserEvent(AppEvent::TabUrlChanged(tab_id, source)) => {
+                let address = place(tab_id, |p| p.address(&source));
+                if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
+                    if let Some(a) = address {
+                        show_in_little_bar(&l.bar, if a == "shunno://newtab" { "" } else { &a });
+                    }
+                    return;
+                }
+                let mut home = false;
+                if let (Some(url), Some(tab)) = (address, tabs.iter_mut().find(|t| t.id == tab_id)) {
+                    if tab.url != url {
+                        // The picker belongs to the page it was started on.
+                        pending_picks.remove(&tab_id);
+                        home = (url == "shunno://newtab") != (tab.url == "shunno://newtab");
+                        tab.url = url;
+                        let h = extract_host(&tab.url);
+                        if tab.url == "shunno://newtab" {
+                            tab.title = if tab.incognito { "Private Tab" } else { "New Tab" }.to_string();
+                        } else if !h.is_empty() {
+                            if tab.title.is_empty() || tab.title == "New Tab" || tab.title.starts_with("http") {
+                                tab.title = h.clone();
+                            }
+                            let saved_zoom = site_policies.get(&h).map(|p| p.zoom).unwrap_or(1.0);
+                            if (tab.zoom - saved_zoom).abs() > 0.01 {
+                                tab.zoom = saved_zoom;
+                                if let Some(wv) = tab.webview.get() {
+                                    apply_tab_zoom(wv, saved_zoom);
+                                }
                             }
                         }
                     }
+                }
+                if home {
+                    layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
                 }
                 push_chrome_state(
                     &window,
@@ -6421,6 +6571,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::LittleOpen(url)) => {
                 if let Some(l) = little.as_ref() {
                     if let Some(u) = url.as_deref() {
+                        user_goes(l.id);
                         open_page(&l.content, l.id, u);
                         show_in_little_bar(&l.bar, u);
                     } else {
@@ -6534,6 +6685,7 @@ fn main() -> wry::Result<()> {
                 if let Some(text) = msg.strip_prefix("NAV:") {
                     if !text.trim().is_empty() {
                         let target = sanitize_url(text, &global_settings);
+                        user_goes(l.id);
                         open_page(&l.content, l.id, &target);
                         let _ = l.content.focus();
                     }
@@ -6641,6 +6793,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(AppEvent::HttpsInterstitial(tab_id, insecure)) => {
                 if let Some(allow) = https_guard::global().issue_allow_link(&insecure) {
                     let html = https_guard::interstitial_html(&insecure, &allow);
+                    place(tab_id, |p| p.warn(&insecure));
                     if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
                         if let Some(wv) = tab.webview.get() {
                             show_html_in_tab(wv, &html);
@@ -6750,6 +6903,11 @@ fn main() -> wry::Result<()> {
                     m.get_mut(&tab_id).and_then(|have| have.iter_mut().find(|s| s.seq == seq)).map(|s| std::mem::take(&mut s.waiting))
                 });
                 late.into_iter().flatten().for_each(|go| go());
+                return;
+            }
+
+            Event::UserEvent(AppEvent::SaveHistory) => {
+                save_history_if_due(Some(&rt_handle), &history);
                 return;
             }
 
@@ -6882,16 +7040,9 @@ fn main() -> wry::Result<()> {
                 );
             }
 
-            Event::UserEvent(AppEvent::ContentIpc(tab_id, raw_msg)) => {
-                // Every content message must carry the per-launch token. There is deliberately no
-                // token-free prefix: content IPC is page-reachable, so a bypass prefix is a bypass for every site.
-                let Some((tok, msg)) = raw_msg.split_once('|') else {
-                    return;
-                };
-                if !constant_time_eq(tok, &ipc_token) {
-                    return;
-                }
-                let page_url = tabs.iter().find(|t| t.id == tab_id).map(|t| t.url.clone());
+            Event::UserEvent(AppEvent::ContentIpc(tab_id, from, msg)) => {
+                // `from`: the page that sent it; the tab may show another one by now.
+                let msg = msg.as_str();
 
                 // The mouse button went down on a link to another site.
                 #[cfg(windows)]
@@ -6932,7 +7083,7 @@ fn main() -> wry::Result<()> {
                     }
                 } else if let Some(json) = msg.strip_prefix("PW_OFFER:") {
                     // Never offer in private tabs or when the manager is off.
-                    if let (true, Some((origin, false))) = (global_settings.save_passwords, tab_origin(&tabs, tab_id)) {
+                    if let (true, Some((_, false)), Some(origin)) = (global_settings.save_passwords, tab_origin(&tabs, tab_id), passwords::origin_of(&from)) {
                         if let Ok(v) = serde_json::from_str::<serde_json::Value>(json) {
                             let user = v.get("u").and_then(|x| x.as_str()).unwrap_or("").chars().take(256).collect::<String>();
                             let pass = v.get("p").and_then(|x| x.as_str()).unwrap_or("").to_string();
@@ -6955,7 +7106,7 @@ fn main() -> wry::Result<()> {
                         return;
                     }
                     let arr: Vec<serde_json::Value> = list.into_iter().map(|(id, u)| serde_json::json!({ "id": id, "u": u })).collect();
-                    eval_in_tab(&tabs, tab_id, &page_call("PwAccounts", &serde_json::Value::Array(arr).to_string()));
+                    eval_in_tab(&tabs, tab_id, &page_call_on(&origin, "PwAccounts", &serde_json::Value::Array(arr).to_string()));
                     return;
                 } else if let Some(id) = msg.strip_prefix("PW_FILL:") {
                     // Re-check the site at fill time: the page may have navigated since the menu opened.
@@ -6963,7 +7114,7 @@ fn main() -> wry::Result<()> {
                     let cred = passwords::global().with(|v| (v.get(id).cloned(), false));
                     if let Some(c) = cred.filter(|c| passwords::same_site(&c.origin, &origin)) {
                         let who = format!("{},{}", serde_json::Value::String(c.username), serde_json::Value::String(c.password));
-                        eval_in_tab(&tabs, tab_id, &page_call("PwFill", &who));
+                        eval_in_tab(&tabs, tab_id, &page_call_on(&origin, "PwFill", &who));
                     }
                     return;
                 } else if msg == "KEY_ESC" {
@@ -6982,6 +7133,7 @@ fn main() -> wry::Result<()> {
                 } else if msg == "NEW_PAGE" {
                     // A new document: not in Reader, and the media found on the one before is gone.
                     sniffed_streams.retain(|s| s.tab_id != tab_id);
+                    pending_picks.remove(&tab_id);
                     if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
                         tab.reader_active = false;
                     }
@@ -7006,7 +7158,7 @@ fn main() -> wry::Result<()> {
                 } else if let Some(probe_json) = msg.strip_prefix("PROBE_STREAM:") {
                     // Size of the file the pointer is on: only its address is taken from the page.
                     let target = serde_json::from_str::<serde_json::Value>(probe_json).ok().and_then(|v| v.get("url").and_then(|u| u.as_str()).map(str::to_string)).unwrap_or_default();
-                    if target.starts_with("http") && page_may_target(page_url.as_deref(), &target) {
+                    if target.starts_with("http") && page_may_target(&from, &target) {
                         let eng = engine.clone();
                         let px = proxy.clone();
                         rt_handle.spawn(async move {
@@ -7026,12 +7178,12 @@ fn main() -> wry::Result<()> {
                             "page-flac" => Some(downloader::YTDLP_FLAC_PREFIX),
                             _ => None,
                         };
-                        if dl_url.starts_with("http") && page_may_target(page_url.as_deref(), &dl_url) {
+                        if dl_url.starts_with("http") && page_may_target(&from, &dl_url) {
                             let routed = match route_prefix { Some(p) => format!("{p}{dl_url}"), None => dl_url };
                             // The user's own number of connections; a page does not choose it.
                             let threads = global_settings.default_threads;
                             if let Some(t) = tabs.iter().find(|t| t.id == tab_id) {
-                                start_download(t.webview.get(), routed, threads, Some(t.url.clone()), t.incognito, "CHECK", None, true, proxy.clone());
+                                start_download(t.webview.get(), routed, threads, Some(from), t.incognito, "CHECK", None, true, proxy.clone());
                             }
                         }
                     }
@@ -7076,7 +7228,7 @@ fn main() -> wry::Result<()> {
                         // Never overwrite an existing file; mark it as from the Internet (it is the page's own HTML).
                         if let Ok(out) = downloader::reserve_unique_path(&BrowserStorage::downloads_root_dir(), &safe_name) {
                             if fs::write(&out, html).is_ok() {
-                                downloader::mark_of_the_web(&out, page_url.as_deref().unwrap_or(""), None);
+                                downloader::mark_of_the_web(&out, &from, None);
                             } else {
                                 let _ = fs::remove_file(&out);
                             }
@@ -7091,7 +7243,7 @@ fn main() -> wry::Result<()> {
                         for it in items.into_iter().rev() {
                             let u = it.get("url").and_then(|v| v.as_str()).unwrap_or("").to_string();
                             let nm = it.get("name").and_then(|v| v.as_str()).unwrap_or("Media Stream").to_string();
-                            if u.starts_with("http") && page_may_target(page_url.as_deref(), &u) && !sniffed_streams.iter().any(|s| s.tab_id == tab_id && s.url == u) {
+                            if u.starts_with("http") && page_may_target(&from, &u) && !sniffed_streams.iter().any(|s| s.tab_id == tab_id && s.url == u) {
                                 sniffed_streams.insert(
                                     0,
                                     SniffedStreamItem {
@@ -7120,7 +7272,7 @@ fn main() -> wry::Result<()> {
                     if !pending_picks.remove(&tab_id) {
                         return;
                     }
-                    let host = extract_host(page_url.as_deref().unwrap_or(""));
+                    let host = extract_host(&from);
                     let sel = serde_json::from_str::<serde_json::Value>(pick_json)
                         .ok()
                         .and_then(|v| v.get("selector").and_then(|x| x.as_str()).map(str::to_string))
@@ -7147,10 +7299,9 @@ fn main() -> wry::Result<()> {
                 } else if let Some(cos_json) = msg.strip_prefix("COSMETIC:") {
                     // Element hiding for the top frame: page-specific rules plus generic rules for the
                     // classes/ids the page actually uses. Page input only narrows which list rules apply.
-                    let tab_url = page_url.clone().unwrap_or_default();
-                    let host = extract_host(&tab_url);
+                    let host = extract_host(&from);
                     let adblock_on = site_policies.get(&host).map(|p| p.adblock).unwrap_or(true);
-                    if adblock_on && tab_url.starts_with("http") {
+                    if adblock_on && from.starts_with("http") {
                         if let Ok(val) = serde_json::from_str::<serde_json::Value>(cos_json) {
                             let take = |k: &str| -> Vec<String> {
                                 val.get(k)
@@ -7166,13 +7317,15 @@ fn main() -> wry::Result<()> {
                                     .unwrap_or_default()
                             };
                             let claimed = val.get("url").and_then(|v| v.as_str()).unwrap_or("");
-                            let match_url = if extract_host(claimed) == host { claimed.to_string() } else { tab_url.clone() };
+                            let match_url = if extract_host(claimed) == host { claimed.to_string() } else { from.clone() };
                             let first = val.get("first").and_then(|v| v.as_bool()).unwrap_or(false);
                             let c = blocker::global().cosmetic(&match_url, &take("classes"), &take("ids"), first);
                             if !c.css.is_empty() || !c.generic || !c.actions.is_empty() {
-                                if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
-                                    let args = [serde_json::json!(c.css), serde_json::json!(c.generic), serde_json::json!(c.actions)].map(|a| a.to_string());
-                                    let _ = tab.webview.evaluate_script(&page_call("ApplyCosmetic", &args.join(",")));
+                                let args = [serde_json::json!(c.css), serde_json::json!(c.generic), serde_json::json!(c.actions)].map(|a| a.to_string());
+                                let js = page_call("ApplyCosmetic", &args.join(","));
+                                match little.as_ref().filter(|l| l.id == tab_id) {
+                                    Some(l) => drop(l.content.evaluate_script(&js)),
+                                    None => eval_in_tab(&tabs, tab_id, &js),
                                 }
                             }
                         }
@@ -7181,28 +7334,25 @@ fn main() -> wry::Result<()> {
                 } else if let Some(meta_json) = msg.strip_prefix("META:") {
                     if let Ok(val) = serde_json::from_str::<serde_json::Value>(meta_json) {
                         // The page writes this message, so only its own title is taken from it. The
-                        // address comes from WebView2 (the page could claim any: address bar spoofing,
-                        // and the local network check reads tab.url).
+                        // address comes from WebView2 (the page could claim any).
                         let title: String = val.get("title").and_then(|v| v.as_str()).unwrap_or("").chars().take(500).collect();
                         // Downloads use WebView2's own user agent (read at start), not one a page reports.
                         if let Some(ua) = DESKTOP_UA.get() {
                             engine.set_user_agent(ua);
                         }
-                        let url = tabs
-                            .iter()
-                            .find(|t| t.id == tab_id)
-                            .and_then(|t| t.webview.url().ok())
-                            .filter(|u| u.starts_with("http") || u.starts_with("file:"))
-                            .unwrap_or_default();
                         if let Some(tab) = tabs.iter_mut().find(|t| t.id == tab_id) {
-                            if !title.is_empty() {
+                            if !title.is_empty() && tab.webview.url().is_ok_and(|u| u == from) {
                                 tab.title = title.clone();
                             }
-                            if !url.is_empty() {
-                                tab.url = url.clone();
-                                if !tab.incognito {
-                                    state::note_visit(&mut history, &url, &title, now_epoch_secs());
-                                    save_history_ordered(Some(&rt_handle), history.clone());
+                            if (from.starts_with("http") || from.starts_with("file:")) && !tab.incognito {
+                                state::note_visit(&mut history, &from, &title, now_epoch_secs());
+                                // Written in five seconds, with whatever else comes until then.
+                                if !HISTORY_DUE.swap(true, Ordering::SeqCst) {
+                                    let px = proxy.clone();
+                                    rt_handle.spawn(async move {
+                                        tokio::time::sleep(Duration::from_secs(5)).await;
+                                        let _ = px.send_event(AppEvent::SaveHistory);
+                                    });
                                 }
                             }
                         }
@@ -7370,6 +7520,10 @@ fn main() -> wry::Result<()> {
                             go(wv, Go::Forward);
                         }
                     }
+                } else if cmd == "STOP" {
+                    if let Some(wv) = tabs.get(active_tab_idx).and_then(|t| t.webview.get()) {
+                        go(wv, Go::Stop);
+                    }
                 } else if cmd == "RELOAD" {
                     if let Some(tab) = tabs.get(active_tab_idx) {
                         if let Some(wv) = tab.webview.get() {
@@ -7385,8 +7539,10 @@ fn main() -> wry::Result<()> {
                     if let Some(tab) = tabs.get_mut(active_tab_idx) {
                         sniffed_streams.retain(|s| s.tab_id != tab.id);
                         tab.url = clean.clone();
+                        user_goes(tab.id);
                         if clean == "shunno://newtab" {
                             tab.title = "New Tab".to_string();
+                            place(tab.id, |p| p.sent());
                             let _ = tab.webview.load_url("about:blank");
                         } else {
                             let h = extract_host(&clean);

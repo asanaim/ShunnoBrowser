@@ -1671,7 +1671,7 @@ fn page_cannot_set_the_tab_address() {
     // META: the address comes from WebView2, never from the page's message.
     let main = include_str!("../src/main.rs");
     let meta = main.split("strip_prefix(\"META:\")").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
-    assert!(meta.contains(".and_then(|t| t.webview.url().ok())"));
+    assert!(meta.contains("state::note_visit(&mut history, &from, &title") && !meta.contains("tab.url ="));
     assert!(!meta.contains("val.get(\"url\")"));
     let g = include_str!("../assets/js/content_guard.js");
     assert!(g.contains("function safeJson(v)") && g.contains("const NATIVE_KEYS = Object.keys;"));
@@ -2728,4 +2728,250 @@ fn licenses_are_published_with_the_exe() {
         assert!(lock.contains(&format!("name = \"{mpl}\"")) && notices.contains(&format!("`{mpl}`")), "{mpl}");
     }
     assert!(notices.contains("GPL-3.0") && include_str!("../src/ui_chrome.rs").contains("THIRD_PARTY_NOTICES.md"));
+}
+
+/// Up to 5,000 visits are one file: written once for all pages of the last seconds, not two or three
+/// times for each, and at the end.
+#[test]
+fn history_is_written_in_one_go() {
+    let main = include_str!("../src/main.rs");
+    let change = main.split("state::note_visit(&mut history").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
+    assert!(change.contains("HISTORY_DUE.swap(true") && !change.contains("save_history_ordered("));
+    let end = main.split("if let Event::LoopDestroyed = event {").nth(1).unwrap().split("return;").next().unwrap();
+    assert!(end.contains("save_history_if_due(None, &history);"));
+    assert!(main.contains("Event::UserEvent(AppEvent::SaveHistory) => {"));
+    let clear = main.split("cmd == \"CLEAR_HISTORY\" {").nth(1).unwrap().split("} else if").next().unwrap();
+    assert!(clear.contains("save_history_ordered(None, Vec::new());"));
+}
+
+/// One tab as the engine drives it: `there` is WebView2's Source, `shown` what the address bar says.
+struct Tab1 {
+    p: state::Place,
+    there: String,
+    shown: String,
+}
+impl Tab1 {
+    fn at(url: &str) -> Self {
+        let mut t = Tab1 { p: Default::default(), there: "about:blank".into(), shown: String::new() };
+        t.asks(url);
+        t.loads(1, url, true);
+        t
+    }
+    /// A window that a page opened.
+    fn of_page() -> Self {
+        let mut p = state::Place::default();
+        p.of_page = true;
+        Tab1 { p, there: "about:blank".into(), shown: "about:blank".into() }
+    }
+    fn tell(&mut self) {
+        if let Some(a) = self.p.address(&self.there) {
+            self.shown = a;
+        }
+    }
+    /// The user types an address, opens a bookmark, a new tab ...
+    fn asks(&mut self, url: &str) {
+        self.shown = url.into();
+        self.p.ahead();
+        self.p.sent();
+    }
+    fn starts(&mut self, id: u64, by_user: bool) {
+        self.p.starts(id, by_user, false);
+        self.tell();
+    }
+    fn arrives(&mut self, id: u64, url: &str) {
+        let url = if url == "shunno://newtab" { "about:blank" } else { url };
+        if self.there != url {
+            self.there = url.into(); // SourceChanged comes only for another address
+            self.p.arrives(None);
+            self.tell();
+        }
+        self.p.arrives(Some(id)); // ContentLoading
+        self.tell();
+    }
+    fn ends(&mut self, id: u64) {
+        self.p.ends(id);
+        self.tell();
+    }
+    fn loads(&mut self, id: u64, url: &str, by_user: bool) {
+        self.starts(id, by_user);
+        self.arrives(id, url);
+        self.ends(id);
+    }
+}
+
+#[test]
+fn the_address_shown_is_that_of_the_page_on_screen() {
+    // A page starts to open a bank whose server never answers: the page itself is still there.
+    let mut t = Tab1::at("https://page.example/");
+    assert_eq!(t.shown, "https://page.example/");
+    assert!(!t.p.loading);
+    t.starts(2, false);
+    assert_eq!(t.shown, "https://page.example/");
+    assert!(t.p.loading);
+    t.starts(3, true); // the same by a click
+    assert_eq!(t.shown, "https://page.example/");
+    t.arrives(3, "https://bank.example/");
+    assert_eq!(t.shown, "https://bank.example/");
+    t.ends(3);
+    assert!(!t.p.loading);
+
+    // A link that turns out to be a download: nothing has changed on screen.
+    t.starts(4, true);
+    t.ends(4);
+    assert_eq!((t.shown.as_str(), t.p.loading), ("https://bank.example/", false));
+
+    // Where the user goes is shown at once, also when an older page still finishes meanwhile ...
+    t.starts(5, false);
+    t.asks("https://typed.example/");
+    assert_eq!(t.shown, "https://typed.example/");
+    t.ends(5);
+    t.starts(6, true);
+    t.there = "https://bank.example/#moved".into();
+    t.p.moved();
+    t.tell();
+    assert_eq!((t.shown.as_str(), t.p.loading), ("https://typed.example/", true));
+    t.arrives(6, "https://typed.example/home");
+    assert_eq!(t.shown, "https://typed.example/home");
+    t.ends(6);
+    // ... and no longer when it was a download.
+    t.asks("https://typed.example/file.zip");
+    t.starts(7, true);
+    assert_eq!(t.shown, "https://typed.example/file.zip");
+    t.ends(7);
+    assert_eq!(t.shown, "https://typed.example/home");
+
+    // The page on screen starts something else instead: what the user typed is not what comes.
+    t.asks("https://bank.example/");
+    t.starts(8, true);
+    t.starts(9, false);
+    assert_eq!(t.shown, "https://typed.example/home");
+    // The same before the engine has started what the user asked for.
+    t.asks("https://bank.example/");
+    t.starts(10, false);
+    assert_eq!(t.shown, "https://typed.example/home");
+    // "Leave this page?" - "Cancel": it never starts.
+    t.asks("https://bank.example/");
+    assert!(t.p.not_started());
+    t.tell();
+    assert_eq!((t.shown.as_str(), t.p.loading), ("https://typed.example/home", false));
+    assert!(!t.p.not_started());
+
+    // A place on the same page: no new document, and no start either.
+    t.asks("https://typed.example/home#x");
+    t.there = "https://typed.example/home#x".into();
+    t.p.moved();
+    t.tell();
+    assert_eq!((t.shown.as_str(), t.p.loading), ("https://typed.example/home#x", false));
+    t.there = "https://typed.example/home#y".into();
+    t.p.moved();
+    t.tell();
+    assert_eq!(t.shown, "https://typed.example/home#y");
+}
+
+#[test]
+fn an_empty_page_is_a_new_tab_a_warning_or_what_another_page_writes_there() {
+    // Shunno's New Tab page, a download typed there, and going back to it.
+    let mut t = Tab1::at("shunno://newtab");
+    assert_eq!(t.shown, "shunno://newtab");
+    t.asks("https://a.example/file.zip");
+    t.starts(2, true);
+    t.ends(2);
+    assert_eq!(t.shown, "shunno://newtab");
+    t.asks("https://a.example/");
+    t.loads(3, "https://a.example/", true);
+    t.loads(4, "about:blank", true);
+    assert_eq!(t.shown, "shunno://newtab");
+
+    // A page opens a window for a bank and writes into it before the bank has answered,
+    let mut w = Tab1::of_page();
+    w.starts(1, true);
+    assert_eq!(w.shown, "about:blank");
+    w.arrives(1, "https://bank.example/");
+    w.ends(1);
+    assert_eq!(w.shown, "https://bank.example/");
+    // or takes it to an empty page again and writes there.
+    w.starts(2, false);
+    assert_eq!(w.shown, "https://bank.example/");
+    w.arrives(2, "about:blank");
+    assert_eq!(w.shown, "about:blank");
+    // The user can turn such a window into a New Tab all the same.
+    w.asks("shunno://newtab");
+    w.loads(3, "about:blank", true);
+    assert_eq!(w.shown, "shunno://newtab");
+
+    // The warning before a site without encryption shows that site's address, until something else
+    // is there, even if the engine calls that about:blank as well.
+    w.asks("http://old.example/");
+    w.p.starts(4, true, true); // stopped: https is tried first
+    w.tell();
+    assert_eq!(w.shown, "http://old.example/");
+    w.p.sent();
+    w.starts(5, true);
+    assert_eq!(w.shown, "http://old.example/");
+    w.arrives(5, "https://old.example/"); // the engine's error page
+    w.ends(5);
+    w.p.warn("http://old.example/");
+    w.starts(6, true);
+    w.arrives(6, "about:blank");
+    w.ends(6);
+    assert_eq!(w.shown, "http://old.example/");
+    w.starts(7, false);
+    w.arrives(7, "about:blank");
+    assert_eq!(w.shown, "about:blank");
+
+    // A page's own way to an http site while the user waits for another one.
+    let mut t = Tab1::at("https://page.example/");
+    t.asks("https://bank.example/");
+    t.starts(2, true);
+    t.p.starts(3, false, true);
+    t.tell();
+    t.p.sent();
+    t.starts(4, true);
+    assert_eq!(t.shown, "https://page.example/");
+}
+
+/// The engine's events reach `state::Place`, and nothing else sets a tab's address from a page.
+#[test]
+fn addresses_and_page_messages_come_from_the_engine() {
+    let main = include_str!("../src/main.rs");
+    let nav = main.split(".with_navigation_handler(move |nav_url| {").nth(1).unwrap().split(".build()?").next().unwrap();
+    assert!(!nav.contains("TabUrlChanged"), "a page that only starts to load must not change the address");
+    let hooks = main.split("fn attach_native_webview2_hooks(").nth(1).unwrap().split("#[cfg(not(windows))]").next().unwrap();
+    for part in ["p.starts(", "p.arrives(None)", "p.arrives(Some(", "p.moved()", "p.ends(", "add_ContentLoading("] {
+        assert!(hooks.contains(part), "{part}");
+    }
+    // wry reads a page's address with a parser that refuses blob:, file:/// and very long ones, and
+    // ends the program then (http::Request ... unwrap).
+    let tab = main.split("\nfn create_tab_webview(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(!tab.contains("with_ipc_handler") && tab.contains("listen_to_page(&wv, tab_id"));
+    let listen = main.split("fn listen_to_page(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(listen.contains("WebMessageReceivedEventHandler") && listen.contains("constant_time_eq(") && listen.contains("args.Source("));
+    // What a message is about is the page that sent it, not whatever the tab shows by then.
+    let msgs = main.split("Event::UserEvent(AppEvent::ContentIpc(tab_id, from, msg)) => {").nth(1).unwrap();
+    let msgs = msgs.split("\n            Event::UserEvent(").next().unwrap();
+    assert!(!msgs.contains("t.url.clone()") && !msgs.contains("tab.url = "));
+    // A window that a page opened is empty at first, and that page can write in it.
+    let open = main.split("macro_rules! open_tab {").nth(1).unwrap().split("\n        }\n").next().unwrap();
+    assert!(open.contains("p.of_page") && open.contains("about:blank"));
+}
+
+/// The text with the password runs in the page only if that is still the site it is for.
+#[test]
+fn a_password_goes_only_to_the_page_it_was_asked_for() {
+    let main = include_str!("../src/main.rs");
+    let on = main.split("fn page_call_on(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(on.contains("location.origin===") && on.contains("page_call(name, args)"));
+    let fill = main.split("msg.strip_prefix(\"PW_FILL:\")").nth(1).unwrap().split("} else if").next().unwrap();
+    assert!(fill.contains("page_call_on(&origin, \"PwFill\""));
+    let ask = main.split("msg == \"PW_QUERY\" {").nth(1).unwrap().split("} else if").next().unwrap();
+    assert!(ask.contains("page_call_on(&origin, \"PwAccounts\""));
+}
+
+/// The toolbar is told when the page in front loads, and can stop it.
+#[test]
+fn loading_is_shown_and_can_be_stopped() {
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("loading: active_loading,") && main.contains("place(t.id, |p| p.loading)"));
+    let stop = main.split("cmd == \"STOP\" {").nth(1).unwrap().split("} else if").next().unwrap();
+    assert!(stop.contains("Go::Stop") && main.contains("Go::Stop => core.Stop(),"));
 }

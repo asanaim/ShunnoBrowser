@@ -7,6 +7,7 @@
 Uses the installed Chrome. Pages are served from memory; nothing goes to the network. The browser's
 side of the script (WebView2's postMessage channel) is played by `Page`.
 """
+import base64
 import json
 import os
 import re
@@ -462,7 +463,8 @@ class Toolbar:
     def __init__(self, browser, width=1100):
         rs = open(os.path.join(ROOT, "src", "ui_chrome.rs"), encoding="utf8").read()
         start = rs.index('r##"') + 4
-        html = rs[start:rs.index('"##', start)].replace("__INTER_WOFF2__", "")
+        font = base64.b64encode(open(os.path.join(ROOT, "assets", "fonts", "inter-latin.woff2"), "rb").read()).decode()
+        html = rs[start:rs.index('"##', start)].replace("__INTER_WOFF2__", font, 1)
         self.ctx = browser.new_context(viewport={"width": width, "height": 700})
         self.p = self.ctx.new_page()
         self.errors, self.requests = [], []
@@ -484,7 +486,7 @@ class Toolbar:
         settings = {"theme_mode": "light", "search_engines": [{"name": "DuckDuckGo", "url": "https://duckduckgo.com/?q=%s"}],
                     "active_search_engine": 0, "quick_shortcuts": [], "speed_limit_bps": 0, "default_threads": 8, "reader_prefs": {}}
         state = {"version": "0", "tabs": [tab], "active_tab": 0, "split_tab": None, "active_url": url, "active_host": "", "active_site": "",
-                 "insecure": False, "active_zoom": 1.0, "global": settings, "site": {}, "downloads": [], "streams": [], "bookmarks": [],
+                 "insecure": False, "loading": False, "active_zoom": 1.0, "global": settings, "site": {}, "downloads": [], "streams": [], "bookmarks": [],
                  "history": [], "filters": {"lists": [], "user_count": 0}, "passwords": [], "permissions": [], "extensions": [],
                  "tab_groups": [], "other_windows": [], "import_sources": [], "userscripts": [], "window_key": 1, "find_current": 0,
                  "find_total": 0, "blocked_count": 0, "adblock_status": "", "menu_note": "", "update_label": "", "update_kind": "",
@@ -658,6 +660,50 @@ def main():
         browser.close()
     print(f"{len(failed)} failed" if failed else "all passed")
     return 1 if failed else 0
+
+
+@test
+def a_page_that_loads_shows_it_and_can_be_stopped(b):
+    t = Toolbar(b)
+    look = """() => { const l = getComputedStyle(document.querySelector('.firefox-capsule'), '::after'), b = document.getElementById('btn-reload');
+      return { line: l.content !== 'none' && +l.opacity > 0.5 && l.animationName !== 'none', name: b.title,
+               icon: [...b.querySelectorAll('svg')].filter(s => +getComputedStyle(s).opacity > 0.5).length }; }"""
+    t.show("https://a.example/")
+    t.p.wait_for_timeout(400)
+    assert t.p.evaluate(look) == {"line": False, "name": "Reload (Ctrl+R)", "icon": 1}, t.p.evaluate(look)
+    t.p.click("#btn-reload")
+    t.show("https://a.example/", loading=True)
+    t.p.wait_for_timeout(400)
+    assert t.p.evaluate(look) == {"line": True, "name": "Stop", "icon": 1}, t.p.evaluate(look)
+    t.p.click("#btn-reload")
+    t.show("https://a.example/", loading=False)
+    t.p.wait_for_timeout(600)
+    assert t.p.evaluate(look) == {"line": False, "name": "Reload (Ctrl+R)", "icon": 1}, t.p.evaluate(look)
+    assert [m for m in t.p.evaluate("() => window.__sent") if m in ("RELOAD", "STOP")] == ["RELOAD", "STOP"]
+    # Nothing loads on Shunno's own New Tab page.
+    t.show("shunno://newtab", loading=True)
+    t.p.wait_for_timeout(400)
+    assert not t.p.evaluate(look)["line"]
+
+
+@test
+def download_filter_names_are_not_cut_off(b):
+    t = Toolbar(b)
+    def item(i, status):
+        return {"id": i, "status": status, "category": "Documents", "file_name": f"f{i}.pdf", "url": "https://a.example/f", "downloaded_bytes": 1,
+                "total_bytes": 2, "speed_bps": 0, "threads": 1, "supports_ranges": False, "segment_map": "", "saved_path": "", "sha256": None}
+    many = [item(i, s) for i, s in enumerate(["DOWNLOADING"] * 12 + ["COMPLETED"] * 34 + ["PAUSED"] * 11 + ["FAILED"] * 13)]
+    for downloads in ([], many):
+        t.show("https://a.example/", downloads=downloads)
+        if not t.p.evaluate("() => document.getElementById('dl-status-bar').offsetWidth"):
+            t.p.click("#btn-downloads")
+        t.p.wait_for_timeout(500)
+        cut = t.p.evaluate("""() => [...document.querySelectorAll('#dl-status-bar button')].map(b => [b.textContent, b.scrollWidth, b.clientWidth])""")
+        assert len(cut) == 5 and all(w <= c for _, w, c in cut), cut
+        for k in range(5):  # the chosen one is bolder
+            t.p.evaluate("(k) => document.querySelectorAll('#dl-status-bar button')[k].click()", k)
+            cut = t.p.evaluate("""() => [...document.querySelectorAll('#dl-status-bar button')].map(b => [b.textContent, b.scrollWidth, b.clientWidth])""")
+            assert all(w <= c for _, w, c in cut), cut
 
 
 if __name__ == "__main__":

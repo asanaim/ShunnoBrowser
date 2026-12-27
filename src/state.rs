@@ -228,6 +228,132 @@ fn is_zero(v: &u32) -> bool {
     *v == 0
 }
 
+/// Which address a tab shows: the one of the page on screen, as the engine gives it. Where a page
+/// only starts to go does not count. Its content stays on screen meanwhile, so it could pose as any
+/// site, and what comes may be a download. Where the *user* asks to go is shown at once, until that
+/// page is there, its loading has ended, or something else loads instead.
+#[derive(Default)]
+pub struct Place {
+    /// The user has asked for a page that is not there yet; its address is what the tab shows.
+    ahead: bool,
+    /// Requests of Shunno (typed, bookmark, warning ...) that the engine has not started yet.
+    sent: u32,
+    /// The newest navigation; None from the user's request until the engine starts one.
+    latest: Option<u64>,
+    /// `latest` is a request of Shunno.
+    own: bool,
+    /// The navigation that brought the document on screen.
+    arrived: Option<u64>,
+    /// What that document is, should the engine call it about:blank.
+    blank: Blank,
+    /// The address the next request of Shunno is a warning about.
+    warn: Option<String>,
+    /// A window that a page opened (window.open): that page can write in it while it is empty.
+    pub of_page: bool,
+    pub loading: bool,
+}
+
+#[derive(Default)]
+enum Blank {
+    /// A page's own.
+    #[default]
+    Page,
+    NewTab,
+    /// Shunno's warning about this address without encryption.
+    Warning(String),
+}
+
+impl Place {
+    /// The user asks for another page.
+    pub fn ahead(&mut self) {
+        self.ahead = true;
+        self.latest = None;
+        self.loading = true;
+    }
+
+    /// Shunno tells the engine to open something.
+    pub fn sent(&mut self) {
+        self.sent += 1;
+    }
+
+    /// ... its warning about `address`.
+    pub fn warn(&mut self, address: &str) {
+        self.warn = Some(address.to_string());
+        self.sent();
+    }
+
+    /// A navigation starts. `by_user`: a click, or a request of Shunno (WebView2's IsUserInitiated).
+    /// `stopped`: by Shunno, which asks for the secure address instead.
+    pub fn starts(&mut self, id: u64, by_user: bool, stopped: bool) {
+        if self.latest == Some(id) {
+            return; // redirected
+        }
+        let own = by_user && self.sent > 0;
+        if own {
+            self.sent -= 1;
+        } else {
+            self.ahead = false;
+        }
+        if !stopped {
+            self.latest = Some(id);
+            self.own = own;
+            self.loading = true;
+        }
+    }
+
+    /// Nothing came of the user's request within the time it takes (the page asked "Leave?" and the
+    /// user stayed). True if there was one.
+    pub fn not_started(&mut self) -> bool {
+        let waiting = self.ahead && self.latest.is_none();
+        if waiting {
+            (self.ahead, self.loading, self.sent) = (false, false, 0);
+        }
+        waiting
+    }
+
+    /// A new document is on screen: by navigation `id`, or by the newest.
+    pub fn arrives(&mut self, id: Option<u64>) {
+        if self.latest.is_none() || id.is_some_and(|i| Some(i) != self.latest) {
+            self.blank = Blank::Page; // of an older navigation, just before what the user asked for
+            return;
+        }
+        if self.arrived != self.latest {
+            self.arrived = self.latest;
+            self.ahead = false;
+            self.blank = if self.own { self.warn.take().map_or(Blank::NewTab, Blank::Warning) } else { Blank::Page };
+        }
+    }
+
+    /// The address has changed within the same document.
+    pub fn moved(&mut self) {
+        if self.sent > 0 {
+            // The user asked for a place on this page: no navigation starts for that.
+            (self.ahead, self.loading, self.sent) = (false, false, 0);
+        }
+    }
+
+    pub fn ends(&mut self, id: u64) {
+        if self.latest == Some(id) {
+            (self.ahead, self.loading) = (false, false);
+        }
+    }
+
+    /// The address to show, given the engine's (`source`). None: the one the user asked for stays.
+    pub fn address(&self, source: &str) -> Option<String> {
+        if self.ahead {
+            return None;
+        }
+        if !source.is_empty() && source != "about:blank" {
+            return Some(source.to_string());
+        }
+        Some(match &self.blank {
+            Blank::Warning(a) => a.clone(),
+            Blank::Page if self.of_page => "about:blank".to_string(),
+            _ => "shunno://newtab".to_string(),
+        })
+    }
+}
+
 /// Which of a window's saved tabs was in front.
 pub fn front_tab(tabs: &[SavedTab]) -> usize {
     tabs.iter().position(|t| t.active).unwrap_or(0)
