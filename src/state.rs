@@ -6,7 +6,9 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 /// Stored history entries (newest first).
-pub const HISTORY_CAP: usize = 250;
+pub const HISTORY_CAP: usize = 5000;
+/// The same page reported again within this time is the same visit.
+const SAME_VISIT_SECS: u64 = 1800;
 
 pub const APP_VERSION: &str = "v2.55.0";
 
@@ -42,7 +44,6 @@ pub struct SitePolicy {
     /// desktop_ua switch, which only spoofed navigator.userAgent and did nothing on desktop.
     #[serde(default)]
     pub mobile_ua: bool,
-    pub sponsorblock: bool,
     pub auto_reject_cookies: bool,
     /// Fingerprinting protection (per-site farbling of canvas, WebGL, audio, CPU count).
     #[serde(default = "default_true")]
@@ -84,9 +85,9 @@ pub fn site_policy_for(host: &str) -> SitePolicy {
 }
 
 /// The page-script flags of a policy, in the order content_guard.js reads them:
-/// [adblock, sponsorblock, auto_reject_cookies, images_disabled, fp_protect].
-pub fn page_flags(p: &SitePolicy) -> [bool; 5] {
-    [p.adblock, p.sponsorblock, p.auto_reject_cookies, !p.images_enabled, p.fp_protect]
+/// [adblock, auto_reject_cookies, images_disabled, fp_protect].
+pub fn page_flags(p: &SitePolicy) -> [bool; 4] {
+    [p.adblock, p.auto_reject_cookies, !p.images_enabled, p.fp_protect]
 }
 
 /// JSON object host -> page flags, for hosts whose flags differ from the defaults. The content
@@ -94,7 +95,7 @@ pub fn page_flags(p: &SitePolicy) -> [bool; 5] {
 /// a tab visits (it is installed once, when the tab is created).
 pub fn page_policy_table_json() -> String {
     let default = page_flags(&SitePolicy::default());
-    let table: std::collections::BTreeMap<String, [bool; 5]> = POLICY_MIRROR
+    let table: std::collections::BTreeMap<String, [bool; 4]> = POLICY_MIRROR
         .lock()
         .ok()
         .and_then(|m| m.clone())
@@ -113,7 +114,6 @@ impl Default for SitePolicy {
             js_enabled: true,
             images_enabled: true,
             mobile_ua: false,
-            sponsorblock: true,
             auto_reject_cookies: true,
             fp_protect: true,
             zoom: 1.0,
@@ -193,10 +193,26 @@ pub struct HistoryEntry {
     pub visited_at: u64,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+/// Notes a page in History, newest first. A page reports itself more than once while it loads
+/// (address, then title, then a better title): that is one visit, updated in place.
+pub fn note_visit(history: &mut Vec<HistoryEntry>, url: &str, title: &str, now: u64) {
+    if let Some(h) = history.first_mut().filter(|h| h.url == url && now.saturating_sub(h.visited_at) <= SAME_VISIT_SECS) {
+        if !title.is_empty() {
+            h.title = title.to_string();
+        }
+        return;
+    }
+    let title = if title.is_empty() { url } else { title };
+    history.insert(0, HistoryEntry { title: title.to_string(), url: url.to_string(), visited_at: now });
+    history.truncate(HISTORY_CAP);
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedTab {
     pub title: String,
     pub url: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
     /// Tab group id (see tab_groups.json), if the tab was in a group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<u32>,

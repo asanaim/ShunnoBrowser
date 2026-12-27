@@ -135,6 +135,42 @@ pub fn selection_query(sel: &str) -> String {
     sel.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(300).collect()
 }
 
+/// Text from the address field as an address, or None when it is something to search for. A name on
+/// the Internet is recognised by its ending (the public suffix list): `prothomalo.com.bd` is one,
+/// `node.js` and `3.14` are not. This PC, an IP address and names of the local network are opened
+/// over http, since no certificate authority gives them a certificate.
+fn typed_address(t: &str) -> Option<String> {
+    let lower = t.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        return Some(Url::parse(t).map(|u| u.to_string()).unwrap_or_else(|_| t.to_string()));
+    }
+    let (authority, rest) = t.split_at(t.find(['/', '?', '#']).unwrap_or(t.len()));
+    // `name@site.com` is a mail address, not a page.
+    if t.contains(char::is_whitespace) || authority.contains('@') {
+        return None;
+    }
+    let (host, port) = match authority.rsplit_once(':') {
+        Some((h, p)) if !authority.ends_with(']') => (h, Some(p.parse::<u16>().ok().filter(|p| *p >= 80)?)),
+        _ => (authority, None),
+    };
+    let name = match url::Host::parse(host.trim_end_matches('.')).ok()? {
+        url::Host::Domain(d) => d,
+        // Written out in full: "10" and "3.14" also parse as addresses.
+        url::Host::Ipv4(ip) if ip.to_string() == host => "localhost".to_string(),
+        url::Host::Ipv6(_) => "localhost".to_string(),
+        url::Host::Ipv4(_) => return None,
+    };
+    let on_internet = name.contains('.') && addr::parse_domain_name(&name).is_ok_and(|n| n.has_known_suffix());
+    let local = name == "localhost" || (name.contains('.') && !is_public_domain(&name));
+    // Anything else needs a port or a path to be more than words: `nas:5000`, `wiki.corp/start`.
+    let looks_like_server = name.starts_with(|c: char| c.is_ascii_alphabetic()) && (port.is_some() || (name.contains('.') && rest.starts_with('/')));
+    if !(on_internet || local || looks_like_server) {
+        return None;
+    }
+    let scheme = if on_internet && !local { "https" } else { "http" };
+    Url::parse(&format!("{scheme}://{authority}{rest}")).ok().map(|u| u.to_string())
+}
+
 pub fn sanitize_url(raw: &str, global: &GlobalSettings) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("shunno://newtab") || trimmed.eq_ignore_ascii_case("about:newtab") {
@@ -144,15 +180,7 @@ pub fn sanitize_url(raw: &str, global: &GlobalSettings) -> String {
     if trimmed.len() > 8 && trimmed.get(..8).is_some_and(|p| p.eq_ignore_ascii_case("file:///")) {
         return trimmed.to_string();
     }
-    let normalized = if let Some(b) = bang_url(trimmed) {
-        b
-    } else if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
-        trimmed.to_string()
-    } else if trimmed.contains('.') && !trimmed.contains(' ') {
-        format!("https://{}", trimmed)
-    } else {
-        search_url(trimmed, global)
-    };
+    let normalized = bang_url(trimmed).or_else(|| typed_address(trimmed)).unwrap_or_else(|| search_url(trimmed, global));
 
     if !global.strip_tracking_params {
         return normalized;
@@ -206,6 +234,29 @@ pub fn extract_host(url_str: &str) -> String {
         .ok()
         .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
         .unwrap_or_default()
+}
+
+/// The part of a host that somebody registered (`example.co.uk` of `www.example.co.uk`): what tells
+/// one site from another. An IP address or a local name is its own.
+pub fn site_name(host: &str) -> &str {
+    if host.starts_with('[') || host.parse::<std::net::Ipv4Addr>().is_ok() {
+        return host;
+    }
+    addr::parse_domain_name(host).ok().and_then(|n| n.root()).unwrap_or(host)
+}
+
+/// The page came without encryption: anybody on the way can read and change it. Pages of this PC
+/// never leave it.
+pub fn is_unencrypted(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|u| {
+        u.scheme() == "http"
+            && match u.host() {
+                Some(url::Host::Domain(d)) => d != "localhost" && !d.ends_with(".localhost"),
+                Some(url::Host::Ipv4(ip)) => !ip.is_loopback(),
+                Some(url::Host::Ipv6(ip)) => !ip.is_loopback(),
+                None => false,
+            }
+    })
 }
 
 /// True only for http(s) URLs whose host is a public name or public IP literal.

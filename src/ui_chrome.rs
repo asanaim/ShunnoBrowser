@@ -11,6 +11,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<!-- Nothing is loaded into the toolbar or sent from it: its page is complete, and it talks to Shunno only. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
 <style>
   /* Inter: open source (SIL Open Font License). */
   @font-face { font-family: "Inter"; font-weight: 100 900; src: url(data:font/woff2;base64,__INTER_WOFF2__) format("woff2"); }
@@ -446,10 +448,23 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .engine-opt:hover { background: var(--input-bg); }
   .engine-opt.active { background: var(--blue-soft); color: var(--link); }
+  .url-box { position: relative; flex: 1 1 auto; min-width: 140px; height: 100%; display: flex; align-items: center; }
   #url-input {
-    border: none; background: transparent; outline: none; flex: 1 1 auto; width: 100%; min-width: 140px;
+    border: none; background: transparent; outline: none; width: 100%; padding: 0;
     font-size: 14px; color: var(--text); user-select: text;
   }
+  /* While nobody is typing, the address is drawn here instead: the name of the site stands out and
+     is never cut off, so "bank.com.some-site.example" cannot pass for the bank. */
+  #url-view {
+    position: absolute; inset: 0; display: none; align-items: center; pointer-events: none; overflow: hidden;
+    font-size: 14px; color: var(--muted); white-space: pre; direction: ltr;
+  }
+  #url-view b { flex: none; max-width: 100%; overflow: hidden; font-weight: 400; color: var(--text); }
+  #url-view span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #url-view b + span { flex: 1 1 0; }
+  .url-box.view:not(:focus-within) #url-view { display: flex; }
+  .url-box.view:not(:focus-within) #url-input { color: transparent; }
+  #not-secure { flex: none; padding: 0 6px 0 4px; font-size: 12px; font-weight: 600; color: var(--red); white-space: nowrap; }
   .zoom-pill {
     font-size: 12px; font-weight: 600; color: var(--link); background: var(--blue-soft);
     padding: 2px 7px; border-radius: var(--r-sm); cursor: pointer; flex-shrink: 0;
@@ -855,13 +870,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .nav-icon-btn:hover { filter: brightness(0.95); }
   .nav-icon-btn:active { transform: scale(0.95); }
 
-  /* Full URL display without truncation */
-  #url-input {
-    text-overflow: clip !important;
-    white-space: nowrap;
-    overflow-x: auto;
-  }
-
   .find-badge {
     font-size: 12px; font-weight: 600; color: var(--link); background: var(--blue-soft);
     padding: 5px 9px; border-radius: var(--r-sm); white-space: nowrap;
@@ -1145,7 +1153,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .sr .switch.on > i { transform: translateX(14px); } .sr .switch:active > i { width: 21px; } .sr .switch.on:active > i { transform: translateX(11px); }
   .sb { border: none; border-radius: var(--r-sm); padding: 5px 12px; font-size: 12px; font-weight: 400; background: rgba(118,118,128,0.14); color: var(--text); cursor: pointer; flex: 0 0 auto; white-space: nowrap;
     transition: background 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring); }
-  .sb:hover { background: rgba(118,118,128,0.24); } .sb:active { transform: scale(0.95); } .sb.red { color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); } .sb.pri { background: var(--blue); color: #fff; }
+  .sb:hover { background: rgba(118,118,128,0.24); } .sb:active { transform: scale(0.95); } .sb.red { color: var(--red); background: color-mix(in srgb, var(--red) 4%, transparent); } .sb.pri { background: var(--blue); color: #fff; }
   .sr kbd { font: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .sfoot { font-size: 12px; line-height: 1.45; color: var(--muted); margin: -6px 12px 14px; }
   .dg { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
@@ -1218,10 +1226,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 
       <div class="firefox-capsule">
         <button class="engine-logo-btn" id="engine-logo-btn" onclick="toggleEngineMenu(event)" title="Switch Search Engine"></button>
-        <input id="url-input" placeholder="Search or enter address..."
-               onfocus="this.dataset.justFocused='1'; this.select();"
-               onmouseup="if(this.dataset.justFocused==='1'){ event.preventDefault(); this.dataset.justFocused='0'; }"
-               onkeydown="if(event.key==='Enter'){ event.preventDefault(); navigateFromBar(); }" />
+        <span id="not-secure" style="display:none" title="This page is not encrypted, or its certificate is wrong. Others on the way can read and change it: type no password here.">Not secure</span>
+        <div class="url-box" id="url-box">
+          <input id="url-input" placeholder="Search or enter address..." aria-label="Search or enter address"
+                 onfocus="this.dataset.justFocused='1'; this.select();"
+                 onmouseup="if(this.dataset.justFocused==='1'){ event.preventDefault(); this.dataset.justFocused='0'; }"
+                 onkeydown="if(event.key==='Enter'){ event.preventDefault(); navigateFromBar(); }" />
+          <div id="url-view" aria-hidden="true"></div>
+        </div>
         <span class="zoom-pill" id="zoom-badge" style="display:none" onclick="send('ZOOM_RESET')" title="Click to reset zoom">100%</span>
         <button class="store-add" id="store-add" style="display:none" onclick="storeAdd()" title="Install this extension in Shunno">Add to Shunno</button>
         <button class="field-btn" id="reader-btn" style="display:none" onclick="send('READER_MODE')" title="Reader (F9)">
@@ -1789,8 +1801,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.querySelectorAll('#lib-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
     const q = document.getElementById('lib-search'); q.value = '';
     q.placeholder = v === 'history' ? 'Search History' : 'Search Bookmarks';
+    if (v === 'history') send('HISTORY_GET');
     renderLibrary();
   }
+  // Toolbar updates carry only the newest pages; the open History panel asks for all of them.
+  let allHistory = null;
+  window.__setHistory = (list) => { allHistory = list; if (activeDrawer === 'bookmarks') renderLibrary(); };
   function openBookmarks(view, btn) {
     const open = activeDrawer === 'bookmarks';
     if (open && (btn || libView === view)) { closeDrawer(); return; }
@@ -1835,7 +1851,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       if (!all.length) html = `<div class="lib-empty big">No bookmarks yet.<br>Press ★ in the address field or Ctrl+D to add the page you are on.</div>`;
       else if (!html) html = '<div class="lib-empty">No matches.</div>';
     } else {
-      const items = (st.history || []).filter(h => match(h.title, h.url));
+      const items = (allHistory || st.history || []).filter(h => match(h.title, h.url));
       const day = 86400;
       const now = Date.now() / 1000;
       const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -2203,6 +2219,30 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       el.animate([{ opacity: 0, transform: (opts && opts.from) || 'translateY(6px) scale(0.98)' }, { opacity: 1, transform: 'none' }],
         { duration: (opts && opts.duration) || 320, easing: MOTION_EASE, delay: i * ((opts && opts.step) || 18), fill: 'backwards' });
     });
+  }
+
+  let addressShown = null;
+  function drawAddress(url, site) {
+    const input = document.getElementById('url-input');
+    // The caret stays in the field when the user clicks into the page: what was typed waits there
+    // until the page's address changes.
+    const typing = document.activeElement === input;
+    if (!typing || (!document.hasFocus() && url !== addressShown)) input.value = url;
+    addressShown = url;
+    const view = document.getElementById('url-view');
+    if (view.dataset.url === url) return;
+    view.dataset.url = url;
+    let u = null;
+    try { u = new URL(url); } catch (e) {}
+    const web = !!u && /^https?:$/.test(u.protocol) && !!site && u.hostname.endsWith(site);
+    document.getElementById('url-box').classList.toggle('view', web);
+    if (!web) { view.textContent = ''; return; }
+    // Behind "//" and a user name, if there is one ("https://bank.com@some-site.example/").
+    const from = url.indexOf('//') + 2, rest = url.slice(from).search(/[/?#]/);
+    const authority = rest < 0 ? url.slice(from) : url.slice(from, from + rest);
+    const end = from + authority.lastIndexOf('@') + 1 + u.hostname.length;
+    view.replaceChildren(...[['span', url.slice(0, end - site.length)], ['b', url.slice(end - site.length, end)], ['span', url.slice(end)]]
+      .map(([tag, text]) => { const e = document.createElement(tag); e.textContent = text; return e; }));
   }
 
   function navigateFromBar() {
@@ -3792,6 +3832,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       state.bookmarks = known ? lastState.bookmarks : [];
       state.history = known ? lastState.history : [];
       state.__partial = !known;
+    } else if (activeDrawer === 'bookmarks' && libView === 'history') {
+      send('HISTORY_GET');
+    } else {
+      allHistory = null;
     }
     lastState = state;
     window.__shunnoLastState = state;
@@ -3930,12 +3974,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       `).join('');
     }
 
-    const urlBox = document.getElementById('url-input');
-    if (document.activeElement !== urlBox) {
-      urlBox.value = isHome ? '' : (state.active_url || '');
-    }
-
-
+    drawAddress(isHome ? '' : (state.active_url || ''), state.active_site || '');
+    document.getElementById('not-secure').style.display = state.insecure ? '' : 'none';
 
     // Downloads: always in the toolbar; while some run, a ring shows
     // their combined progress and the badge counts them.
@@ -4037,7 +4077,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.getElementById('btn-update-filters').title = 'Filter lists: ' + (state.adblock_status || 'built-in list');
     switchRows('site-toggles-grid', 'TOGGLE_SITE', [
       ['adblock', 'Block ads and trackers', '', state.site.adblock],
-      ['sponsorblock', 'Skip YouTube ads', '', state.site.sponsorblock],
       ['auto_reject_cookies', 'Reject cookie banners', '', state.site.auto_reject_cookies],
       ['fp_protect', 'Fingerprint shield', '', state.site.fp_protect],
       ['js_enabled', 'JavaScript', '', state.site.js_enabled],
@@ -4101,7 +4140,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       return '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.2c-.2-.7-.4-1.4-.4-2.2s.2-1.5.4-2.2V6.7H1.2C.4 8.3 0 10.1 0 12s.4 3.7 1.2 5.3l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.7l4 3.1c.9-2.9 3.6-5 6.8-5z"/></svg>';
     }
     if (n.includes('duck')) {
-      return '<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#DE5833"/><circle cx="12" cy="12" r="6" fill="#FFF"/><circle cx="13.5" cy="10.5" r="1.5" fill="#1C1C1E"/><path d="M15 13c2 0 3.5.8 3.5 1.8S17 16.5 15 16.5s-3-.7-3-1.7S13 13 15 13z" fill="#FBB03B"/></svg>';
+      return '<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#DE5833"/><circle cx="12" cy="12" r="6" fill="#FFF"/><circle cx="13.5" cy="10.5" r="1.5" fill="#1c2024"/><path d="M15 13c2 0 3.5.8 3.5 1.8S17 16.5 15 16.5s-3-.7-3-1.7S13 13 15 13z" fill="#FBB03B"/></svg>';
     }
     if (n.includes('bing')) {
       return '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="#008373" d="M5 3v16.5l4.2 2.5 9.8-5.6v-4.6l-6.8-2.4 2.1 5.1-4.3 2.5V5.4L5 3z"/></svg>';
@@ -4190,6 +4229,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       closeDrawer();
     }
   });
+
+  // Loaded (at the start, or again after its process ended): Shunno answers with everything to show.
+  send('REFRESH_UI');
 </script>
 </body>
 </html>

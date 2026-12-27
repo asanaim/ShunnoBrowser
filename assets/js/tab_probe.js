@@ -3,7 +3,8 @@
   try {
     // Typed text still in its field. A search box is not a loss.
     const search = e => e.type === 'search' || /^(q|query|search|search_query)$/i.test(e.name || '') || !!e.closest('[role="search"]');
-    const typed = d => (d.defaultView && d.defaultView.__shunnoTyped ? d.defaultView.__shunnoTyped() : []).some(e =>
+    const own = w => (w && w["__SHUNNO_PAGE_KEY__"] ? w["__SHUNNO_PAGE_KEY__"]("__SHUNNO_PAGE_WORD__", 'Typed') : null) || [];
+    const typed = d => own(d.defaultView).some(e =>
       e.isConnected && !search(e) && ('value' in e ? !!e.value && e.value !== e.defaultValue : !!e.textContent.trim()));
     const busy = d => typed(d) || !!d.pictureInPictureElement || [...d.querySelectorAll('video,audio')].some(m => m.srcObject);
     out.keep = busy(document) || !!(window.documentPictureInPicture && documentPictureInPicture.window);

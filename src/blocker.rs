@@ -10,6 +10,7 @@
 
 use crate::sanitizer::is_blocked_ad_url;
 use crate::state::BrowserStorage;
+use adblock::cosmetic_filter_cache::ProceduralOrActionFilter;
 use adblock::lists::{FilterSet, ParseOptions};
 use adblock::request::Request;
 use adblock::Engine;
@@ -101,7 +102,8 @@ pub const CATALOG: &[ListInfo] = &[
 
 /// Catalog revision kept in settings.json: below this, the Brave default lists are added once
 /// to an existing choice (the lists chosen before stay as they were).
-pub const CATALOG_REV: u32 = 2;
+/// Below 3: the "every 4 days" that was preset until v2.55.0 becomes the new preset.
+pub const CATALOG_REV: u32 = 3;
 pub const BRAVE_DEFAULT_IDS: &[&str] = &["brave-default", "brave-privacy", "brave-firstparty", "brave-cookies", "brave-mobile-promo"];
 
 pub const INTERVALS: [u32; 4] = [1, 4, 7, 14];
@@ -118,6 +120,8 @@ pub const RESOURCES_SIG_URL: &str = "https://github.com/asanaim/ShunnoBrowser/re
 const RESOURCES_FILE: &str = "resources.json";
 const MAX_RESOURCES_BYTES: usize = 8 * 1024 * 1024;
 const KEY_FILE: &str = "engine.key";
+/// Signature the saved resources came with: the same one again means nothing to download.
+const RESOURCES_SIG_FILE: &str = "resources.sig";
 const SETTINGS_FILE: &str = "settings.json";
 const USER_FILE: &str = "user.txt";
 /// Cache file = magic + SHA-256 of the engine bytes + engine bytes. The checksum is verified before
@@ -148,10 +152,12 @@ fn default_enabled() -> Vec<String> {
 fn default_true() -> bool {
     true
 }
-/// EasyList and EasyPrivacy declare "Expires: 4 days"; checking every 4 days follows the lists.
+/// Every day, as uBlock Origin does. An update asks each server only for what changed since the last.
 fn default_interval() -> u32 {
-    4
+    1
 }
+/// uBlock Origin's and Brave's own small lists declare "Expires: 8 hours": YouTube's rules are in them.
+const QUICK_SECS: u64 = 8 * 3600;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct FilterSettings {
@@ -164,6 +170,9 @@ pub struct FilterSettings {
     /// Unix seconds of the last successful download; 0 = never (the cache file's age is used).
     #[serde(default)]
     pub last_update: u64,
+    /// Unix seconds of the last look at the small lists alone (`is_quick_source`).
+    #[serde(default)]
+    pub last_quick: u64,
     /// `CATALOG_REV` this choice was last brought up to date with (0 = before v2.49.6).
     #[serde(default)]
     pub catalog_rev: u32,
@@ -171,7 +180,7 @@ pub struct FilterSettings {
 
 impl Default for FilterSettings {
     fn default() -> Self {
-        FilterSettings { enabled: default_enabled(), auto_update: true, interval_days: default_interval(), last_update: 0, catalog_rev: CATALOG_REV }
+        FilterSettings { enabled: default_enabled(), auto_update: true, interval_days: default_interval(), last_update: 0, last_quick: 0, catalog_rev: CATALOG_REV }
     }
 }
 
@@ -204,7 +213,10 @@ impl FilterSettings {
     /// Brave lists gets them added once (unless no list at all was chosen).
     pub fn normalized(mut self) -> Self {
         if self.catalog_rev < CATALOG_REV {
-            if !self.enabled.is_empty() {
+            if self.interval_days == 4 {
+                self.interval_days = default_interval();
+            }
+            if self.catalog_rev < 2 && !self.enabled.is_empty() {
                 for id in BRAVE_DEFAULT_IDS {
                     if !self.is_on(id) {
                         self.enabled.push(id.to_string());
@@ -222,6 +234,37 @@ impl FilterSettings {
     pub fn is_on(&self, id: &str) -> bool {
         self.enabled.iter().any(|e| e == id)
     }
+}
+
+/// What an automatic update has to look at.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Update {
+    /// Every source of every list in use.
+    All,
+    /// Only the small, hourly changing ones.
+    Quick,
+}
+
+/// Is an automatic update due at `now` (Unix seconds)?
+pub fn update_due(s: &FilterSettings, now: u64) -> Option<Update> {
+    if !s.auto_update {
+        return None;
+    }
+    // A time ahead of the clock says nothing: look again.
+    let since = |t: u64| if t == 0 || t > now { u64::MAX } else { now - t };
+    if since(s.last_update) >= s.interval_days as u64 * 86_400 {
+        Some(Update::All)
+    } else if since(s.last_quick.max(s.last_update)) >= QUICK_SECS {
+        Some(Update::Quick)
+    } else {
+        None
+    }
+}
+
+/// The small files that uBlock Origin and Brave change several times a day.
+pub fn is_quick_source(url: &str) -> bool {
+    ["/uAssets/master/filters/quick-fixes.txt", "/uAssets/master/filters/filters.txt", "/uAssets/master/filters/unbreak.txt"].iter().any(|e| url.ends_with(e))
+        || (url.contains("/brave/adblock-lists/") && ["/brave-unbreak.txt", "/brave-specific.txt"].iter().any(|e| url.ends_with(e)))
 }
 
 #[derive(Serialize, Clone)]
@@ -259,6 +302,8 @@ pub struct Blocker {
     refresh_gate: tokio::sync::Mutex<()>,
     /// Refreshes running or waiting (the panel shows "Updating" until the last has finished).
     refreshing: std::sync::atomic::AtomicUsize,
+    /// After an update in which something failed: Unix seconds before which none is tried again.
+    retry_at: std::sync::atomic::AtomicU64,
 }
 
 /// Every read, change and write of settings.json goes through here, so two changes at once cannot
@@ -402,10 +447,88 @@ fn build_key(settings: &FilterSettings, user: &str) -> String {
             .unwrap_or(0);
         h.update(format!("|{}|{};", len, mt).as_bytes());
     }
-    h.update(b"#v2-fpp-trust#");
+    // Changed whenever lists are compiled differently, so every older cache is built anew.
+    h.update(b"#v3-conditions#");
     h.update(b"#user#");
     h.update(user.as_bytes());
     h.finalize().iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+/// What each `!#if` condition of a filter list means for this browser: the answers Brave's own list
+/// builder uses (brave/adblock-lists tooling, adBlockRustUtils.js `IF_CONDITIONS`). A condition not
+/// named here is unknown, and then both parts are used, as in Brave.
+const CONDITIONS: &[(&str, bool)] = &[
+    ("ext_ublock", true),
+    ("env_chromium", true),
+    ("cap_user_stylesheet", true),
+    ("adguard_ext_chromium", true),
+    ("adguard_ext_opera", true),
+    ("ext_devbuild", false),
+    ("env_devbuild", false),
+    ("env_edge", false),
+    ("env_firefox", false),
+    ("env_legacy", false),
+    ("env_safari", false),
+    ("cap_html_filtering", false),
+    ("false", false),
+    ("ext_abp", false),
+    ("adguard", false),
+    ("adguard_app_android", false),
+    ("adguard_app_ios", false),
+    ("adguard_app_mac", false),
+    ("adguard_app_windows", false),
+    ("adguard_ext_android_cb", false),
+    ("adguard_ext_edge", false),
+    ("adguard_ext_firefox", false),
+    ("adguard_ext_safari", false),
+];
+
+/// Leaves out the parts of a filter list that are meant for other browsers (`!#if`, `!#else`,
+/// `!#endif`), as Brave does before a list reaches its users. The engine itself takes these lines
+/// for comments and would use every part. False: the marks do not pair up, so the text is damaged.
+pub fn resolve_conditions(text: &str) -> (String, bool) {
+    #[derive(Clone, Copy, PartialEq)]
+    enum Part {
+        Used,
+        LeftOut,
+        /// Unknown condition: this part and its `!#else` part are both used.
+        Unknown,
+    }
+    let mut open: Vec<Part> = Vec::new();
+    let mut balanced = true;
+    let mut out = String::with_capacity(text.len());
+    for line in text.lines() {
+        let l = line.trim();
+        let left_out = open.last() == Some(&Part::LeftOut);
+        if let Some(cond) = l.strip_prefix("!#if ") {
+            let (negated, name) = cond.strip_prefix('!').map_or((false, cond), |c| (true, c));
+            open.push(match CONDITIONS.iter().find(|(n, _)| *n == name) {
+                _ if left_out => Part::LeftOut,
+                None => Part::Unknown,
+                Some((_, holds)) if *holds != negated => Part::Used,
+                Some(_) => Part::LeftOut,
+            });
+        } else if l == "!#else" {
+            let outer_left_out = open.len() > 1 && open[open.len() - 2] == Part::LeftOut;
+            match open.last_mut() {
+                Some(p) if !outer_left_out => {
+                    *p = match *p {
+                        Part::Used => Part::LeftOut,
+                        Part::LeftOut => Part::Used,
+                        Part::Unknown => Part::Unknown,
+                    }
+                }
+                Some(_) => {}
+                None => balanced = false,
+            }
+        } else if l == "!#endif" {
+            balanced &= open.pop().is_some();
+        } else if !left_out {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    (out, balanced && open.is_empty())
 }
 
 /// Compiles filter list texts into one engine, no list trusted. Pure; used by tests.
@@ -426,14 +549,32 @@ pub fn build_one(lists: &[(String, bool)]) -> (Engine, usize) {
     let mut set = FilterSet::new(false);
     let mut rules = 0usize;
     for (text, trusted) in lists {
-        rules += count_rules(text);
+        // Here, where every list passes: downloaded now, stored by an earlier version, or typed by the user.
+        let text = resolve_conditions(text).0;
+        rules += count_rules(&text);
         let opts = ParseOptions {
             permissions: if *trusted { PermissionMask::from_bits(1) } else { PermissionMask::default() },
             ..ParseOptions::default()
         };
-        set.add_filter_list(text.clone(), opts);
+        set.add_filter_list(text, opts);
     }
     (Engine::new_with_filter_set(set), rules)
+}
+
+/// What happens to a request.
+#[derive(Debug, PartialEq)]
+pub enum Verdict {
+    Allow,
+    Block,
+    /// Blocked, with a stand-in (type, content) that keeps the site working.
+    Replace(String, Vec<u8>),
+}
+
+/// `data:<type>;base64,<content>`, as adblock-rust gives a stand-in.
+fn stand_in(data_url: &str) -> Option<Verdict> {
+    use base64::Engine as _;
+    let (mime, content) = data_url.strip_prefix("data:")?.split_once(";base64,")?;
+    Some(Verdict::Replace(mime.to_string(), base64::engine::general_purpose::STANDARD.decode(content).ok()?))
 }
 
 /// Brave keeps lists with first-party protection apart from the others so that, in its default
@@ -473,9 +614,24 @@ impl Engines {
         self.fpp.use_resources(res.iter().cloned());
         self.rest.use_resources(res.iter().cloned());
     }
-    /// Brave Standard mode: first-party requests skip the `fpp` lists.
-    pub fn check(&self, req: &Request) -> bool {
-        (req.is_third_party && self.fpp.check_network_request(req).should_block()) || self.rest.check_network_request(req).should_block()
+    /// Both engines together, as in Brave (AdBlockEngineWrapper::ShouldStartRequest). In its Standard
+    /// mode the `fpp` lists do not block what comes from the page's own site. An exception counts
+    /// for both, whichever has it, unless a rule is marked `$important`.
+    pub fn check(&self, req: &Request) -> Verdict {
+        let a = self.fpp.check_network_request_subset(req, false, true);
+        let (matched, excepted) = (req.is_third_party && a.filter.is_some(), a.exception.is_some());
+        let mut redirect = a.redirect.filter(|_| req.is_third_party);
+        let mut blocked = req.is_third_party && a.important;
+        if !blocked {
+            let b = self.rest.check_network_request_subset(req, matched || excepted, !excepted);
+            let hit = matched || (b.filter.is_some() && !excepted);
+            blocked = b.important || (hit && !excepted && b.exception.is_none());
+            redirect = b.redirect.or(redirect);
+        }
+        if !blocked {
+            return Verdict::Allow;
+        }
+        redirect.and_then(|r| stand_in(&r)).unwrap_or(Verdict::Block)
     }
     pub fn scriptlets(&self, page_url: &str) -> String {
         let mut code = scriptlet_code_for(&self.fpp, page_url);
@@ -495,15 +651,30 @@ impl Engines {
         let res = engines.map(|e| e.url_cosmetic_resources(page_url));
         let generic = !res.iter().any(|r| r.generichide);
         let mut selectors: Vec<String> = Vec::new();
+        let (mut styled, mut actions) = (Vec::new(), Vec::new());
         for (e, r) in engines.into_iter().zip(res) {
             if generic && (!classes.is_empty() || !ids.is_empty()) {
                 selectors.extend(e.hidden_class_id_selectors(classes.iter().cloned(), ids.iter().cloned(), &r.exceptions));
             }
             if first {
                 selectors.extend(r.hide_selectors);
+                for a in r.procedural_actions {
+                    // `:style(...)` on a plain selector is CSS; the rest is up to the page script.
+                    match serde_json::from_str::<ProceduralOrActionFilter>(&a).map(|f| f.as_css()) {
+                        Ok(Some(rule)) => styled.push(rule),
+                        Ok(None) => actions.push(a),
+                        Err(_) => {}
+                    }
+                }
             }
         }
-        Cosmetic { css: hide_css(selectors), generic }
+        actions.sort();
+        styled.sort();
+        let mut css = hide_css(selectors);
+        for (sel, style) in styled.into_iter().filter(|(sel, style)| !sel.contains(['{', '}', '<']) && is_plain_style(style)) {
+            css.push_str(&format!("{sel}{{{style}}}\n"));
+        }
+        Cosmetic { css, generic, actions }
     }
 }
 
@@ -551,6 +722,14 @@ pub fn scriptlet_code_for(engine: &Engine, page_url: &str) -> String {
 pub struct Cosmetic {
     pub css: String,
     pub generic: bool,
+    /// Rules CSS cannot express (by text, by ancestor, with something to remove), as JSON for
+    /// content_guard.js.
+    pub actions: Vec<String>,
+}
+
+/// As uBlock Origin takes them: a style changes how things look and loads nothing.
+fn is_plain_style(style: &str) -> bool {
+    !style.contains(['{', '}', '<', '\\']) && !["url(", "//", "/*"].iter().any(|x| style.to_ascii_lowercase().contains(x))
 }
 
 /// Builds the CSS that hides ad elements. Each selector becomes its own rule so one invalid
@@ -653,9 +832,7 @@ impl Blocker {
         let user = user_rules_text();
         let key_now = build_key(&settings, &user);
         let key_file = fs::read_to_string(filters_dir().join(KEY_FILE)).ok();
-        // Before v2.31 there was no key: that cache holds EasyList + EasyPrivacy and no user rules.
-        let legacy = key_file.is_none() && settings.enabled == default_enabled() && rule_lines(&user).next().is_none();
-        let key_ok = key_file.as_deref().map(str::trim) == Some(key_now.as_str()) || legacy;
+        let key_ok = key_file.as_deref().map(str::trim) == Some(key_now.as_str());
         let can_rebuild = self.missing_lists(&settings).is_empty();
         if !key_ok && can_rebuild {
             if let Err(e) = self.rebuild() {
@@ -689,25 +866,21 @@ impl Blocker {
         filters_dir().join(RESOURCES_FILE).exists()
     }
 
-    /// True when a download is due: an enabled list is not on disk, nothing is loaded yet, the
-    /// scriptlet resources are not on disk, or automatic updates are on and the interval has passed.
-    pub fn is_stale(&self) -> bool {
+    /// What a look at the clock says is due: everything when a list in use, the scriptlet resources
+    /// or any engine at all is missing, else what the settings say (`update_due`). After a failed
+    /// update the next try is an hour later.
+    pub fn due(&self) -> Option<Update> {
+        if now_secs() < self.retry_at.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
         let settings = load_settings();
-        if !self.missing_lists(&settings).is_empty() && !legacy_cache_covers(&settings) {
-            return true;
+        if settings.enabled.is_empty() {
+            return None;
         }
-        if !self.has_lists() && !settings.enabled.is_empty() {
-            return true;
+        if !self.missing_lists(&settings).is_empty() || !self.has_lists() || !self.has_resources() {
+            return Some(Update::All);
         }
-        // Lists are there but Brave's scriptlet resources are not (first download failed, or an
-        // install from before v2.49.6 whose lists are still current): fetch them now.
-        if !settings.enabled.is_empty() && !filters_dir().join(RESOURCES_FILE).exists() {
-            return true;
-        }
-        if !settings.auto_update {
-            return false;
-        }
-        last_update_age(&settings).map(|age| age > Duration::from_secs(settings.interval_days as u64 * 86_400)).unwrap_or(true)
+        update_due(&settings, now_secs())
     }
 
     /// Compiles the enabled lists on disk plus "My filters", caches the engine and swaps it in.
@@ -764,14 +937,15 @@ impl Blocker {
         Ok(rules)
     }
 
-    /// Downloads enabled lists (all of them, or only those not on disk) and recompiles. A list
-    /// that fails to download keeps its previous text; the error is reported in the status.
-    pub async fn refresh(&self, client: &reqwest::Client, only_missing: bool) -> Result<usize, String> {
+    /// Brings the lists in use up to date and recompiles when anything changed. `only_missing`: the
+    /// user changed the choice of lists, so only what is not on disk is downloaded.
+    pub async fn refresh(&self, client: &reqwest::Client, what: Update, only_missing: bool) -> Result<usize, String> {
         use std::sync::atomic::Ordering::Relaxed;
         self.refreshing.fetch_add(1, Relaxed);
         self.busy.store(true, Relaxed);
         let gate = self.refresh_gate.lock().await;
-        let r = self.refresh_inner(client, only_missing).await;
+        let r = self.refresh_inner(client, what, only_missing).await;
+        self.retry_at.store(if r.is_err() { now_secs() + 3600 } else { 0 }, Relaxed);
         drop(gate);
         if self.refreshing.fetch_sub(1, Relaxed) == 1 {
             self.busy.store(false, Relaxed);
@@ -779,37 +953,71 @@ impl Blocker {
         r
     }
 
-    async fn refresh_inner(&self, client: &reqwest::Client, only_missing: bool) -> Result<usize, String> {
+    async fn refresh_inner(&self, client: &reqwest::Client, what: Update, only_missing: bool) -> Result<usize, String> {
+        use futures_util::StreamExt;
         let settings = load_settings();
-        let mut errors = Vec::new();
-        let mut fetched = 0usize;
         let eff = settings.effective();
+        let mut errors = Vec::new();
+        let key_file = filters_dir().join(KEY_FILE);
+        let in_step = fs::read_to_string(&key_file).is_ok_and(|k| k.trim() == build_key(&settings, &user_rules_text()));
+        let mut changed = only_missing || !self.has_lists() || !in_step;
         for l in CATALOG.iter().filter(|l| eff.contains(&l.id)) {
-            if only_missing && list_path(l.id).exists() {
+            let stored = fs::read_to_string(list_path(l.id)).ok();
+            if only_missing && stored.is_some() {
                 continue;
             }
-            match fetch_list(client, l).await {
-                Ok(text) => {
-                    let _ = crate::state::write_atomic(&list_path(l.id), text.as_bytes());
-                    fetched += 1;
-                }
-                Err(e) => errors.push(format!("{}: {}", l.name, e)),
+            let before = split_sources(stored.as_deref().unwrap_or(""));
+            let mut looks = Vec::new();
+            for &url in l.urls {
+                let old = before.iter().find(|s| s.url == url).cloned();
+                let skip = what == Update::Quick && old.is_some() && !is_quick_source(url);
+                looks.push(update_source(client.clone(), url, old, skip));
+            }
+            // Several at a time, the results in the list's own order.
+            let found: Vec<(Option<Source>, Option<String>)> = futures_util::stream::iter(looks).buffered(6).collect().await;
+            let failed = found.iter().any(|(_, e)| e.is_some());
+            let mut sources = Vec::new();
+            for (source, error) in found {
+                sources.extend(source);
+                errors.extend(error);
+            }
+            if failed && before.is_empty() && stored.is_some() {
+                continue; // a text from before v2.56.0: replaced once every part of it has arrived
+            }
+            let text = join_sources(&sources);
+            // Guard against captive portals and error pages masquerading as lists.
+            if stored.as_deref() != Some(text.as_str()) && looks_like_list(&text) {
+                changed |= split_texts(&before) != split_texts(&sources);
+                let _ = crate::state::write_atomic(&list_path(l.id), text.as_bytes());
+            } else if stored.is_none() {
+                errors.push(format!("{}: nothing usable was received", l.name));
             }
         }
         // Scriptlets and redirect resources, as Brave ships them (the lists above refer to them).
-        if !(only_missing && filters_dir().join(RESOURCES_FILE).exists()) {
-            if let Err(e) = fetch_resources(client).await {
-                errors.push(format!("Scriptlet resources: {}", e));
+        if !(only_missing && self.has_resources()) && !settings.enabled.is_empty() {
+            match fetch_resources(client).await {
+                Ok(new) => changed |= new,
+                Err(e) => errors.push(format!("Scriptlet resources: {}", e)),
             }
         }
-        if fetched > 0 && !only_missing {
+        if errors.is_empty() && !only_missing {
             let now = now_secs();
-            update_settings(|s| s.last_update = now);
+            update_settings(|s| match what {
+                Update::All => (s.last_update, s.last_quick) = (now, now),
+                Update::Quick => s.last_quick = now,
+            });
         }
-        let built = tokio::task::spawn_blocking(|| global().rebuild()).await.map_err(|e| e.to_string())?;
+        let built = if changed {
+            tokio::task::spawn_blocking(|| global().rebuild()).await.map_err(|e| e.to_string())?
+        } else {
+            // The files may carry new version marks: the engine built from the same rules stays current.
+            let _ = crate::state::write_atomic(&key_file, build_key(&settings, &user_rules_text()).as_bytes());
+            self.set_status(self.summary(&load_settings(), None));
+            Ok(0)
+        };
         if !errors.is_empty() {
-            let kept = if self.has_lists() { "other lists in use" } else { "built-in list in use" };
-            let msg = format!("Update failed for {} ({}): {}", errors.len(), kept, errors.join("; "));
+            let kept = if self.has_lists() { "what is there stays in use" } else { "built-in list in use" };
+            let msg = format!("{} of the list files could not be updated ({}): {}", errors.len(), kept, errors.join("; "));
             self.set_status(msg.clone());
             return Err(msg);
         }
@@ -892,17 +1100,14 @@ impl Blocker {
     /// `req_type` uses adblock names: script, image, stylesheet, font, media, xmlhttprequest,
     /// websocket, ping, subdocument, other.
     /// `method`: the HTTP method, for rules limited with `$method=`.
-    pub fn should_block(&self, url: &str, source_url: &str, req_type: &str, method: &str) -> bool {
+    pub fn verdict(&self, url: &str, source_url: &str, req_type: &str, method: &str) -> Verdict {
         match self.engine() {
-            Some(engine) => match Request::new(url, source_url, req_type, method) {
-                Ok(req) => engine.check(&req),
-                Err(_) => false,
-            },
-            None => is_blocked_ad_url(url),
+            Some(engine) => Request::new(url, source_url, req_type, method).map_or(Verdict::Allow, |req| engine.check(&req)),
+            None if is_blocked_ad_url(url) => Verdict::Block,
+            None => Verdict::Allow,
         }
     }
 
-    /// CSS hiding ad containers on `page_url`; empty when lists are not loaded yet.
     /// Script for the page's `##+js(...)` rules (empty when none apply or no lists are loaded).
     pub fn scriptlets_for(&self, page_url: &str) -> String {
         match self.engine() {
@@ -911,10 +1116,11 @@ impl Blocker {
         }
     }
 
+    /// CSS hiding ad containers on `page_url`; empty when lists are not loaded yet.
     pub fn cosmetic(&self, page_url: &str, classes: &[String], ids: &[String], first: bool) -> Cosmetic {
         self.engine()
             .map(|e| e.cosmetic(page_url, classes, ids, first))
-            .unwrap_or(Cosmetic { css: String::new(), generic: true })
+            .unwrap_or(Cosmetic { css: String::new(), generic: true, actions: Vec::new() })
     }
 }
 
@@ -939,25 +1145,80 @@ pub fn is_unused_file(name: &str, used: &[&str]) -> bool {
     name.starts_with("engine-adblock-") && name.ends_with(".dat") && name != CACHE_FILE
 }
 
-/// The pre v2.31 cache (EasyList + EasyPrivacy, no key) covers the default selection, so its
-/// list texts not being on disk is no reason to download before the weekly refresh.
-fn legacy_cache_covers(settings: &FilterSettings) -> bool {
-    settings.enabled == default_enabled()
-        && !filters_dir().join(KEY_FILE).exists()
-        && cache_path().exists()
-        && rule_lines(&user_rules_text()).next().is_none()
+/// One downloaded file of a list.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Source {
+    pub url: String,
+    /// The server's mark for this version (ETag, else the date), sent back to ask "changed since?".
+    pub version: String,
+    pub text: String,
 }
 
-/// GET with the size cap, also for chunked responses (stops as soon as the total passes `cap`).
-async fn fetch_capped(client: &reqwest::Client, url: &str, cap: usize) -> Result<Vec<u8>, String> {
-    let resp = client.get(url).timeout(Duration::from_secs(60)).send().await.map_err(|e| e.to_string())?;
+/// Starts a source inside a list's text. A comment to the engine.
+const SOURCE_MARK: &str = "! shunno source ";
+
+/// The text of a list from its sources, each after a line naming it.
+pub fn join_sources(sources: &[Source]) -> String {
+    let mut out = String::new();
+    for s in sources {
+        out.push_str(&format!("{SOURCE_MARK}{}\t{}\n", s.url, s.version));
+        // A file cannot pass a part of itself off as another source.
+        for line in s.text.lines().filter(|l| !l.starts_with(SOURCE_MARK)) {
+            out.push_str(line);
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// The sources in a stored list. None in a text without marks (from before v2.56.0).
+pub fn split_sources(text: &str) -> Vec<Source> {
+    let mut out: Vec<Source> = Vec::new();
+    for line in text.lines() {
+        if let Some(mark) = line.strip_prefix(SOURCE_MARK) {
+            let (url, version) = mark.split_once('\t').unwrap_or((mark, ""));
+            out.push(Source { url: url.to_string(), version: version.to_string(), text: String::new() });
+        } else if let Some(s) = out.last_mut() {
+            s.text.push_str(line);
+            s.text.push('\n');
+        }
+    }
+    out
+}
+
+fn split_texts(sources: &[Source]) -> Vec<&str> {
+    sources.iter().map(|s| s.text.as_str()).collect()
+}
+
+/// Unpacks a gzip body of at most `cap` bytes; the size a file claims for itself is not believed.
+pub fn unpack(packed: &[u8], cap: usize) -> Result<Vec<u8>, String> {
+    use std::io::Read;
+    let mut out = Vec::new();
+    flate2::read::MultiGzDecoder::new(packed).take(cap as u64 + 1).read_to_end(&mut out).map_err(|e| e.to_string())?;
+    if out.len() > cap {
+        return Err("too large".to_string());
+    }
+    Ok(out)
+}
+
+/// GET with a size limit, compressed when the server can (stops as soon as the total passes `cap`).
+/// `version`: the mark of the copy already here; None when the server says it is still the same.
+async fn fetch_capped(client: &reqwest::Client, url: &str, cap: usize, version: &str) -> Result<Option<(Vec<u8>, String)>, String> {
+    let mut rb = client.get(url).header("Accept-Encoding", "gzip").timeout(Duration::from_secs(60));
+    if !version.is_empty() {
+        // An ETag is quoted; a date is not.
+        rb = rb.header(if version.ends_with('"') { "If-None-Match" } else { "If-Modified-Since" }, version);
+    }
+    let mut resp = rb.send().await.map_err(|e| e.to_string())?;
+    if resp.status() == reqwest::StatusCode::NOT_MODIFIED && !version.is_empty() {
+        return Ok(None);
+    }
     if !resp.status().is_success() {
         return Err(format!("HTTP {}", resp.status()));
     }
-    if resp.content_length().is_some_and(|n| n as usize > cap) {
-        return Err("too large".to_string());
-    }
-    let mut resp = resp;
+    let head = |n: &str| resp.headers().get(n).and_then(|v| v.to_str().ok()).map(str::trim).unwrap_or("").to_string();
+    let mark = Some(head("etag")).filter(|e| e.ends_with('"')).unwrap_or_else(|| head("last-modified"));
+    let packed = head("content-encoding").eq_ignore_ascii_case("gzip");
     let mut bytes: Vec<u8> = Vec::new();
     while let Some(chunk) = resp.chunk().await.map_err(|e| e.to_string())? {
         if bytes.len() + chunk.len() > cap {
@@ -965,7 +1226,10 @@ async fn fetch_capped(client: &reqwest::Client, url: &str, cap: usize) -> Result
         }
         bytes.extend_from_slice(&chunk);
     }
-    Ok(bytes)
+    if packed {
+        bytes = unpack(&bytes, cap)?;
+    }
+    Ok(Some((bytes, mark.replace(['\t', '\r', '\n'], " "))))
 }
 
 /// Not an HTML page (captive portal, error page). Used for each source of a list.
@@ -974,44 +1238,60 @@ pub fn looks_like_source(text: &str) -> bool {
     !(head.trim_start().starts_with('<') || head.contains("<html") || head.contains("<!doctype"))
 }
 
-/// Downloads every source of `l` and joins them (one list file). Any source failing fails the
-/// list; its previous text stays in use.
-async fn fetch_list(client: &reqwest::Client, l: &ListInfo) -> Result<String, String> {
-    let mut text = String::new();
-    let mut total = 0usize;
-    for url in l.urls {
-        let bytes = fetch_capped(client, url, MAX_LIST_BYTES - total).await.map_err(|e| format!("{}: {}", url, e))?;
-        total += bytes.len();
-        let part = String::from_utf8_lossy(&bytes);
-        if !looks_like_source(&part) {
-            return Err(format!("{}: response is not a filter list", url));
-        }
-        text.push_str(&part);
-        text.push('\n');
+/// The newest copy of one file of a list, or the one already here (`old`) with the reason.
+async fn update_source(client: reqwest::Client, url: &'static str, old: Option<Source>, skip: bool) -> (Option<Source>, Option<String>) {
+    if skip {
+        return (old, None);
     }
-    // Guard against captive portals and error pages masquerading as lists.
-    if !looks_like_list(&text) {
-        return Err("response is not a filter list".to_string());
+    let version = old.as_ref().map(|o| o.version.clone()).unwrap_or_default();
+    match fetch_source(&client, url, &version).await {
+        Ok(Some(new)) => (Some(new), None),
+        Ok(None) => (old, None),
+        // One server that does not answer holds back only its own file.
+        Err(e) => (old, Some(format!("{url}: {e}"))),
     }
-    Ok(text)
+}
+
+/// One file of a list; None when it is the one already here (`version`).
+async fn fetch_source(client: &reqwest::Client, url: &str, version: &str) -> Result<Option<Source>, String> {
+    let Some((bytes, version)) = fetch_capped(client, url, MAX_LIST_BYTES, version).await? else {
+        return Ok(None);
+    };
+    let text = String::from_utf8_lossy(&bytes);
+    if !looks_like_source(&text) {
+        return Err("the answer is not a filter list".to_string());
+    }
+    let (text, balanced) = resolve_conditions(&text);
+    if !balanced {
+        return Err("the list arrived damaged".to_string());
+    }
+    Ok(Some(Source { url: url.to_string(), version, text }))
 }
 
 /// Downloads adblock-resources.json and its signature; saves it only when the signature is the
 /// update key's (the scripts in it run in every page).
-async fn fetch_resources(client: &reqwest::Client) -> Result<(), String> {
+/// False when the ones here are already the current ones.
+async fn fetch_resources(client: &reqwest::Client) -> Result<bool, String> {
     let key = crate::updater::UPDATE_PUBLIC_KEY_HEX;
     if key.is_empty() {
         return Err("no signing key in this build".to_string());
     }
-    let sig = fetch_capped(client, RESOURCES_SIG_URL, 1024).await?;
-    let body = fetch_capped(client, RESOURCES_URL, MAX_RESOURCES_BYTES).await?;
-    if !verify_resources(&body, &String::from_utf8_lossy(&sig), key) {
+    let (file, sig_file) = (filters_dir().join(RESOURCES_FILE), filters_dir().join(RESOURCES_SIG_FILE));
+    let get = |url: &'static str, cap: usize| async move { Ok::<_, String>(fetch_capped(client, url, cap, "").await?.map(|(b, _)| b).unwrap_or_default()) };
+    let sig = String::from_utf8_lossy(&get(RESOURCES_SIG_URL, 1024).await?).trim().to_string();
+    if file.exists() && fs::read_to_string(&sig_file).is_ok_and(|s| s.trim() == sig) {
+        return Ok(false);
+    }
+    let body = get(RESOURCES_URL, MAX_RESOURCES_BYTES).await?;
+    if !verify_resources(&body, &sig, key) {
         return Err("signature does not match".to_string());
     }
     if parse_resources(&body).is_none() {
         return Err("not a resources file".to_string());
     }
-    crate::state::write_atomic(&filters_dir().join(RESOURCES_FILE), &body).map_err(|e| e.to_string())
+    crate::state::write_atomic(&file, &body).map_err(|e| e.to_string())?;
+    let _ = crate::state::write_atomic(&sig_file, sig.as_bytes());
+    Ok(true)
 }
 
 fn last_update_age(settings: &FilterSettings) -> Option<Duration> {

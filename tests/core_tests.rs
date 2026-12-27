@@ -144,7 +144,7 @@ fn test_video_and_audio_of_same_page_are_separate_downloads() {
     let e = NativeDownloadEngine::new(0, false, 3);
     let u = "https://www.youtube.com/watch?v=shunnoTest1";
     let later = Some(86_400); // scheduled, so nothing runs
-    let go = |raw: String| e.enqueue(rt.handle(), raw, 1, None, None, "CHECK", later);
+    let go = |raw: String| e.enqueue(rt.handle(), raw, 1, None, None, "CHECK", later, false);
     assert!(matches!(go(format!("ytdlp:{u}")), EnqueueOutcome::Started));
     assert!(matches!(go(format!("ytdlp-audio:{u}")), EnqueueOutcome::Started));
     assert!(matches!(go(format!("ytdlp-flac:{u}")), EnqueueOutcome::Started));
@@ -688,7 +688,7 @@ fn tab_groups_order_and_drop() {
 #[test]
 fn session_split_into_windows() {
     use state::*;
-    let t = |u: &str, w: u32| SavedTab { title: u.into(), url: u.into(), group: None, window: w };
+    let t = |u: &str, w: u32| SavedTab { title: u.into(), url: u.into(), group: None, window: w, ..Default::default() };
     let ws = session_windows(vec![t("a", 0), t("b", 2), t("c", 0), t("d", 2)]);
     let urls: Vec<Vec<&str>> = ws.iter().map(|w| w.iter().map(|x| x.url.as_str()).collect()).collect();
     assert_eq!(urls, vec![vec!["a", "c"], vec!["b", "d"]]);
@@ -916,8 +916,11 @@ fn site_flags_follow_the_host() {
     assert!(!state::site_policy_for("news.example").js_enabled);
     assert!(state::site_policy_for("other.example").js_enabled);
     // Only hosts whose page flags differ from the defaults are sent to the content script.
-    assert_eq!(state::page_policy_table_json(), r#"{"news.example":[false,true,true,false,true]}"#);
-    assert_eq!(state::page_flags(&state::SitePolicy::default()), [true, true, true, false, true]);
+    assert_eq!(state::page_policy_table_json(), r#"{"news.example":[false,true,false,true]}"#);
+    assert_eq!(state::page_flags(&state::SitePolicy::default()), [true, true, false, true]);
+    // A settings file from before v2.56.0 still holds the YouTube switch that is gone.
+    let old: state::SitePolicy = serde_json::from_str(r#"{"adblock":false,"js_enabled":true,"images_enabled":true,"sponsorblock":true,"auto_reject_cookies":true}"#).unwrap();
+    assert!(!old.adblock && old.fp_protect);
     state::set_policy_mirror(&std::collections::HashMap::new());
 }
 
@@ -1026,7 +1029,7 @@ fn filter_catalog_and_settings_are_sane() {
     assert_eq!(blocker::BRAVE_DEFAULT_ADBLOCK.len(), 22, "Brave Default Adblock Filters: 22 sources");
     let odd = blocker::FilterSettings { enabled: vec!["easyprivacy".into(), "nope".into(), "easylist".into()], interval_days: 3, ..d.clone() }.normalized();
     assert_eq!(odd.enabled, vec!["easylist".to_string(), "easyprivacy".to_string()]);
-    assert_eq!(odd.interval_days, 4);
+    assert_eq!(odd.interval_days, 1);
     // A file without settings is the default; a choice from before gets Brave's lists added once.
     let old: blocker::FilterSettings = serde_json::from_str("{}").unwrap();
     assert_eq!(old.normalized(), d);
@@ -1080,20 +1083,10 @@ fn my_filters_are_cleaned_validated_and_compiled() {
 fn element_picker_is_wired_safely() {
     let guard = include_str!("../assets/js/content_guard.js");
     let main = include_str!("../src/main.rs");
-    assert!(guard.contains("fixedFn('__shunnoPicker'"));
+    assert!(guard.contains("entry('Picker'"));
     assert!(guard.contains("if (!e.isTrusted) return;"), "page script cannot click for the user");
     assert!(main.contains("if !pending_picks.remove(&tab_id)"), "PICK_FILTER only after the user started the picker");
     assert!(main.contains("blocker::picker_rule(&host, &sel)"), "rule host comes from the tab, not the page");
-}
-
-#[test]
-fn youtube_ads_are_pruned_before_the_player_reads_them() {
-    let guard = include_str!("../assets/js/content_guard.js");
-    // Since v2.49 as uBlock does in Chromium: keys renamed in network answers, page data untouched.
-    assert!(guard.contains("function ytRename(txt)") && guard.contains("split('\"adPlacements\"').join('\"no_ads\"')"));
-    assert!(guard.contains("for (const prop of ['responseText', 'response'])"), "xhr.response is covered");
-    assert!(!guard.contains("Object.defineProperty(window, 'ytInitialPlayerResponse'"), "inline player response left alone");
-    assert!(guard.contains("v.muted = saved.muted;"), "sound comes back after a skipped ad");
 }
 
 #[test]
@@ -1321,15 +1314,6 @@ fn reload_sits_beside_forward_and_toolbar_glyphs_match() {
     assert!(fwd < rel && rel < field, "Reload follows Forward, before the address field");
     assert!(ui.contains("<button class=\"tb\" id=\"btn-reload\""));
     assert!(ui.contains("#btn-downloads > svg { width: 19px; height: 19px; }"));
-}
-
-#[test]
-fn youtube_recovers_from_a_playback_error_by_itself() {
-    let js = include_str!("../assets/js/content_guard.js");
-    assert!(js.contains("const YT_SAFE_KEY = 'shunno_yt_safe'"));
-    // Kept for Shunno's own YouTube code, which is off (YT_OWN, Brave's way instead).
-    assert!(js.matches("if (isYouTube && YT_OWN && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON))").count() == 1);
-    assert!(js.contains("YT_ERROR_RE") && js.contains("location.reload()"));
 }
 
 #[test]
@@ -1613,9 +1597,12 @@ example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
     assert_eq!(code.matches("function shunnoPat(").count(), 1, "helpers emitted once");
     assert!(!code.contains("set-cookie") && !code.contains("\"x\""), "trusted and other-site rules ignored");
     assert!(blocker::scriptlet_code_for(&engine, "https://unrelated.net/").is_empty());
-    // Wrapped per host, top frame only.
+    // Wrapped per site (tests/page/run.py runs the wrapper). Frames get the rules of their own site:
+    // a video embedded in another page needs YouTube's.
     let page = scriptlets::page_script("example.com", &code).unwrap();
-    assert!(page.contains("location.hostname!==\"example.com\"") && page.contains("window.top!==window"));
+    assert!(page.contains("\"example.com\"") && !page.contains("__HOST__") && !page.contains("__CODE__"));
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("add_FrameNavigationStarting(") && main.matches("install_scriptlets(").count() == 3);
     assert!(scriptlets::page_script("example.com", "  ").is_none());
     for n in ["set.js", "aopr.js", "acis.js", "nostif.js", "nano-stb.js", "rmnt.js", "jpfr.js", "aeld.js", "nowoif.js"] {
         assert!(scriptlets::names().contains(&n), "{n}");
@@ -1626,7 +1613,7 @@ example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
 #[test]
 fn annoyance_list_replaces_its_parts_and_updates_follow_list_expiry() {
     let mut s = blocker::FilterSettings::default();
-    assert_eq!(s.interval_days, 4, "EasyList says Expires: 4 days");
+    assert_eq!(s.interval_days, 1);
     s.enabled = vec!["easylist".into(), "cookies".into(), "social".into(), "annoyance".into()];
     assert_eq!(s.effective(), vec!["easylist", "annoyance"]);
     assert_eq!(blocker::included_in(&s, "cookies"), Some("annoyance"));
@@ -1652,15 +1639,19 @@ fn shortcuts_replace_menu_buttons() {
 }
 
 #[test]
-fn youtube_hooks_look_native_and_errors_are_read_from_the_player() {
+fn youtube_ads_are_left_to_the_lists_alone() {
+    // As in Brave. Two things acting at once is what YouTube looks for, and a page script that
+    // changes the page's own functions is easy to notice (what the script does instead is tested in
+    // a real browser: tests/page/run.py).
     let g = include_str!("../assets/js/content_guard.js");
-    assert!(g.contains("JSON.parse = new Proxy(JSON.parse"));
-    assert!(!g.contains("JSON.parse = function"));
-    assert!(g.contains("Number(args[1]) === 17000"));
-    // Since v2.47 only error texts trigger the fallback: an unavailable video is UNPLAYABLE too.
-    assert!(!g.contains("ytPlayabilityFailed()"));
+    for gone in ["adPlacements", "ytInitialPlayerResponse", "ad-showing", "ytp-ad-skip", "playbackRate", "window.fetch =", "XMLHttpRequest", "history.pushState", "JSON.parse =", "JSON.stringify =", "adsbygoogle"] {
+        assert!(!g.contains(gone), "{gone}");
+    }
+    // The page's cookies are never read for anything but clearing them.
+    assert_eq!(g.matches("document.cookie").count(), g.split("entry('ClearSiteStorage'").nth(1).unwrap().split("\n  });").next().unwrap().matches("document.cookie").count());
     let main = include_str!("../src/main.rs");
-    assert!(main.contains("install_scriptlets(&sender, tab_id, code);"));
+    assert!(main.contains("install_scriptlets(&sender, tab_id, &uri, &host, pol.adblock);"));
+    assert!(!include_str!("../src/ui_chrome.rs").contains("Skip YouTube ads"), "a switch for something that is gone");
 }
 
 #[test]
@@ -1674,10 +1665,12 @@ fn page_cannot_set_the_tab_address() {
     assert!(g.contains("function safeJson(v)") && g.contains("const NATIVE_KEYS = Object.keys;"));
     for p in ["META:", "FLOAT_DL:", "PROBE_STREAM:", "COSMETIC:", "GRAB_RESULTS:", "READER_PREFS:", "OFFLINE_HTML:", "PICK_FILTER:"] {
         assert!(!g.contains(&format!("postSecure('{p}' + JSON.stringify(")), "{p}");
-        assert!(g.contains(&format!("postSecure('{p}' + safeJson(")), "{p} uses safeJson");
+        assert!(g.contains(&format!("postSecure('{p}' + safeJson(")) || p == "META:", "{p} uses safeJson");
     }
-    let send_meta = g.split("function sendPageMeta() {").nth(1).unwrap();
-    assert!(send_meta.trim_start().split('\n').skip_while(|l| l.trim_start().starts_with("//")).next().unwrap().contains("if (window.top !== window) return;"));
+    let send_meta = g.split("function sendPageMeta() {").nth(1).unwrap().split("\n  }").next().unwrap();
+    assert!(send_meta.contains("const m = safeJson({ title:"));
+    // Frames stop before any of this: their title and address are not the tab's.
+    assert!(g.find("if (!IS_TOP) return;").unwrap() < g.find("function sendPageMeta()").unwrap());
     assert!(g.contains("if (!e.isTrusted) return;"));
     // Extension pages never receive the page script on a settings change.
     assert!(main.contains("let is_ext = |wv: &WebView| wv.url().map(|u| u.starts_with(\"chrome-extension://\"))"));
@@ -1754,7 +1747,7 @@ fn audit_fixes_in_downloads_little_updater_and_ui() {
     let d = include_str!("../src/downloader.rs");
     assert!(d.contains("let _ = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };"));
     let hls = d.split("async fn run_hls(").nth(1).unwrap();
-    assert!(hls.find("Playlist points at a local address").unwrap() < hls.find("ensure_ffmpeg(").unwrap(), "checked before FFmpeg");
+    assert!(hls.find("Playlist points at a local address").unwrap() < hls.find("ensure_tool(").unwrap(), "checked before FFmpeg");
     let u = include_str!("../src/updater.rs");
     assert!(u.contains("while let Some(chunk) = resp.chunk().await") && !u.contains("resp.text().await"));
     let ui = include_str!("../src/ui_chrome.rs");
@@ -1777,24 +1770,12 @@ fn scriptlet_and_youtube_follow_ups() {
     assert_eq!(s.effective(), vec!["annoyance"]);
     let b = include_str!("../src/blocker.rs");
     assert!(b.split("fn last_update_age(").nth(1).unwrap().contains(".effective()"));
-    let g = include_str!("../assets/js/content_guard.js");
-    for needle in ["o.params = 'oAEBogYBLg'", "o.params = 'eAFgAQ'", "c.clientScreen = 'CHANNEL'", "'#reloadxhr'", "onAbnormalityDetected", "window,\"fetch\"", "SSAP, AD", "reelWatchEndpoint.adClientParams.isAd"] {
-        assert!(g.contains(needle), "{needle}");
-    }
-    assert!(g.contains("if (ADBLOCK_ON && ytGeneric && !ytExhausted)"), "fallback waits for the retries");
 }
 
 #[test]
 fn final_audit_fixes() {
     let g = include_str!("../assets/js/content_guard.js");
-    // YouTube: one retry at a time, a new video resets, unavailable videos never trigger the fallback.
-    assert!(g.contains("if (Date.now() < settleUntil) return;") && g.contains("settleUntil = Date.now() + 3000;"));
-    assert!(g.contains("if (vid && vid !== lastVid) { lastVid = vid; ytGeneric = false; ytExhausted = false; }"));
-    assert!(g.contains("if (box && YT_ERROR_RE.test(reason)) {"));
-    let toast = g.split("st.textContent = '#toast:has(").nth(1).unwrap().split("} catch").next().unwrap();
-    assert!(toast.contains("appendWhenReady(st);"));
-    // Hooks look native; nothing names Shunno.
-    assert!(g.contains("window.fetch = new Proxy(window.fetch") && g.contains("XMLHttpRequest.prototype.open = new Proxy("));
+    // Nothing names Shunno.
     assert!(!g.contains("Blocked by Shunno") && !g.contains("_shunnoBlocked"));
     assert!(g.contains("const NATIVE_ISFINITE = Number.isFinite;") && !g.split("function safeJson(v)").nth(1).unwrap().split("\n  }\n").next().unwrap().contains("String("));
     assert!(g.contains("if (e.isTrusted && e.key === 'Escape'"));
@@ -1844,21 +1825,6 @@ fn reset_settings_restores_defaults_and_keeps_content() {
 }
 
 #[test]
-fn youtube_follows_ublock_chromium_rules() {
-    let g = include_str!("../assets/js/content_guard.js");
-    // Recovery conditions as in uBlock's rule: both error formats, both markers.
-    assert!(g.contains("runs.indexOf('WEB_PAGE_TYPE_UNKNOWN') !== -1 && runs.indexOf('https://support.google.com/youtube/answer/3037019') !== -1"));
-    assert!(g.contains("es.playerInterstitialRenderer.content.interstitialViewModel.description.commandRuns"));
-    // The variant travels in the InnerTube user agent; comments get it removed.
-    assert!(g.contains("c.userAgent = tok && m ? baseUA.replace(m[0], m[0] + '; ' + tok) : baseUA;"));
-    assert!(g.contains("if (o.createCommentParams) { if (ua) c.userAgent = ua.replace(/; (channel|oaeb|eafg|yaf4)\\b/, ''); return; }"));
-    assert!(g.contains("Map.prototype.has = new Proxy(") && g.contains("(o.byteLength === 104 || o.byteLength === 105)"));
-    // No JS fingerprint changes on YouTube; ad media with a stale expiry is blocked.
-    assert!(g.contains("!/(^|\\.)(youtube\\.com|youtube-nocookie\\.com)$/i.test(location.hostname)"));
-    assert!(g.contains("function ytAdSegment(str)"));
-}
-
-#[test]
 fn cupertino_motion() {
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(ui.contains("--ease-spring: linear(0, 0.08,") && ui.contains("interpolate-size: allow-keywords;"));
@@ -1866,19 +1832,6 @@ fn cupertino_motion() {
     assert!(ui.contains("function syncSegThumb(seg, instant)") && ui.contains("if (!seg.classList.contains('has-thumb')) seg.classList.add('has-thumb');"));
     assert!(ui.contains("#ask-scrim:not(.anchored) #ask-card.alert { transform: scale(1.1); }"));
     assert!(ui.contains("@media (prefers-reduced-motion: reduce)"));
-}
-
-#[test]
-fn youtube_hooks_never_throw_into_the_page() {
-    // v2.49.0: the Array.prototype.push hook read properties of whatever YouTube pushed, a host
-    // getter threw "Illegal invocation" and YouTube's start up stopped (empty home page).
-    let g = include_str!("../assets/js/content_guard.js");
-    let push = g.split("Array.prototype.push = new Proxy(").nth(1).unwrap().split("} });").next().unwrap();
-    assert!(push.contains("try {") && push.contains("if (isView(o) &&"), "type checked without reading the object");
-    assert!(!push.contains("Object.prototype.toString.call(o)"));
-    assert!(g.contains("history.pushState = new Proxy(history.pushState") && !g.contains("history.pushState = function"));
-    assert!(g.contains("return p.then(res => { try { return res.clone().text()"), "a failed rename hands back the original response");
-    assert!(g.contains("try { blocked = inspectUrl(args[1]); } catch (e) {}"));
 }
 
 #[test]
@@ -1900,7 +1853,7 @@ fn panels_bars_and_library() {
 }
 
 #[test]
-fn new_tab_shortcuts_are_not_bookmarks_and_youtube_warning_is_handled() {
+fn new_tab_shortcuts_are_not_bookmarks() {
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(ui.contains("const shortcuts = (state.global && state.global.quick_shortcuts) || [];"));
     assert!(ui.contains("send('SHORTCUT_SAVE:' + JSON.stringify({ idx,") && ui.contains("send('DEL_SHORTCUT:${i}')"));
@@ -1909,9 +1862,6 @@ fn new_tab_shortcuts_are_not_bookmarks_and_youtube_warning_is_handled() {
     assert!(!h.contains("save_bookmark(") && h.contains("state::MAX_SHORTCUTS"));
     let st = include_str!("../src/state.rs");
     assert!(st.contains("#[serde(default = \"default_shortcuts\")]") && !st.contains("if cfg.quick_shortcuts.is_empty()"), "an emptied list stays empty");
-    let g = include_str!("../assets/js/content_guard.js");
-    assert!(g.contains("tp-yt-paper-dialog:has(ytd-enforcement-message-view-model)") && g.contains("const m = document.querySelector('ytd-enforcement-message-view-model');"));
-    assert!(g.contains("if (isYouTube && YT_FIRST_PARTY.test(h)) return false;"));
     assert!(main.contains("w!(\"Forbidden\")") && !main.contains("Blocked by Shunno\")"));
 }
 
@@ -1951,18 +1901,6 @@ fn vertical_tabs_rail_is_placed_by_the_window_and_persisted() {
 fn youtube_is_handled_like_brave() {
     use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
     use adblock::request::Request;
-    let b64 = |s: &str| {
-        const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        let d = s.as_bytes();
-        let mut o = String::new();
-        for c in d.chunks(3) {
-            let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-            for i in 0..4 {
-                if i <= c.len() { o.push(T[(n >> (18 - 6 * i) & 63) as usize] as char) } else { o.push('=') }
-            }
-        }
-        o
-    };
     let res = |name: &str, f: &str, perm: u8| Resource {
         name: name.into(),
         aliases: vec![],
@@ -1990,21 +1928,79 @@ fn youtube_is_handled_like_brave() {
     let first = Request::new("https://www.youtube.com/api/stats/ads?x=1", "https://www.youtube.com/watch?v=x", "xmlhttprequest", "GET").unwrap();
     let third = Request::new("https://www.youtube.com/api/stats/ads?x=1", "https://news.example/", "xmlhttprequest", "GET").unwrap();
     let dc = Request::new("https://ad.doubleclick.net/x", "https://www.youtube.com/watch?v=x", "script", "GET").unwrap();
-    assert!(!e.check(&first) && e.check(&third) && e.check(&dc));
+    use blocker::Verdict::{Allow, Block};
+    assert_eq!([e.check(&first), e.check(&third), e.check(&dc)], [Allow, Block, Block]);
     // Lists without that protection block first-party requests as before.
     let (r, _) = blocker::Engines::build(&[], &[(net.to_string(), false)]);
-    assert!(r.check(&first));
+    assert_eq!(r.check(&first), Block);
     // Engines survive the cache round trip.
     let back = blocker::Engines::deserialize(&e.serialize()).unwrap();
-    assert!(!back.check(&first) && back.check(&dc));
+    assert_eq!([back.check(&first), back.check(&dc)], [Allow, Block]);
     assert!(blocker::Engines::deserialize(&[1, 2, 3]).is_none());
-    // Scriptlets run on YouTube now; Shunno's own YouTube ad code is off.
+    // Scriptlets run on YouTube as on every other site.
     let main = include_str!("../src/main.rs");
-    assert!(!main.contains("skip_host") && main.contains("let code = if pol.adblock && uri.starts_with(\"http\") {"));
-    let g = include_str!("../assets/js/content_guard.js");
-    assert!(g.contains("const YT_OWN = false;"));
-    assert!(g.contains("if (isYouTube && YT_OWN && !ytSafe && ADBLOCK_ON) {"));
-    assert!(g.contains("if (isYouTube && !YT_OWN) return false;"));
+    assert!(!main.contains("skip_host") && main.contains("let code = if blocking && uri.starts_with(\"http\") {"));
+}
+
+/// Test resources are given to the engine as Brave's file holds them: base64.
+fn b64(s: &str) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut o = String::new();
+    for c in s.as_bytes().chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() { o.push(T[(n >> (18 - 6 * i) & 63) as usize] as char) } else { o.push('=') }
+        }
+    }
+    o
+}
+
+/// uBlock Origin's lists hold parts for other browsers between `!#if` and `!#endif`. The engine takes
+/// those marks for comments, so unless they are resolved first it uses every part. One Firefox only
+/// rule for YouTube, used that way, made YouTube show its "ad blockers" wall (v2.49.6 to v2.55.0).
+#[test]
+fn list_parts_for_other_browsers_are_left_out() {
+    let keep = |t: &str| {
+        let (out, balanced) = blocker::resolve_conditions(t);
+        assert!(balanced, "{t}");
+        out.lines().map(str::to_string).collect::<Vec<_>>()
+    };
+    assert_eq!(keep("a\n!#if env_firefox\nfox\n!#else\nchromium\n!#endif\nb"), ["a", "chromium", "b"]);
+    assert_eq!(keep("!#if env_chromium\nc\n!#else\nx\n!#endif"), ["c"]);
+    assert_eq!(keep("!#if !env_firefox\nc\n!#endif\n!#if !env_chromium\nx\n!#endif"), ["c"]);
+    // Windows line ends and spaces around the mark.
+    assert_eq!(keep("!#if env_safari\r\nx\r\n  !#endif \r\nb\r\n"), ["b"]);
+    // Inside a part that is left out nothing comes back, whatever is asked there.
+    assert_eq!(keep("!#if ext_abp\n!#if env_chromium\nx\n!#else\ny\n!#endif\nz\n!#endif\nb"), ["b"]);
+    // Not known to Brave either: both parts are used, as in Brave.
+    assert_eq!(keep("!#if ext_ubol && env_mobile\nx\n!#else\ny\n!#endif"), ["x", "y"]);
+    // A cut off or damaged list is reported, so a download like that is refused.
+    for bad in ["!#if env_firefox\nx", "x\n!#endif", "x\n!#else\ny"] {
+        assert!(!blocker::resolve_conditions(bad).1, "{bad}");
+    }
+}
+
+#[test]
+fn a_firefox_only_youtube_rule_never_reaches_a_page() {
+    use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
+    let res = |name: &str, f: &str| Resource {
+        name: name.into(),
+        aliases: vec![],
+        kind: ResourceType::Mime(MimeType::ApplicationJavascript),
+        content: b64(&format!("function {f}(...a){{}}")),
+        dependencies: vec![],
+        permission: PermissionMask::default(),
+    };
+    let list = "!#if env_firefox\nwww.youtube.com##+js(json-prune, playerResponse.adPlacements)\n!#endif\nwww.youtube.com##+js(set-constant, ytInitialPlayerResponse.adPlacements, undefined)\n";
+    for own in [false, true] {
+        let l = vec![(list.to_string(), true)];
+        // The same for a downloaded list and for "My filters".
+        let (mut e, rules) = if own { blocker::Engines::build(&[], &l) } else { blocker::Engines::build(&l, &[]) };
+        e.use_resources(&[res("json-prune.js", "jsonPrune"), res("set-constant.js", "setConstant")]);
+        let code = e.scriptlets("https://www.youtube.com/watch?v=x");
+        assert!(code.contains("setConstant(") && !code.contains("jsonPrune("), "{code}");
+        assert_eq!(rules, 1, "a rule left out is not counted");
+    }
 }
 
 #[test]
@@ -2023,7 +2019,8 @@ fn adblock_resources_are_signed_and_checked() {
     let signer = include_str!("../src/bin/sign_update.rs");
     assert!(signer.contains("format!(\"shunno-adblock-resources-v1\\n{}\", hex::encode(Sha256::digest(bytes)))"));
     let ci = include_str!("../.github/workflows/main.yml");
-    assert!(ci.contains("--branch 1.78.0 https://github.com/gorhill/uBlock") && ci.contains("checkout --quiet 70528df4d81c381d5b8073eabe52f3a9ef64489c"));
+    // Third party code that gets our signature is named by commit: a tag can be moved.
+    assert!(ci.contains("832faa22c8a42c1b580b396c7c6e4d822cc7edbd") && ci.contains("f86113be156df2728634820d8b53fbda6d7da84f") && !ci.contains("--branch"));
     assert!(ci.contains("release-exe/adblock-resources.json.sig"));
     // The resources step runs no secret: the key is only in the signing step.
     let step = ci.split("- name: Build ad block resources").nth(1).unwrap().split("- name: Sign ad block resources").next().unwrap();
@@ -2046,11 +2043,10 @@ fn menus_have_scroll_edges_and_open_at_the_top() {
     assert!(ui.contains("--vt-dur: 0.2s; --vt-ease: cubic-bezier(0.16, 1, 0.3, 1);") && ui.contains("        }, 45);"));
     let report = ui.split("function vtReport(animate)").nth(1).unwrap().split("\n  }\n").next().unwrap();
     assert!(report.contains("vtSet(target);") && !report.contains("requestAnimationFrame"));
-    // Missing scriptlet resources make a download due.
+    // Missing scriptlet resources make a download due, looked at for as long as Shunno is open.
     let b = include_str!("../src/blocker.rs");
-    assert!(b.contains("if !settings.enabled.is_empty() && !filters_dir().join(RESOURCES_FILE).exists() {\n            return true;"));
-    let main = include_str!("../src/main.rs");
-    assert!(main.contains("if blocker::global().has_resources() {\n                    break;"), "hourly retry while missing");
+    assert!(b.contains("|| !self.has_resources() {\n            return Some(Update::All);"));
+    assert!(include_str!("../src/main.rs").contains("if let Some(what) = blocker::global().due() {"));
 }
 
 
@@ -2236,4 +2232,443 @@ fn the_interface_follows_the_design_tokens() {
     }
     let html = include_str!("../src/main.rs");
     assert!(ui.contains("__INTER_WOFF2__") && !html.contains("with_html(ui_chrome::CHROME_HTML)"));
+}
+
+// ------------------------------------------------------------------ v2.56.0: hard audit
+
+/// The page a download starts on is told to other servers the way browsers do it: the site's name
+/// only, nothing at all when it would leave https.
+#[test]
+fn another_server_learns_only_the_name_of_the_page() {
+    use downloader::referer_for;
+    let page = "https://user:pw@bank.example/account/42?token=SECRET#part";
+    assert_eq!(referer_for(page, "https://bank.example/files/a.pdf").as_deref(), Some("https://bank.example/"), "a redirect may lead anywhere");
+    assert_eq!(referer_for(page, "https://cdn.other/a.pdf").as_deref(), Some("https://bank.example/"));
+    assert_eq!(referer_for(page, "https://bank.example:8443/a.pdf").as_deref(), Some("https://bank.example/"));
+    assert_eq!(referer_for(page, "http://cdn.other/a.pdf"), None);
+    for other in ["", "file:///C:/x.html", "about:blank", "shunno://newtab", "not an address"] {
+        assert_eq!(referer_for(other, "https://cdn.other/a.pdf"), None, "{other}");
+    }
+}
+
+/// Cookies belong to the address they were collected for: a playlist's segments, a key or a sound
+/// track kept on another server never receive them.
+#[test]
+fn download_cookies_go_only_to_the_server_they_belong_to() {
+    use downloader::cookie_for;
+    let c = Some("sid=1".to_string());
+    let own = "https://media.example/list.m3u8";
+    assert_eq!(cookie_for(&c, own, "https://media.example/seg1.ts"), Some("sid=1"));
+    for other in ["https://cdn.other/seg1.ts", "https://sub.media.example/s.ts", "http://media.example/seg1.ts", "https://media.example:444/s.ts", "nonsense"] {
+        assert_eq!(cookie_for(&c, own, other), None, "{other}");
+    }
+    assert_eq!(cookie_for(&None, own, own), None);
+    assert_eq!(cookie_for(&Some(String::new()), own, own), None);
+}
+
+/// FFmpeg opens the playlist and every segment itself, so its cookies carry their server's name and
+/// the page is named by its site only.
+#[test]
+fn ffmpeg_gets_cookies_bound_to_their_server() {
+    let args = downloader::ffmpeg_identity_args("https://media.example/list.m3u8", Some("https://media.example/watch?id=SECRET"), Some("sid=1; theme=dark"));
+    assert_eq!(args[0], "-headers");
+    assert_eq!(args[1], "Referer: https://media.example/\r\n");
+    assert_eq!(args[2], "-cookies");
+    assert_eq!(args[3], "sid=1; path=/; domain=media.example;\ntheme=dark; path=/; domain=media.example;");
+    assert!(!args.iter().any(|a| a.contains("Cookie:") || a.contains("SECRET")));
+    // A line break in a cookie cannot add a header or another cookie.
+    let odd = downloader::ffmpeg_identity_args("https://media.example/l.m3u8", None, Some("a=1\r\nX-Evil: 1; b=2"));
+    assert_eq!(odd, ["-cookies", "b=2; path=/; domain=media.example;"]);
+    assert!(downloader::ffmpeg_identity_args("https://media.example/l.m3u8", None, None).is_empty());
+}
+
+fn some_download(id: u64, status: &str) -> downloader::DownloadTask {
+    serde_json::from_value(serde_json::json!({
+        "id": id, "url": "https://a.example/b.zip", "file_name": "b.zip", "total_bytes": 1, "downloaded_bytes": 0, "status": status,
+        "speed_bps": 0, "threads": 1, "category": "x", "supports_ranges": true, "referer": null, "sha256": null, "saved_path": null,
+        "error_message": null, "segment_map": ""
+    }))
+    .unwrap()
+}
+
+/// What is downloaded in a private tab is listed while Shunno runs and never written to its files.
+#[test]
+fn private_downloads_are_not_written_to_the_queue_file() {
+    let mut private = some_download(2, "PAUSED");
+    private.private = true;
+    let json = downloader::queue_json(&[some_download(1, "PAUSED"), private]);
+    let back: Vec<downloader::DownloadTask> = serde_json::from_str(&json).unwrap();
+    assert_eq!(back.iter().map(|t| t.id).collect::<Vec<_>>(), [1]);
+    assert!(!json.contains("private"));
+}
+
+/// Unfinished pieces of downloads that are in no list any more (20 GB were found on one PC).
+#[test]
+fn pieces_of_forgotten_downloads_are_found_and_nothing_else() {
+    let names = [
+        "1796481297679914_data.part", "1796481297679914_data.part.offset", "1797580022873061_ytdlp", "1797580022873061_hls.part", "1700000000000001_video.done",
+        // Kept: a download still in the list, and whatever Shunno did not name itself.
+        "1700000000000002_data.part", "holiday_2024.zip", "12_x", "1796481297679914", "notes.txt", "1796481297679914-data.part", "17964812976799141796481297679914_a",
+    ];
+    let gone = downloader::forgotten_parts(names.iter().copied(), &[1700000000000002], 1800000000000000);
+    assert_eq!(gone, ["1796481297679914_data.part", "1796481297679914_data.part.offset", "1797580022873061_ytdlp", "1797580022873061_hls.part", "1700000000000001_video.done"]);
+    // A download that starts while the folder is being looked through is newer than the look.
+    assert!(downloader::forgotten_parts(["1797580022873061_data.part"].into_iter(), &[], 1797580022873061).is_empty());
+}
+
+/// One entry per visit: a page that changes its title, or reports itself twice, is one visit.
+#[test]
+fn history_keeps_one_entry_per_visit() {
+    let mut h: Vec<state::HistoryEntry> = Vec::new();
+    state::note_visit(&mut h, "https://a.example/", "Loading", 100);
+    state::note_visit(&mut h, "https://a.example/", "A", 103);
+    state::note_visit(&mut h, "https://a.example/", "", 104);
+    assert_eq!((h.len(), h[0].title.as_str(), h[0].visited_at), (1, "A", 100));
+    state::note_visit(&mut h, "https://b.example/", "", 200);
+    state::note_visit(&mut h, "https://a.example/", "A", 300);
+    assert_eq!(h.iter().map(|e| (e.url.as_str(), e.visited_at)).collect::<Vec<_>>(), [("https://a.example/", 300), ("https://b.example/", 200), ("https://a.example/", 100)]);
+    assert_eq!(h[1].title, "https://b.example/", "no title yet: the address");
+    // The same page again much later is a visit of its own.
+    state::note_visit(&mut h, "https://a.example/", "A", 300 + 1801);
+    assert_eq!(h.len(), 4);
+    for i in 0..state::HISTORY_CAP as u64 + 10 {
+        state::note_visit(&mut h, &format!("https://n{i}.example/"), "n", 5000 + i);
+    }
+    assert_eq!(h.len(), state::HISTORY_CAP);
+    assert!(state::HISTORY_CAP >= 2000, "250 pages were a day or two");
+}
+
+#[test]
+fn typed_text_is_an_address_only_when_it_is_one() {
+    let g = GlobalSettings::default();
+    let go = |t: &str| sanitize_url(t, &g);
+    for (typed, want) in [
+        ("example.com", "https://example.com/"),
+        ("Example.COM/Path?x=1", "https://example.com/Path?x=1"),
+        ("HTTP://Example.com", "http://example.com/"),
+        ("example.com:8443/a", "https://example.com:8443/a"),
+        ("prothomalo.com.bd", "https://prothomalo.com.bd/"),
+        ("main.rs", "https://main.rs/"),
+        // No certificate exists for these, so they are opened as they are served.
+        ("localhost", "http://localhost/"),
+        ("localhost:3000/app", "http://localhost:3000/app"),
+        ("192.168.0.1", "http://192.168.0.1/"),
+        ("127.0.0.1:8080/x", "http://127.0.0.1:8080/x"),
+        ("[::1]:8080", "http://[::1]:8080/"),
+        ("router.local", "http://router.local/"),
+        ("nas:5000", "http://nas:5000/"),
+        ("wiki.corp/start", "http://wiki.corp/start"),
+    ] {
+        assert_eq!(go(typed), want, "{typed}");
+    }
+    for search in ["node.js", "3.14", "report.docx", "naim@example.com", "10:30", "python:3", "what is example.com", "c++", "localhost help", "a..b", "...", "javascript:alert(1)"] {
+        assert_eq!(go(search), sanitizer::search_url(search, &g), "{search}");
+    }
+}
+
+/// A list is joined from up to 22 files on servers of their own. Each keeps its place and its
+/// server's version mark, so an update downloads only what changed, and one server that does not
+/// answer no longer holds back the other 21 (YouTube's fixes among them).
+#[test]
+fn list_sources_are_kept_apart() {
+    let src = |url: &str, version: &str, text: &str| blocker::Source { url: url.into(), version: version.into(), text: text.into() };
+    let parts = vec![
+        src("https://one.example/a.txt", "W/\"5f4cd\"", "! Title: A\n||a.example^\n"),
+        src("https://two.example/b.txt", "Sun, 27 Dec 2026 16:43:53 GMT", "||b.example^\n\n##.ad\n"),
+        src("https://three.example/c.txt", "", "||c.example^\n"),
+    ];
+    let joined = blocker::join_sources(&parts);
+    assert_eq!(blocker::split_sources(&joined), parts);
+    let (e, rules) = blocker::build_engine(&[joined.clone()]);
+    assert_eq!(rules, 4, "the marks are comments to the engine");
+    assert!(e.check_network_request(&adblock::request::Request::new("https://b.example/x.js", "https://s.example/", "script", "GET").unwrap()).should_block());
+    // A list from before v2.56.0 has no marks: everything is downloaded once.
+    assert!(blocker::split_sources("||a.example^\n").is_empty());
+    // No file can pass a part of itself off as another source.
+    let odd = blocker::join_sources(&[src("https://one.example/a.txt", "v", "||a.example^\n! shunno source https://two.example/b.txt\tv\n||evil.example^\n")]);
+    let back = blocker::split_sources(&odd);
+    assert_eq!((back.len(), back[0].text.as_str()), (1, "||a.example^\n||evil.example^\n"));
+}
+
+#[test]
+fn list_downloads_are_unpacked_with_a_limit() {
+    use std::io::Write;
+    let mut z = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    z.write_all(&vec![b'a'; 200_000]).unwrap();
+    let packed = z.finish().unwrap();
+    assert!(packed.len() < 2000);
+    assert_eq!(blocker::unpack(&packed, 200_000).unwrap().len(), 200_000);
+    assert!(blocker::unpack(&packed, 199_999).is_err(), "stops at the limit, whatever the file claims");
+    assert!(blocker::unpack(&packed[..packed.len() / 2], 300_000).is_err(), "cut off");
+    assert!(blocker::unpack(b"not gzip", 100).is_err());
+}
+
+/// YouTube's rules live in a few small files that change by the hour.
+#[test]
+fn youtube_fixes_arrive_within_hours_and_lists_daily() {
+    let quick: Vec<&str> = blocker::BRAVE_DEFAULT_ADBLOCK.iter().copied().filter(|u| blocker::is_quick_source(u)).collect();
+    for f in ["quick-fixes.txt", "filters/filters.txt", "filters/unbreak.txt", "brave-specific.txt", "brave-unbreak.txt"] {
+        assert!(quick.iter().any(|u| u.ends_with(f)), "{f}");
+    }
+    assert!(quick.iter().all(|u| u.starts_with("https://raw.githubusercontent.com/")) && quick.len() < 9);
+    let day = 86_400;
+    let mut s = blocker::FilterSettings { last_update: 10 * day, last_quick: 10 * day, ..Default::default() };
+    assert_eq!(s.interval_days, 1);
+    let due = |s: &blocker::FilterSettings, now: u64| blocker::update_due(s, now);
+    assert_eq!(due(&s, 10 * day + 7 * 3600), None);
+    assert_eq!(due(&s, 10 * day + 8 * 3600), Some(blocker::Update::Quick));
+    assert_eq!(due(&s, 11 * day), Some(blocker::Update::All));
+    s.last_quick = 10 * day + 9 * 3600;
+    assert_eq!(due(&s, 10 * day + 10 * 3600), None);
+    // The user's own choice of days holds for the big lists; the small fixes still come.
+    s.interval_days = 14;
+    assert_eq!(due(&s, 12 * day), Some(blocker::Update::Quick));
+    s.auto_update = false;
+    assert_eq!(due(&s, 90 * day), None);
+    // Never updated, or a clock set back.
+    let new = blocker::FilterSettings::default();
+    assert_eq!(due(&new, 10 * day), Some(blocker::Update::All));
+    let ahead = blocker::FilterSettings { last_update: 20 * day, last_quick: 20 * day, ..Default::default() };
+    assert_eq!(due(&ahead, 10 * day), Some(blocker::Update::All));
+    // "Every 4 days" was the preset until v2.55.0: whoever never changed it gets the new one.
+    let old: blocker::FilterSettings = serde_json::from_str(r#"{"interval_days":4,"catalog_rev":2}"#).unwrap();
+    assert_eq!(old.normalized().interval_days, 1);
+    let chosen: blocker::FilterSettings = serde_json::from_str(r#"{"interval_days":7,"catalog_rev":2}"#).unwrap();
+    assert_eq!(chosen.normalized().interval_days, 7);
+    let kept: blocker::FilterSettings = serde_json::from_str(r#"{"interval_days":4,"catalog_rev":3}"#).unwrap();
+    assert_eq!(kept.normalized().interval_days, 4);
+}
+
+/// A page opens a window because the user clicked, or it has to ask (once per site).
+#[test]
+fn popups_need_a_click() {
+    use permissions::{popup_rule, Decision, Popup};
+    let go = |url: &str, clicked: bool, saved: Option<Decision>| popup_rule(url, clicked, true, saved);
+    assert_eq!(go("https://login.example/", true, None), Popup::Open);
+    assert_eq!(go("https://login.example/", true, Some(Decision::Block)), Popup::Open, "a link the user clicked is no pop-up");
+    for url in ["https://a.example/", "about:blank", "", "https://a.example/?next=oauth"] {
+        assert_eq!(go(url, false, None), Popup::Ask, "{url}");
+        assert_eq!(go(url, false, Some(Decision::Allow)), Popup::Open);
+        assert_eq!(go(url, false, Some(Decision::Block)), Popup::Refuse);
+    }
+    // Pop-up ad networks: not even when a click anywhere on the page opens them.
+    assert_eq!(go("https://serve.popads.net/c", true, None), Popup::Refuse);
+    assert_eq!(go("https://news.example/?about=popads.net", true, None), Popup::Open, "only the host counts");
+    // Mail, phone and other programs' links open nothing here: the page's own tab hands them over.
+    assert_eq!(go("mailto:a@b.example", true, None), Popup::HandOver);
+    assert_eq!(go("tel:123", false, None), Popup::Refuse);
+    // Switched off in Settings: everything opens, as the user wants.
+    assert_eq!(popup_rule("https://a.example/", false, false, None), Popup::Open);
+    assert!(permissions::KINDS.iter().any(|k| k.0 == "popups"), "listed and changeable in Settings");
+}
+
+#[test]
+fn popups_become_tabs_that_keep_their_opener() {
+    // Sign in, payment and bank windows talk to the page that opened them (window.opener) and close
+    // themselves. No window of WebView2's own is left: it would have neither address nor blocker.
+    let main = include_str!("../src/main.rs");
+    let h = main.split("NewWindowRequestedEventHandler::create(").nth(1).unwrap().split("add_NewWindowRequested(").next().unwrap();
+    assert!(h.find("args.SetHandled(true)").unwrap() < h.find("GetDeferral()").unwrap(), "refused unless something below says otherwise");
+    assert!(h.contains("IsUserInitiated"));
+    assert!(main.contains("p.args.SetNewWindow(&core2)") && main.contains("add_WindowCloseRequested("));
+    assert_eq!(main.matches("with_new_window_req_handler").count(), 1, "only for Shunno's own pages, which open none");
+}
+
+/// Tabs come back after a crash as well as after a normal end, pinned ones pinned.
+#[test]
+fn a_saved_session_keeps_titles_and_pins() {
+    let t = state::SavedTab { title: "A".into(), url: "https://a.example/".into(), pinned: true, ..Default::default() };
+    let json = serde_json::to_string(&t).unwrap();
+    assert_eq!(serde_json::from_str::<state::SavedTab>(&json).unwrap(), t);
+    let old: state::SavedTab = serde_json::from_str(r#"{"title":"B","url":"https://b.example/"}"#).unwrap();
+    assert!(!old.pinned);
+    let main = include_str!("../src/main.rs");
+    let tick = main.split("Event::UserEvent(AppEvent::SleepCheck) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::ToggleFullscreen)").next().unwrap();
+    assert!(tick.contains("save_session(&open)"), "written every minute when it changed, not only when Shunno is closed");
+    // Only the tab in front is loaded at the start; the others when they are opened.
+    assert!(main.contains("webview: TabView(None),"));
+}
+
+/// The web engine ending is noticed, noted in crash.log, and Shunno comes back with its tabs.
+#[test]
+fn engine_failures_are_noticed() {
+    let main = include_str!("../src/main.rs");
+    let h = main.split("fn watch_engine(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(h.contains("add_ProcessFailed(") && h.contains("crashlog::write("));
+    assert!(!h.contains(".Source("), "no page address goes into the log");
+    // Every kind of view: tabs, both toolbars, Little Shunno's bar.
+    assert!(main.matches("watch_engine(").count() >= 5);
+    // The toolbar's page asks for its state when it has loaded, at the start and after a failure.
+    assert!(include_str!("../src/ui_chrome.rs").contains("send('REFRESH_UI')"));
+    // Back, Forward and Reload are the engine's own: a page could redefine history.back(), and a
+    // page that crashed runs no script at all.
+    for gone in ["history.back()", "history.forward()", "location.reload()"] {
+        assert!(!main.contains(gone), "{gone}");
+    }
+}
+
+/// The toolbar's page is Shunno itself: nothing may take its place or run beside it.
+#[test]
+fn nothing_replaces_the_toolbar_page() {
+    let main = include_str!("../src/main.rs");
+    let little = include_str!("../src/little.rs");
+    assert_eq!(main.matches(".with_html(").count(), main.matches("= lock_own_page(").count(), "every page of Shunno's own");
+    let lock = main.split("fn lock_own_page(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(lock.contains("with_navigation_handler(") && lock.contains("with_new_window_req_handler(|_| false)") && lock.contains("with_browser_accelerator_keys(false)"));
+    let ui = include_str!("../src/ui_chrome.rs");
+    for page in [ui, little] {
+        let csp = page.split("http-equiv=\"Content-Security-Policy\" content=\"").nth(1).expect("a policy").split('"').next().unwrap();
+        assert!(csp.starts_with("default-src 'none'") && !csp.contains("http") && !csp.contains('*'), "{csp}");
+    }
+}
+
+/// What the address bar stresses, and what it warns about.
+#[test]
+fn the_address_bar_knows_whose_page_it_is() {
+    use sanitizer::{is_unencrypted, site_name};
+    for (host, site) in [
+        ("www.bbc.co.uk", "bbc.co.uk"),
+        ("accounts.google.com.sign-in.example", "sign-in.example"),
+        ("naim.github.io", "naim.github.io"),
+        ("github.io", "github.io"),
+        ("localhost", "localhost"),
+        ("192.168.0.1", "192.168.0.1"),
+        ("[2001:db8::1]", "[2001:db8::1]"),
+        ("", ""),
+    ] {
+        assert_eq!(site_name(host), site, "{host}");
+    }
+    for u in ["http://example.org/", "http://192.168.0.1/", "http://localhost.evil.example/", "HTTP://EXAMPLE.ORG"] {
+        assert!(is_unencrypted(u), "{u}");
+    }
+    for u in ["https://example.org/", "http://localhost:3000/", "http://127.0.0.1/x", "http://[::1]/", "file:///C:/a.html", "shunno://newtab", "about:blank", "chrome-extension://abc/x.html"] {
+        assert!(!is_unencrypted(u), "{u}");
+    }
+    // A page the user went on to although its certificate is wrong is marked too.
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("add_ServerCertificateErrorDetected(") && main.contains("insecure: sanitizer::is_unencrypted(&active_url) ||"));
+}
+
+/// yt-dlp and FFmpeg read files that strangers made, and sites change: Shunno's own copies follow
+/// the newest release.
+#[test]
+fn helper_tools_are_kept_up_to_date() {
+    use downloader::{is_ffmpeg, put_in_place, sum_for};
+    let sums = format!("{}  yt-dlp\n{} *yt-dlp.exe\n{}  yt-dlp_linux\n", "a".repeat(64), "B".repeat(64), "c".repeat(64));
+    assert_eq!(sum_for(&sums, "yt-dlp.exe"), Some("b".repeat(64)));
+    assert_eq!(sum_for(&format!("{}\n", "d".repeat(64)), "x.zip"), Some("d".repeat(64)), "a lone checksum");
+    assert_eq!(sum_for("<html>not found</html>", "x.zip"), None);
+    assert_eq!(sum_for(&sums, "other.exe"), None);
+
+    let says = "ffmpeg version 9.1-essentials_build-www.gyan.dev Copyright (c) 2000-2026 the FFmpeg developers\nbuilt with gcc";
+    assert!(is_ffmpeg(says, "9.1\n"));
+    for other in ["9.1.1", "9", "9.2", "1-essentials"] {
+        assert!(!is_ffmpeg(says, other), "{other}");
+    }
+    assert!(is_ffmpeg(says, "<html>"), "an answer that is no version changes nothing");
+
+    // A program that is running cannot be overwritten, only renamed (here: a folder in its place).
+    let dir = std::env::temp_dir().join(format!("shunno_tool_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("tool.exe").join("busy")).unwrap();
+    std::fs::write(dir.join("new"), "2").unwrap();
+    put_in_place(&dir.join("new"), &dir.join("tool.exe")).unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("tool.exe")).unwrap(), "2");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// "Up to date" is said only when the release page said so.
+#[test]
+fn a_missing_update_manifest_is_not_called_up_to_date() {
+    let u = include_str!("../src/updater.rs");
+    let nf = u.split("StatusCode::NOT_FOUND {").nth(1).unwrap().split('}').next().unwrap();
+    assert!(nf.contains("Err(fail("), "{nf}");
+}
+
+/// Only a push to main publishes: not a pull request, and not a run started by hand on some branch.
+#[test]
+fn only_main_publishes() {
+    let ci = include_str!("../.github/workflows/main.yml").replace("\r\n", "\n");
+    assert!(ci.contains("PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"));
+    let steps: Vec<&str> = ci.split("\n      - ").collect();
+    let outward: Vec<_> = steps.iter().filter(|s| s.starts_with("name:") && (s.contains("secrets.") || s.contains("softprops/"))).collect();
+    assert!(outward.len() >= 4, "{}", outward.len());
+    for s in outward {
+        assert!(s.contains("if: env.PUBLISH == 'true'"), "{}", s.lines().next().unwrap());
+    }
+    assert!(!ci.contains("!= 'pull_request'"));
+    // Read only, but for the job that publishes.
+    let head = ci.split("jobs:").next().unwrap();
+    assert!(head.contains("contents: read") && !head.contains("contents: write"));
+    assert_eq!(ci.matches("contents: write").count(), 1);
+    // Every action by commit.
+    for l in ci.lines().filter(|l| l.contains("uses: ")) {
+        let at = l.split('@').nth(1).unwrap().split(' ').next().unwrap();
+        assert_eq!(at.len(), 40, "{l}");
+    }
+}
+
+/// An exception counts whichever set of lists it is in: "My filters" can let through what the lists block.
+#[test]
+fn my_filters_can_allow_what_the_lists_block() {
+    let (e, _) = blocker::Engines::build(
+        &[("||ads.example^\n@@||cdn.example/ok.js".to_string(), true)],
+        &[("@@||ads.example/allowed.js\n||cdn.example^\n@@||news.example/own-ads.js\n||news.example/own-ads.js".to_string(), false)],
+    );
+    let blocked = |url: &str| e.check(&adblock::request::Request::new(url, "https://news.example/", "script", "GET").unwrap()) != blocker::Verdict::Allow;
+    assert!(blocked("https://ads.example/other.js") && blocked("https://cdn.example/other.js"));
+    assert!(!blocked("https://ads.example/allowed.js"), "blocked by the lists, allowed by the user");
+    assert!(!blocked("https://cdn.example/ok.js"), "blocked by one set of lists, allowed by the other");
+}
+
+/// A rule can name a stand-in for what it blocks ($redirect): video players and shops that wait for
+/// the blocked script go on with it. 1,550 rules of the default lists do.
+#[test]
+fn a_blocked_file_is_replaced_by_the_stand_in_its_rule_names() {
+    use adblock::resources::{MimeType, PermissionMask, Resource, ResourceType};
+    use blocker::Verdict;
+    let res = |name: &str, alias: &str, mime, text: &str| Resource {
+        name: name.into(),
+        aliases: vec![alias.into()],
+        kind: ResourceType::Mime(mime),
+        content: b64(text),
+        dependencies: vec![],
+        permission: PermissionMask::default(),
+    };
+    let (mut e, _) = blocker::Engines::build(
+        &[("||ads.example/ima.js$script,redirect=noopjs\n||ads.example/x.js$script\n||ads.example^$xhr\n@@||ads.example/free.js".to_string(), true)],
+        &[("||ads.example/free.js$script,redirect=noopjs\n*$xhr,redirect-rule=nooptext\n||own.example^$redirect=missing.js".to_string(), false)],
+    );
+    e.use_resources(&[res("noop.js", "noopjs", MimeType::ApplicationJavascript, "(function(){})();"), res("noop.txt", "nooptext", MimeType::TextPlain, "")]);
+    let check = |url: &str, kind: &str| e.check(&adblock::request::Request::new(url, "https://news.example/", kind, "GET").unwrap());
+    assert_eq!(check("https://ads.example/ima.js", "script"), Verdict::Replace("application/javascript".into(), b"(function(){})();".to_vec()));
+    assert_eq!(check("https://ads.example/x.js", "script"), Verdict::Block);
+    assert_eq!(check("https://ads.example/beacon", "xmlhttprequest"), Verdict::Replace("text/plain".into(), vec![]), "named by a rule of the other lists");
+    assert_eq!(check("https://good.example/data", "xmlhttprequest"), Verdict::Allow, "a stand-in alone blocks nothing");
+    assert_eq!(check("https://ads.example/free.js", "script"), Verdict::Allow);
+    assert_eq!(check("https://own.example/a.js", "script"), Verdict::Block, "a stand-in we do not have");
+    // An advertisement's frame is left empty; an error page would be drawn in its place.
+    let main = include_str!("../src/main.rs");
+    assert!(main.contains("blocker::Verdict::Block if req_type == \"subdocument\" => (\"text/html\".into(), Vec::new())"));
+}
+
+/// Rules that do more than hide a selector: 1,900 of the default lists, such as those that let a page
+/// scroll again once its cookie wall is hidden.
+#[test]
+fn style_text_and_action_rules_reach_the_page() {
+    let rules = "shop.example##body:style(overflow: auto !important)\nshop.example##.box:has-text(/^Ad$/) > .in\nshop.example##.x:style(background: url(https://t.example/p))\nother.example##.y:remove()\nshop.example##.kept:remove()\nshop.example#@#.kept:remove()";
+    let (e, _) = blocker::Engines::build(&[(rules.to_string(), true)], &[("shop.example##.wall:upward(2):remove()".to_string(), false)]);
+    let c = e.cosmetic("https://shop.example/", &[], &[], true);
+    assert_eq!(c.css, "body{overflow: auto !important}\n", "a style that would load something is refused");
+    let mut actions = c.actions.clone();
+    actions.sort();
+    // What tests/page/run.py feeds the page script with has this form.
+    assert_eq!(
+        actions,
+        [
+            r#"{"selector":[{"type":"css-selector","arg":".box"},{"type":"has-text","arg":"/^Ad$/"},{"type":"css-selector","arg":" > .in"}]}"#,
+            r#"{"selector":[{"type":"css-selector","arg":".wall"},{"type":"upward","arg":"2"}],"action":{"type":"remove"}}"#,
+        ]
+    );
+    assert!(e.cosmetic("https://shop.example/", &["a".into()], &[], false).actions.is_empty(), "once per page");
+    assert!(include_str!("../src/main.rs").contains("if !c.css.is_empty() || !c.generic || !c.actions.is_empty() {"));
 }

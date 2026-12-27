@@ -461,6 +461,11 @@ let deAmpEnabled = false;"#;
 /// See assets/js/stream_replace.js.
 const STREAM_REPLACE_JS: &str = include_str!("../assets/js/stream_replace.js");
 
+/// The scriptlet code of `host` as one script for every document of a tab. It runs in the documents
+/// of that site alone: the page, its frames (a video embedded in another site needs the video
+/// site's rules) and the empty frames they make, which have the origin of the page that made them.
+const PAGE_WRAP: &str = include_str!("../assets/js/scriptlet_page.js");
+
 pub fn page_script(host: &str, injected: &str) -> Option<String> {
     if injected.trim().is_empty() || host.is_empty() {
         return None;
@@ -468,8 +473,7 @@ pub fn page_script(host: &str, injected: &str) -> Option<String> {
     let host_js = serde_json::to_string(host).ok()?;
     // Only over uBlock Origin's own implementation, whose helpers it uses.
     let faster = if injected.contains("function replaceFetchResponseFn(") && injected.contains("function trustedReplaceFetchResponse(") { STREAM_REPLACE_JS } else { "" };
-    Some(format!(
-        "(function(){{try{{if(window.top!==window||location.hostname!=={host_js})return;}}catch(e){{return;}}\n{SCRIPTLET_GLOBALS}\n{injected}\n{faster}\n}})();"
-    ))
+    let (head, tail) = PAGE_WRAP.split_once("__CODE__")?;
+    Some(format!("{}{SCRIPTLET_GLOBALS}\n{injected}\n{faster}{tail}", head.replace("__HOST__", &host_js)))
 }
 

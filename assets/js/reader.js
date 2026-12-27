@@ -3,16 +3,17 @@
 // overlay with a closed shadow root and is fully sanitised before insertion.
 // The browser fills in the saved appearance (JSON object) below.
 
-if (window.__shunnoReader) {
-  window.__shunnoReader.toggle();
+// The page script's entry point (content_guard.js): the open Reader is kept there, out of the page's reach.
+const page = (name, a, b) => { const f = window["__SHUNNO_PAGE_KEY__"]; return f ? f("__SHUNNO_PAGE_WORD__", name, a, b) : undefined; };
+const already = page('Reader');
+if (already) {
+  already.toggle();
   return;
 }
 
 const PREFS_DEFAULT = { size: 19, font: 'serif', theme: 'auto', width: 'normal' };
 let prefs = Object.assign({}, PREFS_DEFAULT, __SHUNNO_READER_PREFS__ || {});
-const notify = (kind, data) => {
-  try { if (window.__shunnoReaderNotify) window.__shunnoReaderNotify(kind, data); } catch (e) {}
-};
+const notify = (kind, data) => { try { page('ReaderNotify', kind, data); } catch (e) {} };
 
 // ---------------------------------------------------------------- sanitising
 const TAGS = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'A', 'IMG', 'FIGURE', 'FIGCAPTION', 'PICTURE', 'SOURCE',
@@ -222,9 +223,6 @@ function open() {
   shadow.addEventListener('click', (e) => { if (panel && !panel.contains(e.target) && !e.target.closest('.bar')) panel.classList.remove('open'); });
   savedOverflow = document.documentElement.style.overflow;
   document.documentElement.style.overflow = 'hidden';
-  // The floating download bar / Drop Link belong to the page view, not to Reader.
-  const fh = document.getElementById('shunno-float-host');
-  if (fh) { fh.dataset.readerPrev = fh.style.visibility; fh.style.visibility = 'hidden'; }
   (document.body || document.documentElement).appendChild(host);
   applyPrefs();
   root.tabIndex = -1;
@@ -241,8 +239,6 @@ function close() {
   setTimeout(() => h.remove(), 160);
   host = root = articleEl = panel = null;
   document.documentElement.style.overflow = savedOverflow;
-  const fh = document.getElementById('shunno-float-host');
-  if (fh && 'readerPrev' in fh.dataset) { fh.style.visibility = fh.dataset.readerPrev; delete fh.dataset.readerPrev; }
   window.removeEventListener('keydown', onKey, true);
   notify('state', false);
 }
@@ -255,9 +251,6 @@ function onKey(e) {
   }
 }
 
-Object.defineProperty(window, '__shunnoReader', {
-  value: Object.freeze({ toggle: () => (host ? close() : open()), isOpen: () => !!host }),
-  writable: false,
-  configurable: false,
-});
-window.__shunnoReader.toggle();
+const reader = { toggle: () => (host ? close() : open()) };
+page('Reader', reader);
+reader.toggle();

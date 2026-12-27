@@ -1,179 +1,186 @@
 import sys; sys.stdout.reconfigure(encoding="utf8",errors="replace")
-import json,os,subprocess,time,threading,http.server,urllib.request,glob,statistics,collections
+import json,os,subprocess,time,threading,http.server,urllib.request,glob,ctypes,sqlite3,shutil,traceback,hashlib
+import psutil
 from playwright.sync_api import sync_playwright
 from PIL import ImageGrab
-APP=os.path.join(os.environ['LOCALAPPDATA'],'ShunnoBrowser'); EXE=os.path.abspath('new.exe'); OLD=os.path.abspath('old.exe')
-BASE=dict(full_dark_mode=False,background_media_play=True,strip_tracking_params=True,block_popups=True,auto_pip_on_blur=False,auto_clean_completed=False,max_concurrent_downloads=3,on_queue_complete="NONE",custom_downloads_dir=None,save_passwords=True,auto_update=False,https_only=False,strict_tracking=False,auto_archive_hours=0,vertical_tabs=True,default_threads=16,speed_limit_bps=0,active_search_engine=0,search_engines=[dict(name="DuckDuckGo",query_url="https://duckduckgo.com/?q=%s")],quick_shortcuts=[dict(title="Wikipedia",url="https://www.wikipedia.org")])
-HR='--host-resolver-rules="MAP bench.test 127.0.0.1"'
-PAGE=b'''<!doctype html><title>b</title><script>
-async function run(){const R={};let t=performance.now();
-for(let i=0;i<200;i++)await (await fetch('/s?'+i)).text(); R.seq200=performance.now()-t;
-t=performance.now(); for(let k=0;k<6;k++)await Promise.all([...Array(50)].map((_,i)=>fetch('/p?'+k+'_'+i).then(r=>r.text()))); R.par300=performance.now()-t;
-let fb=[],tot=[];for(let i=0;i<25;i++){t=performance.now();const r=await fetch('/stream?'+i,{method:'POST',body:new Uint8Array(3000)});const rd=r.body.getReader();await rd.read();fb.push(performance.now()-t);while(!(await rd.read()).done);tot.push(performance.now()-t);}
-fb.sort((a,b)=>a-b);tot.sort((a,b)=>a-b);R.post_first_byte=fb[12];R.post_total=tot[12];
-t=performance.now();const r=await fetch('/big');const rd=r.body.getReader();let n=0;for(;;){const x=await rd.read();if(x.done)break;n+=x.value.length}R.big200MB=performance.now()-t;return R}
-</script>'''
-HITS=[]
-BLK=os.urandom(1<<20)
+APP=os.path.join(os.environ['LOCALAPPDATA'],'ShunnoBrowser'); EXE=os.path.abspath('new.exe')
+BASE=dict(full_dark_mode=False,block_popups=True,save_passwords=True,auto_update=False,https_only=False,strip_tracking_params=True,auto_archive_hours=0,vertical_tabs=False,peek_links=False,download_takeover=True,search_engines=[dict(name="DuckDuckGo",query_url="https://duckduckgo.com/?q=%s")],active_search_engine=0,quick_shortcuts=[])
+ARGS='--remote-debugging-port=9222 --host-resolver-rules="MAP bench.test 127.0.0.1, MAP player.test 127.0.0.1"'
+RULES='''bench.test##+js(set-constant, shunnoProbe, true)
+player.test##+js(set-constant, shunnoProbe, true)
+bench.test##.labbox:has-text(Sponsored)
+bench.test##body:style(outline: 3px solid rgb(1, 2, 3) !important)
+||player.test/ad.js$script,redirect=noopjs
+||player.test/plain.js$script
+||player.test/adframe$subdocument
+'''
+HITS=[]; U='http://bench.test:8088'; V='http://player.test:8088'
+P={
+ '/probe':f'<title>x</title><script>document.title="early "+(window.shunnoProbe===true);window.got=[];addEventListener("message",e=>got.push(e.data));</script><div class=labbox>Sponsored</div><div class=labbox>News</div><iframe name=f src="{V}/frame"></iframe><iframe name=blocked src="{V}/adframe" width=300 height=120></iframe><script>window.ev=[];for(const u of ["ad.js","plain.js"]){{const s=document.createElement("script");s.src="{V}/"+u;s.onload=()=>ev.push(u+" loaded");s.onerror=()=>ev.push(u+" error");document.head.append(s)}}</script>',
+ '/frame':'<script>parent.postMessage("frame early "+(window.shunnoProbe===true),"*")</script>',
+ '/adframe':'<h1>AN AD</h1>',
+ '/quick':'<title>q</title><script>document.title=(window.shunnoProbe===true)?"yes":"no"</script>',
+ '/pop':f'<title>pop</title><script>window.msgs=[];addEventListener("message",e=>msgs.push(e.data));window.auto=window.open("{U}/w?auto")===null</script><button id=b style="width:300px;height:80px" onclick="window.w=window.open(\'{U}/child\')">open</button>',
+ '/child':'<title>child</title><script>window.hasOpener=!!opener;if(opener){opener.postMessage("hello from child","*")}setTimeout(()=>close(),3500)</script>child',
+ '/one':'<title>one</title><script>window.mark=1;History.prototype.back=()=>{};history.back=()=>{}</script>one',
+ '/two':'<title>two</title><script>window.mark=1;History.prototype.back=()=>{window.stolen=1};history.back=()=>{window.stolen=1}</script>two',
+}
 class H(http.server.BaseHTTPRequestHandler):
     protocol_version='HTTP/1.1'
-    def o(s,b,ct='text/plain'):
-        s.send_response(200);s.send_header('Content-Type',ct);s.send_header('Cache-Control','no-store');s.send_header('Content-Length',str(len(b)));s.end_headers();s.wfile.write(b)
     def do_GET(s):
-        if s.path.startswith('/big'):
-            s.send_response(200);s.send_header('Content-Type','video/mp4');s.send_header('Content-Length',str(200<<20));s.end_headers()
-            for _ in range(200): s.wfile.write(BLK)
-        elif s.path.startswith('/w'): HITS.append((s.path,time.time())); s.o(b'<title>wake</title><body style="height:9000px;margin:0;background:#cfe8cf"><div style="background:#c00;height:12px"></div><h1>wake</h1>'+b'<p>line</p>'*150,'text/html')
-        elif s.path=='/': s.o(PAGE,'text/html')
-        else: s.o(b'x'*900)
-    def do_POST(s):
-        s.rfile.read(int(s.headers['Content-Length']));s.send_response(200);s.send_header('Content-Type','application/vnd.yt-ump');s.send_header('Transfer-Encoding','chunked');s.end_headers()
-        for i in range(8): s.wfile.write(b'10000\r\n'+BLK[:65536]+b'\r\n');s.wfile.flush();time.sleep(.004)
-        s.wfile.write(b'0\r\n\r\n')
-    def log_message(s,*a):pass
+        HITS.append((s.headers.get('Host','').split(':')[0]+s.path,time.time())); k=s.path.split('?')[0]
+        b=P.get(k); ct='text/html'
+        if b is None: b=('<title>page '+s.path+'</title><h1>'+s.path+'</h1>') if k=='/w' else 'x'; 
+        if k.endswith('.js'): b='window.realAd=1;'; ct='application/javascript'
+        b=b.encode(); s.send_response(200); s.send_header('Content-Type',ct); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b)
+    def log_message(s,*a): pass
 class S(http.server.ThreadingHTTPServer): daemon_threads=True; request_queue_size=128; handle_error=lambda s,*a:None
 threading.Thread(target=S(('127.0.0.1',8088),H).serve_forever,daemon=True).start()
 def kill():
-    for n in('new.exe','old.exe','msedgewebview2.exe','msedge.exe','brave.exe'): subprocess.run(['taskkill','/F','/T','/IM',n],capture_output=True)
+    for n in('new.exe','msedgewebview2.exe'): subprocess.run(['taskkill','/F','/T','/IM',n],capture_output=True)
     time.sleep(3)
-def wait(port):
-    for i in range(60):
-        try: urllib.request.urlopen(f'http://127.0.0.1:{port}/json/version',timeout=2); time.sleep(3); return
+def wait(port=9222,t=60):
+    for i in range(t):
+        try: urllib.request.urlopen(f'http://127.0.0.1:{port}/json/version',timeout=2); time.sleep(2.5); return
         except Exception: time.sleep(1)
     raise RuntimeError('no port')
-def shunno(net,log,exe=EXE):
-    kill(); os.makedirs(APP,exist_ok=True); json.dump(BASE,open(APP+'/global_settings.json','w'))
-    subprocess.Popen([exe],env=dict(os.environ,SHUNNO_LAB_NET=net,SHUNNO_LAB_LOG=os.path.abspath(f'out/{log}.txt'),SHUNNO_LAB_ARGS='--remote-debugging-port=9222 '+HR)); wait(9222)
-def pages(b):
-    bar=t=None
-    for p in [p for c in b.contexts for p in c.pages]:
-        try:
-            if p.evaluate('typeof window.renderChromeState==="function"'): bar=p
-            else: t=p
-        except Exception: pass
-    return bar,t
-YT='https://www.youtube.com/watch?v=kJQP7kiw5Fk'
-POLL='''()=>{const n=performance.getEntriesByType('navigation')[0];const m=document.getElementById('movie_player');if(!n||!m||!window.__a){window.__a=window.__a||performance.now();}if(m&&!window.__pl)window.__pl=performance.now();const w=document.querySelector('ytd-watch-metadata h1');if(w&&w.innerText&&!window.__ti)window.__ti=performance.now();const e=document.querySelector('.ytp-error');if(e&&!window.__er)window.__er=performance.now();return n?{ttfb:n.responseStart,dcl:n.domContentLoadedEventEnd,load:n.loadEventEnd,player:window.__pl||0,title:window.__ti||0,playerreply:window.__er||0,n:performance.getEntriesByType('resource').length,url:location.href}:null}'''
-CLICK="""async(k)=>{const sel='ytd-watch-next-secondary-results-renderer a[href*="/watch"], yt-lockup-view-model a[href*="/watch"]';const t0=performance.now();let l=[];while(performance.now()-t0<9000){l=[...document.querySelectorAll(sel)].filter(a=>a.offsetParent&&!a.href.includes('list='));if(l.length>3)break;await new Promise(r=>setTimeout(r,100))}if(l.length<2)return -1;await new Promise(r=>setTimeout(r,2500));const h=()=>((document.querySelector('ytd-watch-metadata h1')||{}).innerText||'');const was=h();const t=performance.now();l[k%l.length].click();return await new Promise(r=>{const f=()=>h()&&h()!==was?r(performance.now()-t):performance.now()-t>12000?r(-2):setTimeout(f,8);f()})}"""
-def prof(g,name,k):
-    c=g.context.new_cdp_session(g); c.send('Profiler.enable'); c.send('Profiler.setSamplingInterval',{'interval':500}); c.send('Profiler.start'); ms=g.evaluate(CLICK,k); P=c.send('Profiler.stop')['profile']; json.dump(P,open(f'out/prof_{name}_{k}.json','w')); return round(ms)
-def nettl(g,name):
-    c=g.context.new_cdp_session(g); c.send('Network.enable'); ev={}; t0=[None]
-    def rq(e):
-        u=e['request']['url']
-        if t0[0] is None: t0[0]=e['timestamp']
-        if 'youtubei' in u or 'videoplayback' in u or '/watch' in u: ev[e['requestId']]=[u.split('?')[0][-40:],e['type'],round((e['timestamp']-t0[0])*1e3),None,None,None]
-    def rs(e):
-        if e['requestId'] in ev: ev[e['requestId']][3]=round((e['timestamp']-t0[0])*1e3)
-    def da(e):
-        x=ev.get(e['requestId'])
-        if x and x[4] is None: x[4]=round((e['timestamp']-t0[0])*1e3)
-    def fi(e):
-        if e['requestId'] in ev: ev[e['requestId']][5]=round((e['timestamp']-t0[0])*1e3)
-    c.on('Network.requestWillBeSent',rq); c.on('Network.responseReceived',rs); c.on('Network.dataReceived',da); c.on('Network.loadingFinished',fi)
-    ms=g.evaluate(CLICK,3); time.sleep(1); print('  timeline',name,'title at',round(ms),'[url,type,sent,headers,first data,end]')
-    for x in list(ev.values())[:16]: print('     ',x)
-    c.detach()
-def yt(g,nav,name):
-    rs=[]; cl=[]
-    for i in range(7):
-        nav('about:blank'); time.sleep(1); nav(YT+f'&t={i}'); t=time.time(); s=None
-        while time.time()-t<15:
-            try: s=g.evaluate(POLL)
-            except Exception: time.sleep(.02); continue
-            if s and 'watch' in s['url'] and s['load'] and s['title']: break
-            time.sleep(.025)
-        if s: rs.append(s)
-        try: cl.append(round(g.evaluate(CLICK,i)))
-        except Exception as e: cl.append(str(e)[:40])
-    try: nettl(g,name)
-    except Exception as e: print('tl',str(e)[:100])
-    med=lambda k: round(statistics.median([x[k] for x in rs[1:]])) if rs else None
-    ok=[c for c in cl[1:] if isinstance(c,int) and c>0]
-    print('YT ',name,{k:med(k) for k in('ttfb','dcl','load','player','title')},'click',round(statistics.median(ok)) if ok else None,cl)
-def bench(g,nav,name):
-    nav('http://bench.test:8088/'); time.sleep(3); out=[]
-    for _ in range(2): out.append(g.evaluate('run()'))
-    print('NET',name,{k:round(statistics.median([o[k] for o in out]),1) for k in out[0]})
-def desk(p,name,ex):
-    kill(); subprocess.Popen([ex,'--remote-debugging-port=9333','--user-data-dir='+os.path.abspath('prof_'+name),'--no-first-run','--host-resolver-rules=MAP bench.test 127.0.0.1','about:blank']); wait(9333)
-    b=p.chromium.connect_over_cdp('http://127.0.0.1:9333'); g=b.contexts[0].new_page()
-    def nav(u):
-        try: g.goto(u,wait_until='commit')
-        except Exception as e: print(str(e)[:80])
-    if name=='brave': time.sleep(40)
-    bench(g,nav,name); yt(g,nav,name); b.close()
-def sh(p,name,net,exe=EXE,full=False):
-    shunno(net,'ui_'+name,exe)
-    for i in range(60):
-        if os.path.exists(APP+'/filters/resources.json') and glob.glob(APP+'/filters/engine-*'): break
-        time.sleep(1)
-    if i: time.sleep(10)
-    b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar,g=pages(b)
-    nav=lambda u: bar.evaluate('u=>send("NAV:"+u)',u) if u!='about:blank' else g.goto(u)
-    bench(g,nav,name); yt(g,nav,name)
-    if full:
-        def ad():
-            got=[]; f=lambda x: got.append((x.url[:52],x.status)); g.on('response',f)
-            for u in('https://googleads.g.doubleclick.net/pagead/id','https://static.doubleclick.net/instream/ad_status.js','https://cdn.taboola.com/libtrc/x/loader.js'): g.evaluate('u=>{fetch(u,{mode:"no-cors"}).catch(()=>0)}',u)
-            time.sleep(2); g.remove_listener('response',f); return [x for x in got if 'doubleclick' in x[0] or 'taboola' in x[0]]
-        try: print('ads on',g.url[:40],ad()); nav('https://example.com/'); time.sleep(4); print('ads on',g.url,ad())
-        except Exception as e: print('adcheck',str(e)[:200])
-        def shot(n): ImageGrab.grab().save(f'out/{n}.png')
-        bar.evaluate("send('WIN_MAXIMIZE')"); time.sleep(1.5); nav('https://www.wikipedia.org/'); time.sleep(4); bar.evaluate("toggleVtabsOpen()"); 
-        for i in range(6): shot(f'rail{i}')
-        time.sleep(1); shot('rail_open')
-        bar.evaluate("openSettings('blocker')"); time.sleep(1.5); shot('blocker'); bar.evaluate("closeDrawer()"); time.sleep(.6); bar.evaluate("openBookmarks('history')"); time.sleep(1.2); shot('history'); print('state',bar.evaluate('[lastState.history.length,!!lastState.__partial,(document.getElementById("cb-lists").children.length)]'))
-    b.close(); f=f'out/ui_{name}.txt'
-    if os.path.exists(f):
-        L=[l for l in open(f,encoding='utf8',errors='replace')]; print('   last net',[l.strip() for l in L if l.startswith('NET')][-1:]); 
-        c=collections.defaultdict(list)
-        for l in L:
-            if not l.startswith('NET'): a=l.rsplit(' (net',1)[0].rsplit(' ',1); c[a[0]].append(int(a[1][:-2])/1000)
-        for k,v in sorted(c.items(),key=lambda x:-sum(x[1]))[:14]: print('    UI',k,'n',len(v),'sum ms',round(sum(v)),'max',round(max(v),1))
-def find(*g):
-    for x in g:
-        h=glob.glob(x)
-        if h: return h[0]
-import psutil,re,base64
-def tree(names):
-    ps=[]
-    for q in psutil.process_iter(['name']):
-        if (q.info['name'] or '').lower() in names: ps.append(q)
-    return ps
-def mem(label,names):
-    best=None
-    for _ in range(3):
-        t=n=c=0
-        for q in tree(names):
-            try: t+=q.memory_full_info().uss; c+=q.memory_info().private; n+=1
+def start(session=None,clean=True):
+    kill(); os.makedirs(APP,exist_ok=True); json.dump(BASE,open(APP+'/global_settings.json','w')); os.makedirs(APP+'/filters',exist_ok=True); open(APP+'/filters/user.txt','w').write(RULES)
+    if session is not None: json.dump(session,open(APP+'/session.json','w'))
+    subprocess.Popen([EXE],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); wait()
+def allpages(b):
+    return [q for c in b.contexts for q in c.pages]
+def bar_of(b,t=20):
+    for _ in range(t*2):
+        for q in allpages(b):
+            try:
+                if q.evaluate('typeof window.renderChromeState==="function"&&!!lastState'): return q
             except Exception: pass
-        best=(t,n,c) if best is None or t<best[0] else best; time.sleep(2)
-    print(f'MEM {label}: {best[0]/1048576:.0f} MB private in RAM, {best[2]/1048576:.0f} MB reserved in all, {best[1]} processes'); return best
-SH=('new.exe','msedgewebview2.exe')
-URLS=['https://en.wikipedia.org/wiki/Bangladesh','https://www.bbc.com/news','https://www.theguardian.com/international','https://github.com/servo/servo','https://developer.mozilla.org/en-US/docs/Web/JavaScript','https://docs.python.org/3/library/asyncio.html','https://www.youtube.com/watch?v=kJQP7kiw5Fk','https://www.thedailystar.net/','https://www.prothomalo.com/','https://news.ycombinator.com/']
-WAKE='http://bench.test:8088/w'
-def shot(n): time.sleep(.8); ImageGrab.grab().save(f'out/{n}.png')
-def lab(**k):
-    for a,v in k.items(): open(f'lab_{a}.txt','w').write(str(v))
-def st(bar): return bar.evaluate("lastState.tabs.map((t,i)=>[i,t.title.slice(0,28),t.sleeping])")
-lab(LOW=999999,PAUSE=999999,UNLOAD=999999)
-def ptabs(b):
-    out={}
-    for q in [q for c in b.contexts for q in c.pages]:
-        try: out[q.url[:60]]=q
+        time.sleep(.5)
+def page(b,part):
+    for q in allpages(b):
+        try:
+            if part in q.url: return q
         except Exception: pass
-    return out
+def cmd(bar,c): bar.evaluate('c=>send(c)',c)
+def tabs(bar): return bar.evaluate('lastState.tabs.map((t,i)=>[t.title.slice(0,30),t.url.slice(0,50),i===lastState.active_tab])')
+def shot(n): ImageGrab.grab().save(f'out/{n}.png')
+def log(): 
+    try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
+    except Exception as e: return [repr(e)]
+def sect(n): print('\n#### '+n,flush=True)
+def go(f):
+    try: f()
+    except Exception: print('   EXCEPTION',traceback.format_exc()[-900:])
+ENV={}
+def connect(p):
+    b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); return b,bar_of(b)
+def nav(b,bar,u,part=None,t=15):
+    cmd(bar,'NAV:'+u)
+    for _ in range(t*4):
+        q=page(b,part or u[7:])
+        if q:
+            try:
+                if q.evaluate('document.readyState')=='complete': return q
+            except Exception: pass
+        time.sleep(.25)
 with sync_playwright() as p:
-    for dark in(False,True):
-        BASE['vertical_tabs']=False; BASE['full_dark_mode']=dark; n='d' if dark else 'l'; subprocess.run(['reg','add',r'HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize','/v','AppsUseLightTheme','/t','REG_DWORD','/d','0' if dark else '1','/f'],capture_output=True)
-        t0=time.time(); shunno('','ui_'+n)
-        b=p.chromium.connect_over_cdp('http://127.0.0.1:9222'); bar=None
-        for _ in range(30):
-            bar=pages(b)[0]
-            if bar: break
-            time.sleep(1)
-        print('font',bar.evaluate("[document.fonts.check('14px Inter'),[...document.fonts].map(f=>f.family+' '+f.status),document.body.className,getComputedStyle(document.body).fontFamily]"),'first paint ms',bar.evaluate("performance.getEntriesByType('paint').map(x=>[x.name,Math.round(x.startTime)])"))
-        time.sleep(1); shot(n+'_home'); bar.evaluate('u=>send("NAV:"+u)','https://example.com/'); time.sleep(5); shot(n+'_page')
-        bar.evaluate("toggleDrawer('controls',document.getElementById('btn-controls'))"); shot(n+'_menu'); bar.evaluate('closeDrawer()'); time.sleep(.5); bar.evaluate("openSettings('general')"); time.sleep(.5); shot(n+'_set')
-        kill()
+    sect('start, toolbar, lazy tabs')
+    S3=[dict(title='First',url=U+'/w?1'),dict(title='Second saved title',url=U+'/w?2',pinned=True),dict(title='Third',url=U+'/w?3')]
+    t0=time.time(); start(S3); b,bar=connect(p); print('toolbar up',bar is not None,'after',round(time.time()-t0,1)); print('tabs',tabs(bar)); print('asked for by the pages so far',[h[0] for h in HITS]); print('pinned',bar.evaluate('lastState.tabs.map(t=>t.pinned)'))
+    print('toolbar address',bar.evaluate('location.href').split(',')[0][:40],'insecure mark',bar.evaluate('[lastState.insecure,document.getElementById("not-secure").offsetWidth>0,document.getElementById("url-view").textContent,lastState.active_site]'))
+    cmd(bar,'SWITCH_TAB:1'); time.sleep(3); print('after a switch',tabs(bar),[h[0] for h in HITS]); shot('start')
+    for i in range(90):
+        if glob.glob(APP+'/filters/engine-*'): break
+        time.sleep(1)
+    print('lists',bar.evaluate('[lastState.adblock_status,lastState.filters.user_count||lastState.filters.user_rules]'),i,'s')
+    def f():
+        sect('rules in page and frame, stand-ins, blocked frame')
+        q=nav(b,bar,U+'/probe'); time.sleep(3); print('title',q.title(),'| frame',q.evaluate('got'),'| scripts',q.evaluate('ev'),'| real ad ran',q.evaluate('!!window.realAd'))
+        print('boxes',q.evaluate('[...document.querySelectorAll(".labbox")].map(e=>[e.textContent,getComputedStyle(e).display])'),'outline',q.evaluate('getComputedStyle(document.body).outline')); shot('probe')
+        for fr in q.frames: 
+            try: print('   frame',fr.url[:60],'|',repr(fr.evaluate('document.body?document.body.innerText.slice(0,80):null')))
+            except Exception as e: print('   frame',fr.url[:60],str(e)[:80])
+        yes=no=0
+        for i in range(40):
+            cmd(bar,'NAV:'+(U if i%2 else V)+f'/quick?{i}')
+            for _ in range(60):
+                time.sleep(.05); q=page(b,f'/quick?{i}')
+                try: t=q.title() if q else ''
+                except Exception: t=''
+                if t in('yes','no'): break
+            yes+=t=='yes'; no+=t!='yes'
+        print('scriptlet there before the first script of the page:',yes,'of',yes+no,'(site changes each time)')
+    go(f)
+    def f():
+        sect('pop-ups')
+        q=nav(b,bar,U+'/pop'); time.sleep(2); print('opened without a click: refused',q.evaluate('auto'),'| asks',bar.evaluate('lastState.perm_prompt'),'| tabs',len(tabs(bar))); shot('popup_ask')
+        q.click('#b'); time.sleep(2); c=page(b,'/child'); print('by a click:',tabs(bar),'| child has opener',c and c.evaluate('window.hasOpener'),'| opener got',q.evaluate('msgs'),'| window object',q.evaluate('!!window.w&&!w.closed'))
+        time.sleep(4); print('closed itself:',tabs(bar),'| w.closed',q.evaluate('w.closed'))
+        pr=bar.evaluate('lastState.perm_prompt')
+        if pr: 
+            cmd(bar,f"PERM_DECIDE:{pr.get('id')}|allow"); time.sleep(3); print('allowed:',tabs(bar)); 
+        print('page scripts in a pop-up:',[ (x.url[:40],x.evaluate('typeof chrome.webview')) for x in allpages(b) if 'w?auto' in x.url])
+    go(f)
+    def f():
+        sect('Back, Forward, Reload against a page that replaces them; F5 in the toolbar')
+        nav(b,bar,U+'/one'); q=nav(b,bar,U+'/two'); cmd(bar,'BACK'); time.sleep(2); print('back',[t for t in tabs(bar) if t[2]]); cmd(bar,'FORWARD'); time.sleep(2); print('forward',[t for t in tabs(bar) if t[2]])
+        q=page(b,'/two'); q.evaluate('window.mark=7'); cmd(bar,'RELOAD'); time.sleep(2); print('reloaded',page(b,'/two').evaluate('window.mark'))
+        page(b,'/two').evaluate('window.mark=9'); bar.evaluate('window.__same=1'); bar.click('#url-input'); time.sleep(.5)
+        h=ctypes.windll.user32.FindWindowW(None,None); 
+        for k in(0x74,): ctypes.windll.user32.keybd_event(k,0,0,0); time.sleep(.05); ctypes.windll.user32.keybd_event(k,0,2,0)
+        time.sleep(2); print('F5 with the caret in the address: toolbar still the same page',bar.evaluate('window.__same===1'),'| page reloaded',page(b,'/two').evaluate('window.mark')==1)
+    go(f)
+    def f():
+        sect('Clear History')
+        db=APP+'/EBWebView/Default/History'
+        def count():
+            shutil.copy(db,'h.db'); c=sqlite3.connect('h.db'); n=c.execute('select count(*) from urls').fetchone()[0]; c.close(); return n
+        time.sleep(12); print('engine list before',count(),'shunno',bar.evaluate('lastState.history.length')); cmd(bar,'CLEAR_HISTORY'); time.sleep(12); print('after',count(),'shunno',bar.evaluate('lastState.history.length'))
+    go(f)
+    def f():
+        sect('certificate')
+        q=nav(b,bar,'https://expired.badssl.com/','badssl',10); time.sleep(4); 
+        for x in allpages(b): print('   ',x.url[:60])
+        g=page(b,'badssl') or page(b,'chrome-error'); 
+        try: g.evaluate('document.getElementById("details-button").click()'); time.sleep(.5); g.evaluate('document.getElementById("proceed-link").click()')
+        except Exception as e: print('   ',str(e)[:100])
+        time.sleep(5); print('after going on',bar.evaluate('[lastState.active_url,lastState.insecure,document.getElementById("not-secure").offsetWidth>0]')); shot('cert')
+        nav(b,bar,'https://example.com/'); time.sleep(2); print('good site',bar.evaluate('[lastState.active_url,lastState.insecure]'))
+    go(f)
+    def f():
+        sect('a page crashes, the toolbar crashes')
+        q=nav(b,bar,U+'/w?crash'); 
+        try: q.context.new_cdp_session(q).send('Page.crash')
+        except Exception as e: print('   ',str(e)[:80])
+        time.sleep(3); print('log',log()[-3:]); cmd(bar,'RELOAD'); time.sleep(3); print('hits',[h[0] for h in HITS if 'crash' in h[0]])
+        try: bar.context.new_cdp_session(bar).send('Page.crash')
+        except Exception as e: print('   ',str(e)[:80])
+        time.sleep(4); print('log',log()[-3:]); shot('toolbar_back')
+    go(f)
+    try: b.close()
+    except Exception: pass
+    def f():
+        global b,bar
+        b,bar=connect(p); print('toolbar again',bar is not None,tabs(bar) if bar else None)
+    go(f)
+    def f():
+        global b,bar
+        sect('the tabs are saved while Shunno runs; the whole engine ends')
+        nav(b,bar,U+'/w?kept'); time.sleep(70); print('session.json',[ (t['title'],t['url'][:50],t.get('pinned')) for t in json.load(open(APP+'/session.json'))])
+        me=[q for q in psutil.process_iter(['name','pid']) if q.info['name']=='new.exe']; print('shunno',[q.pid for q in me])
+        root=[q for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='msedgewebview2.exe' and not any('--type=' in a for a in q.info['cmdline'] or [])]; print('engine main processes',len(root))
+        for q in root: q.kill()
+        t0=time.time(); time.sleep(5); wait(); me2=[q for q in psutil.process_iter(['name','pid','cmdline']) if q.info['name']=='new.exe']; print('new shunno',[(q.pid,q.info['cmdline'][1:]) for q in me2],'after',round(time.time()-t0,1)); print('log',log()[-4:])
+        b,bar=connect(p); time.sleep(3); print('tabs back',tabs(bar)); print('told',bar.evaluate('document.getElementById("ask-card")?document.getElementById("ask-card").innerText.slice(0,200):null')); shot('after_crash')
+    go(f)
+    def f():
+        sect('tools')
+        cmd(bar,'INSTALL_YTDLP'); cmd(bar,'INSTALL_FFMPEG')
+        for i in range(150):
+            time.sleep(2); s=bar.evaluate('[lastState.ytdlp_status,lastState.ffmpeg_status]')
+            if all(x in('Installed!','Ready') or x.startswith('Failed') for x in s): break
+        print(s); x=APP+'/bin/ffmpeg.exe'; print(repr(subprocess.run([x,'-version'],capture_output=True,text=True).stdout.split('\n')[0]))
+        print('yt-dlp is the published file',hashlib.sha256(open(APP+'/bin/yt-dlp.exe','rb').read()).hexdigest() in urllib.request.urlopen('https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS').read().decode())
+    go(f)
+    kill()

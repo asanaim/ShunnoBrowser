@@ -130,7 +130,7 @@ impl Updater {
             .await
             .map_err(|e| fail(e.to_string()))?;
         if resp.status() == reqwest::StatusCode::NOT_FOUND {
-            return Ok(UpdateState::UpToDate); // no manifest published yet
+            return Err(fail("the release page has no update information".to_string()));
         }
         if !resp.status().is_success() {
             return Err(fail(format!("HTTP {}", resp.status())));
