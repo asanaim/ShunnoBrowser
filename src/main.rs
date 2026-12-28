@@ -2467,11 +2467,11 @@ fn main() -> wry::Result<()> {
                     site_policies.extend(b.sites);
                 }
                 use_new_settings!();
+                let renewed = if updated > 0 { format!(" {} changed to the newer one in the backup.", backup::count(updated, "password")) } else { String::new() };
                 let text = format!(
-                    "Added {} and {}, and brought {} up to date. Settings are as in the backup.{trouble} DNS and the darkening of sites follow at the next start.",
+                    "Added {} and {}.{renewed} Settings are as in the backup; DNS and the darkening of sites follow at the next start.{trouble}",
                     backup::count(added, "password"),
                     backup::count(marks, "bookmark"),
-                    backup::count(updated, "password"),
                 );
                 let _ = proxy.send_event(AppEvent::BackupNote("Backup restored", text));
             }

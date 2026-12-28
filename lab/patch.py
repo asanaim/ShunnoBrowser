@@ -5,7 +5,7 @@ a='    if force_dark_pages {\n        // Chromium auto'; assert a in s
 s=s.replace(a,'    if let Ok(x) = std::env::var("SHUNNO_LAB_ARGS") {\n        a.push(\' \');\n        a.push_str(&x);\n    }\n'+a); open(p,'w',encoding='utf8',newline='\n').write(s)
 
 import glob
-FILES={f:open(f,encoding='utf8').read() for f in glob.glob('src/*.rs')}
+FILES={f.replace(chr(92),'/'):open(f,encoding='utf8').read() for f in glob.glob('src/*.rs')}
 def r(a,b):
     hit=[f for f,t in FILES.items() if t.count(a)==1]; assert len(hit)==1 and sum(t.count(a) for t in FILES.values())==1,(hit,a); FILES[hit[0]]=FILES[hit[0]].replace(a,b)
 r('    let core2 = core.clone();\n    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {\n        let waiting = SCRIPTLETS','    let core2 = core.clone();\n    let lh = host.to_string();\n    lab(&format!("script asked for {lh}"));\n    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {\n        lab(&format!("script in place {lh}"));\n        let waiting = SCRIPTLETS')

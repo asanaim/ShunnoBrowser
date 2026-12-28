@@ -14,7 +14,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca
       - shell: pwsh
         run: |
-          python lab/patch.py .
+          python lab/patch.py .; if ($LASTEXITCODE -ne 0) { throw "patch" }
           $env:PYTHONUTF8 = "1"; $env:CARGO_TARGET_DIR = "$pwd\target_new"
           cargo build --release --locked --bin ShunnoBrowser; if ($LASTEXITCODE -ne 0) { throw "new build" }
           copy target_new\release\ShunnoBrowser.exe new.exe

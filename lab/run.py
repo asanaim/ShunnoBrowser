@@ -155,7 +155,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['new58: backup']
+ONLY=None
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -207,55 +207,6 @@ if True:
         except Exception as e: print('quit',e)
         kill(); [os.remove(APP+'/'+w) for w in ('running',)+tuple(wipe) if os.path.exists(APP+'/'+w)]
         json.dump([dict(title='f',url=U+'/w?b')],open(APP+'/session.json','w')); subprocess.Popen([os.path.abspath(exe)],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS,**env2)); wait(); return bar_of()
-    def f():
-        sect('new58: backup')
-        global bar
-        ask=lambda q: q.evaluate('(document.getElementById("ask-scrim")||{}).classList?.contains("show")?document.getElementById("ask-card").innerText:null')
-        ok=lambda q: (q.evaluate('document.querySelector("#ask-card .ok").click()'),time.sleep(.6))
-        W=lambda q: q.evaluate('({passwords:lastState.passwords.map(p=>[p.origin,p.username]),bookmarks:lastState.bookmarks.map(b=>b.title),dark:lastState.global.theme_mode,vertical:lastState.global.vertical_tabs,rules:lastState.filters.user_rules,scripts:(lastState.user_scripts||[]).map(x=>[x.file_name,x.approved]),site:lastState.global.translate_to})')
-        os.makedirs('C:/labfiles',exist_ok=True); open('C:/labfiles/pw.csv','w').write('name,url,username,password\na,https://a.example/,naim,first-secret\nb,https://b.example/login,other,second-secret\n')
-        bar=fresh(); cmd(bar,'PW_IMPORT'); print('dialog',pick('C:\\labfiles\\pw.csv'));
-        cmd(bar,'SET_THEME:dark'); cmd(bar,'SET_TRANSLATE_TO:bn'); cmd(bar,'TOGGLE_GLOBAL:vertical_tabs'); cmd(bar,'FILTERS_USER_SAVE:lab.example##.x'); os.makedirs(APP+'/scripts',exist_ok=True); open(APP+'/scripts/mine.js','w').write('// @match bench.test\nwindow.mine=1;'); time.sleep(3)
-        nav(None,bar,U+'/w?bookmarked','bookmarked'); cmd(bar,'ADD_BOOKMARK'); time.sleep(1.5); before=W(bar); print('before',before)
-        F='C:\\labfiles\\mine.shunnobackup'; os.path.exists(F) and os.remove(F)
-        t0=time.time(); cmd(bar,'BACKUP_SAVE:a long password'); print('dialog',pick(F))
-        for _ in range(40):
-            if ask(bar): break
-            time.sleep(.25)
-        shot('backup_saved'); print('told',ask(bar),'after',round(time.time()-t0,1),'s'); ok(bar)
-        if not os.path.exists(F):
-            got=[x for r in (os.path.expanduser('~'),'C:/labfiles','D:/a') for x in glob.glob(r+'/**/*.shunnobackup',recursive=True)]; print('kept as',got); shutil.move(got[0],F)
-        d=open(F,'rb').read(); print('file',len(d),d[:8],'secret readable',b'first-secret' in d or b'naim' in d)
-        bar=fresh(wipe=('passwords.vault','bookmarks.json','global_settings.json','site_policies.json','permissions.json','filters/user.txt','scripts/mine.js')); time.sleep(2); print('a new PC',W(bar))
-        cmd(bar,'BACKUP_OPEN'); print('dialog',pick('C:\\labfiles\\pw.csv')); time.sleep(1); print('another file:',ask(bar)); ok(bar)
-        cmd(bar,'BACKUP_OPEN'); pick(F); time.sleep(1); print('asks',ask(bar)); shot('backup_ask'); bar.evaluate('document.getElementById("ask-f0").value="wrong password"'); ok(bar); time.sleep(2.5); print('wrong:',ask(bar),W(bar)['passwords'])
-        bar.evaluate('document.getElementById("ask-f0").value="a long password"'); ok(bar); time.sleep(4); shot('backup_restored'); print('right:',ask(bar)); ok(bar); time.sleep(1); after=W(bar); print('after',after); print('SAME',{k:before[k]==after[k] for k in before})
-        i=bar.evaluate('lastState.passwords.find(p=>p.username=="naim").id'); cmd(bar,f'PW_COPY:{i}'); time.sleep(2); print('the password itself',subprocess.run(['powershell','-c','Get-Clipboard'],capture_output=True,text=True).stdout.strip())
-        cmd(bar,'BACKUP_OPEN'); pick(F); time.sleep(1); bar.evaluate('document.getElementById("ask-f0").value="a long password"'); ok(bar); time.sleep(4); print('a second time:',ask(bar)); ok(bar)
-        bar=fresh(); time.sleep(2); print('SAME after a restart',{k:before[k]==W(bar)[k] for k in before})
-    go(f)
-    def f():
-        sect('new58: a page is no title bar')
-        import ctypes.wintypes as wt; u=ctypes.windll.user32
-        for exe in('old.exe','new.exe'):
-            if exe=='old.exe' and not os.path.exists(exe): urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe')
-            kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump([dict(title='f',url=U+'/drag')],open(APP+'/session.json','w')); subprocess.Popen([os.path.abspath(exe)],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); time.sleep(13)
-            h=ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())); r=lambda: (lambda q:(u.GetWindowRect(h,ctypes.byref(q)),(q.left,q.top,q.right,q.bottom))[1])(wt.RECT()); a=r(); x,y=a[0]+500,a[1]+250
-            u.SetCursorPos(x,y); time.sleep(.3); u.mouse_event(2,0,0,0,0)
-            for k in range(12): u.SetCursorPos(x+k*10,y+k*5); time.sleep(.04)
-            u.mouse_event(4,0,0,0,0); time.sleep(1); print('  ',exe,'before',a,'after a drag on the page',r(),'MOVED' if r()!=a else 'stays')
-        kill(); global bar; bar=fresh()
-    go(f)
-    def f():
-        sect('new58: translation')
-        global bar; bar=bar_of(); A='[lastState.active_url,lastState.tabs[lastState.active_tab].title,document.getElementById("menu-translate-t").textContent]'
-        for lang,u in(('bn','https://example.com/'),('de','https://www.rust-lang.org/tools/install')):
-            cmd(bar,'SET_TRANSLATE_TO:'+lang); nav(None,bar,u,u[8:]); time.sleep(1); cmd(bar,'TRANSLATE:ok'); time.sleep(9); print(lang,bar.evaluate(A)); q=next((x for x in allpages() if 'translate' in x.url and x.url.startswith('http')),None)
-            for x in allpages():
-                if '.goog' in x.url[:80]: print('   ',x.url[:110],'|',repr((x.evaluate('document.body?document.body.innerText:""') or '')[-260:]))
-            shot('translate_'+lang); cmd(bar,'TRANSLATE'); time.sleep(5); print('   original again',bar.evaluate(A))
-        nav(None,bar,'http://127.0.0.1:8088/w?local','local'); cmd(bar,'TRANSLATE'); time.sleep(2); print('a page in the local network stays',bar.evaluate(A))
-    go(f)
     def f():
         sect('new: rules')
         q=nav(b,bar,U+'/streams','/streams'); time.sleep(2); print('address rules',q.evaluate('r'),[h[0] for h in HITS if '/live/' in h[0]])
@@ -806,9 +757,6 @@ if True:
                 if len(r[1])>=n: return r
                 time.sleep(.5)
             return r
-        for turn in range(20):
-            q,h=ask(); time.sleep(0 if turn%2 else 1.5); choose(h,A); r=seen(q,1); time.sleep(3); print('small file',turn,'at once' if turn%2 else 'after 1.5 s',bool(h),r,'three seconds later',q.evaluate('[got,sent]'))
-            if turn in(0,1) or not r[0]: shot(f'small{turn}')
         q,h=ask(); print('window there',bool(h)); choose(h,A); print('small file',seen(q,1),'right',sha(A)); shot('up1')
         q,h=ask(); choose(h,B); r=seen(q,2); print('300 MB',r,'right',sha(B)); print('still there',alive(),tabs(bar))
         q,h=ask(); time.sleep(1); ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h),0x111,2,0); time.sleep(1.5); print('cancelled',q.evaluate('got.at(-1)'),alive())
@@ -918,5 +866,54 @@ if True:
                     try: c=q.cpu_times(); cpu+=c.user+c.system; mem+=q.memory_full_info().uss
                     except Exception: pass
                 print('  ',exe,'front page asked for after',round(t1-t0,2) if t1 else None,'s | after 30 s: processor',round(cpu,1),'s, memory',round(mem/1048576),'MB,',len(ps),'processes')
+    go(f)
+    def f():
+        sect('new58: backup')
+        global bar
+        ask=lambda q: q.evaluate('(document.getElementById("ask-scrim")||{}).classList?.contains("show")?document.getElementById("ask-card").innerText:null')
+        ok=lambda q: (q.evaluate('document.querySelector("#ask-card .ok").click()'),time.sleep(.6))
+        W=lambda q: q.evaluate('({passwords:lastState.passwords.map(p=>[p.origin,p.username]),bookmarks:lastState.bookmarks.map(b=>b.title),dark:lastState.global.theme_mode,vertical:lastState.global.vertical_tabs,rules:lastState.filters.user_rules,scripts:(lastState.user_scripts||[]).map(x=>[x.file_name,x.approved]),site:lastState.global.translate_to})')
+        os.makedirs('C:/labfiles',exist_ok=True); open('C:/labfiles/pw.csv','w').write('name,url,username,password\na,https://a.example/,naim,first-secret\nb,https://b.example/login,other,second-secret\n')
+        bar=fresh(); cmd(bar,'PW_IMPORT'); print('dialog',pick('C:\\labfiles\\pw.csv'));
+        cmd(bar,'SET_THEME:dark'); cmd(bar,'SET_TRANSLATE_TO:bn'); cmd(bar,'TOGGLE_GLOBAL:vertical_tabs'); cmd(bar,'FILTERS_USER_SAVE:lab.example##.x'); os.makedirs(APP+'/scripts',exist_ok=True); open(APP+'/scripts/mine.js','w').write('// @match bench.test\nwindow.mine=1;'); time.sleep(3)
+        nav(None,bar,U+'/w?bookmarked','bookmarked'); cmd(bar,'ADD_BOOKMARK'); time.sleep(1.5); before=W(bar); print('before',before)
+        F='C:\\labfiles\\mine.shunnobackup'; os.path.exists(F) and os.remove(F)
+        t0=time.time(); cmd(bar,'BACKUP_SAVE:a long password'); print('dialog',pick(F))
+        for _ in range(40):
+            if ask(bar): break
+            time.sleep(.25)
+        shot('backup_saved'); print('told',ask(bar),'after',round(time.time()-t0,1),'s'); ok(bar)
+        if not os.path.exists(F):
+            got=[x for r in (os.path.expanduser('~'),'C:/labfiles','D:/a') for x in glob.glob(r+'/**/*.shunnobackup',recursive=True)]; print('kept as',got); shutil.move(got[0],F)
+        d=open(F,'rb').read(); print('file',len(d),d[:8],'secret readable',b'first-secret' in d or b'naim' in d)
+        bar=fresh(wipe=('passwords.vault','bookmarks.json','global_settings.json','site_policies.json','permissions.json','filters/user.txt','scripts/mine.js')); time.sleep(2); print('a new PC',W(bar))
+        cmd(bar,'BACKUP_OPEN'); print('dialog',pick('C:\\labfiles\\pw.csv')); time.sleep(1); print('another file:',ask(bar)); ok(bar)
+        cmd(bar,'BACKUP_OPEN'); pick(F); time.sleep(1); print('asks',ask(bar)); shot('backup_ask'); bar.evaluate('document.getElementById("ask-f0").value="wrong password"'); ok(bar); time.sleep(2.5); print('wrong:',ask(bar),W(bar)['passwords'])
+        bar.evaluate('document.getElementById("ask-f0").value="a long password"'); ok(bar); time.sleep(4); shot('backup_restored'); print('right:',ask(bar)); ok(bar); time.sleep(1); after=W(bar); print('after',after); print('SAME',{k:before[k]==after[k] for k in before})
+        i=bar.evaluate('lastState.passwords.find(p=>p.username=="naim").id'); cmd(bar,f'PW_COPY:{i}'); time.sleep(2); print('the password itself',subprocess.run(['powershell','-c','Get-Clipboard'],capture_output=True,text=True).stdout.strip())
+        cmd(bar,'BACKUP_OPEN'); pick(F); time.sleep(1); bar.evaluate('document.getElementById("ask-f0").value="a long password"'); ok(bar); time.sleep(4); print('a second time:',ask(bar)); ok(bar)
+        bar=fresh(); time.sleep(2); print('script back',os.path.exists(APP+'/scripts/mine.js')); print('SAME after a restart',{k:before[k]==W(bar)[k] for k in before})
+    go(f)
+    def f():
+        sect('new58: a page is no title bar')
+        import ctypes.wintypes as wt; u=ctypes.windll.user32
+        for exe in('old.exe','new.exe'):
+            if exe=='old.exe' and not os.path.exists(exe): urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe')
+            kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump([dict(title='f',url=U+'/drag')],open(APP+'/session.json','w')); subprocess.Popen([os.path.abspath(exe)],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); time.sleep(13)
+            h=ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())); r=lambda: (lambda q:(u.GetWindowRect(h,ctypes.byref(q)),(q.left,q.top,q.right,q.bottom))[1])(wt.RECT()); a=r(); x,y=a[0]+500,a[1]+250
+            u.SetCursorPos(x,y); time.sleep(.3); u.mouse_event(2,0,0,0,0)
+            for k in range(12): u.SetCursorPos(x+k*10,y+k*5); time.sleep(.04)
+            u.mouse_event(4,0,0,0,0); time.sleep(1); print('  ',exe,'before',a,'after a drag on the page',r(),'MOVED' if r()!=a else 'stays')
+        kill(); global bar; bar=fresh()
+    go(f)
+    def f():
+        sect('new58: translation')
+        global bar; bar=bar_of(); A='[lastState.active_url,lastState.tabs[lastState.active_tab].title,document.getElementById("menu-translate-t").textContent]'
+        for lang,u in(('bn','https://example.com/'),('de','https://www.rust-lang.org/tools/install')):
+            cmd(bar,'SET_TRANSLATE_TO:'+lang); nav(None,bar,u,u[8:]); time.sleep(1); cmd(bar,'TRANSLATE:ok'); time.sleep(9); print(lang,bar.evaluate(A)); q=next((x for x in allpages() if 'translate' in x.url and x.url.startswith('http')),None)
+            for x in allpages():
+                if '.goog' in x.url[:80]: print('   ',x.url[:110],'|',repr((x.evaluate('document.body?document.body.innerText:""') or '')[-260:]))
+            shot('translate_'+lang); cmd(bar,'TRANSLATE'); time.sleep(5); print('   original again',bar.evaluate(A))
+        nav(None,bar,'http://127.0.0.1:8088/w?local','local'); cmd(bar,'TRANSLATE'); time.sleep(2); print('a page in the local network stays',bar.evaluate(A))
     go(f)
     kill()
