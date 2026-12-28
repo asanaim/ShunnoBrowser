@@ -193,6 +193,21 @@ if True:
         q=nav(b,bar,U+'/hides','/hides'); time.sleep(2); fr=page(b,'/adpage'); print('frame',fr and fr.evaluate('seen()')); shot('frame_hiding')
     go(f)
     def f():
+        sect('new: disguised trackers and silent updates')
+        D='aa.com'; open(r'C:\Windows\System32\drivers\etc\hosts','a').write(f'\n127.0.0.1 www.{D}\n127.0.0.1 metrics.{D}\n127.0.0.1 fine.{D}\n')
+        W=f'http://www.{D}:8088/w?'
+        def tryit(tag):
+            q=nav(b,bar,W+tag,'w?'+tag); r=[]
+            for host in('metrics','fine'): r.append((host,q.evaluate(f'new Promise(k=>{{const x=document.createElement("script");x.src="http://{host}.{D}:8088/x.js?{tag}";x.onload=()=>k("loaded");x.onerror=()=>k("blocked");document.documentElement.append(x)}})')))
+            return r
+        print('list off',tryit('t1')); cmd(bar,'FILTER_LIST:adguard-cname|1'); n=0
+        while n<90 and not os.path.exists(APP+'/filters/list-adguard-cname.txt'): time.sleep(1); n+=1
+        time.sleep(15); print('downloaded after',n,'s',bar.evaluate('lastState.adblock_status')); print('list on',tryit('t2')); cmd(bar,'FILTER_LIST:adguard-cname|0'); time.sleep(15); print('off again',tryit('t3'))
+        for days in(13,15):
+            open(APP+'/update-heard','w').write(str(int(time.time())-days*86400)); cmd(bar,'CHECK_UPDATES'); time.sleep(4); print(' ',days,'days',bar.evaluate('[lastState.update_kind,lastState.update_label]'))
+        shot('silent')
+    go(f)
+    def f():
         sect('new: window from the taskbar')
         urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe')
         import ctypes.wintypes as wt; u32=ctypes.windll.user32
