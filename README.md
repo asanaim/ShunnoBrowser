@@ -6,7 +6,7 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 
 > Windows may show "Windows protected your PC" because the EXE is not code signed. Choose **More info**, then **Run anyway**. Updates are signed separately and checked before they are installed.
 
-![Settings](docs/images/settings.png)
+<img src="docs/images/settings.png" width="640" alt="Settings, General: default browser, translation, backup and restore">
 
 ## What it does
 
@@ -17,7 +17,9 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 - Light and dark appearance, or follow Windows.
 - Background tabs use little memory after a minute, pause after 15 and unload after an hour (Settings, Tabs). They can also sleep at once (Ctrl+Shift+S) or close after a time you choose.
 - Your tabs come back after a crash, a power cut or a restart of Windows; only the one in front is loaded until you open the others.
-- Backup and restore in one locked file. Translation of pages and selected text through Google, when you ask for it.
+- Backup and restore (Settings, General): passwords, bookmarks, settings, site settings, filters and user scripts in one file, locked with a password you choose. Without that password nobody can open it.
+- Translation of pages and selected text through Google, when you ask for it.
+- User scripts of your own, and zoom remembered per site.
 - Import from other browsers. Extensions from the Chrome Web Store and Edge Add-ons, as far as WebView2 supports them, checked and kept up to date.
 
 **Privacy**
@@ -49,6 +51,12 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 | Address bar | Ctrl+L | Bookmarks | Ctrl+Shift+O |
 | Find in page | Ctrl+F | Reader | F9 |
 | Zoom | Ctrl + / − / 0 | Full screen | F11 |
+| New window | Ctrl+N | Bookmark this page | Ctrl+D |
+
+## Security
+
+- Every package Shunno is built from is checked for known security problems daily, on GitHub.
+- Details and what is not covered: [Security](docs/SECURITY.md).
 
 ## Known limits
 
