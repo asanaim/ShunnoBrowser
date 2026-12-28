@@ -154,7 +154,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=None
+ONLY=['rules in page','pop-ups','links behind','the address while','windows of a page']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -268,6 +268,7 @@ if True:
         for k in list(reg()): cmd(br,f'EXT_SET:{k}|remove'); time.sleep(2)
         print(' removed',brief(),'folders',os.listdir(APP+'/extensions'))
     go(f)
+    bar=bar_of()
     def f():
         sect('rules in page and frame, stand-ins, blocked frame')
         q=nav(b,bar,U+'/probe'); time.sleep(3); print('title',q.title(),'| frame',q.evaluate('got'),'| scripts',q.evaluate('ev'),'| real ad ran',q.evaluate('!!window.realAd'))
