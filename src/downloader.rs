@@ -2334,14 +2334,14 @@ fn end_with_browser(child: &std::process::Child) {
                     std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
                 );
                 // The handle stays open for the life of the process: closing it is what ends the job.
-                if set.is_ok() { h.0 as isize } else { 0 }
+                if set.is_ok() { h.0 } else { 0 }
             }
             Err(_) => 0,
         }
     });
     if job != 0 {
         unsafe {
-            let _ = AssignProcessToJobObject(HANDLE(job as *mut _), HANDLE(child.as_raw_handle()));
+            let _ = AssignProcessToJobObject(HANDLE(job), HANDLE(child.as_raw_handle() as isize));
         }
     }
 }

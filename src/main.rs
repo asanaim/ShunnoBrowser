@@ -434,6 +434,11 @@ thread_local! {
 fn main() -> wry::Result<()> {
     set_explicit_app_user_model_id();
 
+    // Extensions: every WebView2 environment sharing the profile folder must use the same options,
+    // so this is set once, before the first web view.
+    #[cfg(windows)]
+    webview2_com::DEFAULT_BROWSER_EXTENSIONS_ENABLED.store(true, Ordering::Relaxed);
+
     // Profile first: every data path below depends on it.
     // One Shunno per profile: a second launch (e.g. a link clicked in another app) hands its link over.
     let start_url = little::url_from_args(std::env::args());
@@ -523,15 +528,16 @@ fn main() -> wry::Result<()> {
     let mut chrome_wv = loop {
         let chrome_proxy = proxy.clone();
         #[allow(unused_mut)]
-        let mut chrome_builder = WebViewBuilder::new_with_web_context(&mut web_context);
+        let mut chrome_builder = WebViewBuilder::new_as_child(&window);
         #[cfg(windows)]
         {
             // Must match the tab web views' arguments: they share one WebView2 environment.
             use wry::WebViewBuilderExtWindows;
-            chrome_builder = chrome_builder.with_browser_extensions_enabled(true).with_additional_browser_args(state::browser_args(global_settings.force_dark_pages));
+            chrome_builder = chrome_builder.with_additional_browser_args(state::browser_args(global_settings.force_dark_pages));
         }
         let chrome_builder = lock_own_page(chrome_builder);
         let built = chrome_builder
+            .with_web_context(&mut web_context)
             .with_bounds(Rect {
                 position: LogicalPosition::new(0.0, 0.0).into(),
                 size: LogicalSize::new(1240.0, CHROME_BAR_HEIGHT).into(),
@@ -541,7 +547,7 @@ fn main() -> wry::Result<()> {
             .with_ipc_handler(move |req| {
                 let _ = chrome_proxy.send_event(AppEvent::ChromeIpcW(1, req.body().clone()));
             })
-            .build_as_child(&window);
+            .build();
         match built {
             Ok(wv) => break wv,
             // The engine of a Shunno that has just ended can hold the profile folder a little longer.
@@ -595,12 +601,12 @@ fn main() -> wry::Result<()> {
         let mut host = windows::Win32::Foundation::HWND::default();
         if chrome_wv.controller().ParentWindow(&mut host).is_ok() {
             use tao::platform::windows::WindowExtWindows;
-            set_chrome_host(window.hwnd() as isize, host.0 as isize);
+            set_chrome_host(window.hwnd() as isize, host.0);
         }
         if SNAP_NATIVE.load(Ordering::Relaxed) {
             // Windows only offers Snap Layouts for windows that have a maximize box.
             use tao::platform::windows::WindowExtWindows;
-            let h = windows::Win32::Foundation::HWND(window.hwnd() as isize as *mut _);
+            let h = windows::Win32::Foundation::HWND(window.hwnd() as isize);
             let st = GetWindowLongPtrW(h, GWL_STYLE);
             SetWindowLongPtrW(h, GWL_STYLE, st | WS_MAXIMIZEBOX.0 as isize);
         }
@@ -1228,21 +1234,22 @@ fn main() -> wry::Result<()> {
                     Ok(nw) => {
                         let cp = proxy.clone();
                         #[allow(unused_mut)]
-                        let mut cb = WebViewBuilder::new_with_web_context(&mut web_context);
+                        let mut cb = WebViewBuilder::new_as_child(&nw);
                         #[cfg(windows)]
                         {
                             use wry::WebViewBuilderExtWindows;
-                            cb = cb.with_browser_extensions_enabled(true).with_additional_browser_args(state::browser_args(FORCE_DARK_AT_START.load(Ordering::Relaxed)));
+                            cb = cb.with_additional_browser_args(state::browser_args(FORCE_DARK_AT_START.load(Ordering::Relaxed)));
                         }
                         let cb = lock_own_page(cb);
                         let built = cb
+                            .with_web_context(&mut web_context)
                             .with_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(size.width, CHROME_BAR_HEIGHT).into() })
                             .with_transparent(true)
                             .with_html(ui_chrome::chrome_html())
                             .with_ipc_handler(move |req| {
                                 let _ = cp.send_event(AppEvent::ChromeIpcW(key, req.body().clone()));
                             })
-                            .build_as_child(&nw);
+                            .build();
                         match built {
                             Ok(nc) => {
                                 install_native_win32_window_features(&nw, &nc);
@@ -1254,10 +1261,10 @@ fn main() -> wry::Result<()> {
                                     use wry::WebViewExtWindows;
                                     let mut host = windows::Win32::Foundation::HWND::default();
                                     if nc.controller().ParentWindow(&mut host).is_ok() {
-                                        set_chrome_host(nw.hwnd() as isize, host.0 as isize);
+                                        set_chrome_host(nw.hwnd() as isize, host.0);
                                     }
                                     if SNAP_NATIVE.load(Ordering::Relaxed) {
-                                        let h = windows::Win32::Foundation::HWND(nw.hwnd() as isize as *mut _);
+                                        let h = windows::Win32::Foundation::HWND(nw.hwnd() as isize);
                                         let st = GetWindowLongPtrW(h, GWL_STYLE);
                                         SetWindowLongPtrW(h, GWL_STYLE, st | WS_MAXIMIZEBOX.0 as isize);
                                     }
@@ -1307,7 +1314,7 @@ fn main() -> wry::Result<()> {
                     use wry::WebViewExtWindows;
                     let mut host = windows::Win32::Foundation::HWND::default();
                     if $wv.controller().ParentWindow(&mut host).is_ok() {
-                        let _ = SetParent(host, Some(windows::Win32::Foundation::HWND(window.hwnd() as isize as *mut _)));
+                        let _ = SetParent(host, windows::Win32::Foundation::HWND(window.hwnd() as isize));
                     }
                 }
             }};
@@ -2627,23 +2634,23 @@ fn main() -> wry::Result<()> {
                 };
                 let lproxy = proxy.clone();
                 #[allow(unused_mut)]
-                let mut bar_builder = WebViewBuilder::new_with_web_context(&mut web_context);
+                let mut bar_builder = WebViewBuilder::new_as_child(&lw);
                 #[cfg(windows)]
                 {
                     use wry::WebViewBuilderExtWindows;
                     bar_builder = bar_builder
-                        .with_browser_extensions_enabled(true)
                         .with_additional_browser_args(state::browser_args(FORCE_DARK_AT_START.load(Ordering::Relaxed)))
                         .with_theme(page_theme(global_settings.full_dark_mode));
                 }
                 let bar_builder = lock_own_page(bar_builder);
                 let bar = match bar_builder
+                    .with_web_context(&mut web_context)
                     .with_bounds(Rect { position: LogicalPosition::new(0.0, 0.0).into(), size: LogicalSize::new(980.0, LITTLE_BAR_H).into() })
                     .with_html(little::BAR_HTML)
                     .with_ipc_handler(move |req| {
                         let _ = lproxy.send_event(AppEvent::LittleIpc(req.body().clone()));
                     })
-                    .build_as_child(&lw)
+                    .build()
                 {
                     Ok(b) => b,
                     Err(_) => return,
@@ -2680,7 +2687,7 @@ fn main() -> wry::Result<()> {
                             use wry::WebViewExtWindows;
                             let mut host = windows::Win32::Foundation::HWND::default();
                             if content.controller().ParentWindow(&mut host).is_ok() {
-                                let _ = SetParent(host, Some(windows::Win32::Foundation::HWND(window.hwnd() as isize as *mut _)));
+                                let _ = SetParent(host, windows::Win32::Foundation::HWND(window.hwnd() as isize));
                             }
                         }
                         tabs.push(BrowserTab {
@@ -4321,8 +4328,8 @@ fn main() -> wry::Result<()> {
                     #[cfg(windows)]
                     if let Ok(v) = v.trim().parse::<u8>() {
                         use tao::platform::windows::WindowExtWindows;
-                        let h = windows::Win32::Foundation::HWND(window.hwnd() as isize as *mut _);
-                        window_shape::set_dim(h, v, is_fullscreen_hwnd(h.0 as isize));
+                        let h = windows::Win32::Foundation::HWND(window.hwnd() as isize);
+                        window_shape::set_dim(h, v, is_fullscreen_hwnd(h.0));
                     }
                 } else if let Some(arg) = cmd.strip_prefix("MAXBTN:") {
                     // MAXBTN:x|y|w|h|#bg|#fg|#hover|radius|glyph[|fade ms]  (physical px in the toolbar web view)
@@ -4359,12 +4366,12 @@ fn main() -> wry::Result<()> {
                             #[cfg(windows)]
                             {
                                 use tao::platform::windows::WindowExtWindows;
-                                let h = windows::Win32::Foundation::HWND(window.hwnd() as isize as *mut _);
-                                window_shape::set_colors(h, colorref(f[4]), None, is_fullscreen_hwnd(h.0 as isize));
+                                let h = windows::Win32::Foundation::HWND(window.hwnd() as isize);
+                                window_shape::set_colors(h, colorref(f[4]), None, is_fullscreen_hwnd(h.0));
                                 if fade_ms > 0 {
                                     unsafe {
                                         let _ = windows::Win32::UI::WindowsAndMessaging::SetTimer(
-                                            Some(windows::Win32::Foundation::HWND(window.hwnd() as isize as *mut _)),
+                                            windows::Win32::Foundation::HWND(window.hwnd() as isize),
                                             MAXBTN_FADE_TIMER,
                                             15,
                                             None,
@@ -4375,9 +4382,9 @@ fn main() -> wry::Result<()> {
                                     apply_max_button_hole(window.hwnd() as isize);
                                 } else {
                                     // Colours only (theme cross-fade frames): repaint the button, nothing else.
-                                    if let Some(r) = max_button_client_rect(windows::Win32::Foundation::HWND(window.hwnd() as isize as *mut _)) {
+                                    if let Some(r) = max_button_client_rect(windows::Win32::Foundation::HWND(window.hwnd() as isize)) {
                                         unsafe {
-                                            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(windows::Win32::Foundation::HWND(window.hwnd() as isize as *mut _)), Some(&r), false);
+                                            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(windows::Win32::Foundation::HWND(window.hwnd() as isize), Some(&r), false);
                                         }
                                     }
                                 }

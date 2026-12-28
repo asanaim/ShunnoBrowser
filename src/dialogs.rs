@@ -58,7 +58,7 @@ pub(crate) fn file_dialog(hwnd: isize, save: bool, kind: &FileKind) -> Option<st
             let _ = dlg.SetFileName(&HSTRING::from(kind.name.as_str()));
             let _ = dlg.SetDefaultExtension(&HSTRING::from(kind.ext));
         }
-        dlg.Show(Some(HWND(hwnd as *mut _))).ok()?;
+        dlg.Show(HWND(hwnd)).ok()?;
         let item = dlg.GetResult().ok()?;
         let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let out = p.to_string().ok();

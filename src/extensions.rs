@@ -822,7 +822,7 @@ pub fn pick(hwnd: isize, folder: bool) -> Option<PathBuf> {
             let _ = dlg.SetFileTypes(&filters);
             let _ = dlg.SetTitle(w!("Add an extension file"));
         }
-        dlg.Show(Some(HWND(hwnd as *mut _))).ok()?;
+        dlg.Show(HWND(hwnd)).ok()?;
         let item = dlg.GetResult().ok()?;
         let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let s = p.to_string().ok();

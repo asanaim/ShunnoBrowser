@@ -1,6 +1,6 @@
 [package]
 name = "shunno-browser"
-version = "2.59.0"
+version = "2.58.0"
 edition = "2021"
 description = "Shunno Browser — Lightweight Desktop Web Browser & Native Multi-Threaded Download Manager"
 build = "build.rs"
@@ -12,8 +12,8 @@ name = "ShunnoBrowser"
 path = "src/main.rs"
 
 [dependencies]
-tao = "=0.38.0"
-wry = "=0.58.2"
+tao = "=0.28.0"
+wry = "=0.40.0"
 tokio = { version = "1.38", features = ["rt-multi-thread", "time", "sync"] }
 # No "gzip": transparent decompression would make Range offsets refer to compressed bytes and corrupt segmented files.
 reqwest = { version = "0.12.5", default-features = false, features = ["native-tls", "stream"] }
@@ -43,10 +43,8 @@ addr = { version = "0.15.6", default-features = false, features = ["psl"] }
 adblock = { version = "0.13.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation"] }
 
 [target.'cfg(windows)'.dependencies]
-webview2-com = "=0.39.0"
-# For what Windows Hello answers later.
-windows-future = "0.3"
-windows = { version = "=0.62.2", features = [
+webview2-com = "=0.30.0"
+windows = { version = "=0.56.0", features = [
     "Foundation",
     "Security_Credentials_UI",
     "Win32_Foundation",
@@ -83,3 +81,8 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+
+# ShunnoBrowser patch of webview2-com 0.30.0: environment options also implement
+# ICoreWebView2EnvironmentOptions6 (AreBrowserExtensionsEnabled), which wry 0.40 cannot set.
+[patch.crates-io]
+webview2-com = { path = "vendor/webview2-com" }

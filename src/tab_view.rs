@@ -75,14 +75,14 @@ pub(crate) fn set_low_memory(_webview: &WebView, _low: bool) {}
 #[cfg(windows)]
 pub(crate) fn can_go_back(webview: &WebView) -> bool {
     use wry::WebViewExtWindows;
-    let mut can = windows::core::BOOL(0);
+    let mut can = windows::Win32::Foundation::BOOL(0);
     unsafe { webview.controller().CoreWebView2().and_then(|c| c.CanGoBack(&mut can)).is_ok() && can.as_bool() }
 }
 
 #[cfg(windows)]
 pub(crate) fn can_go_forward(webview: &WebView) -> bool {
     use wry::WebViewExtWindows;
-    let mut can = windows::core::BOOL(0);
+    let mut can = windows::Win32::Foundation::BOOL(0);
     unsafe { webview.controller().CoreWebView2().and_then(|c| c.CanGoForward(&mut can)).is_ok() && can.as_bool() }
 }
 

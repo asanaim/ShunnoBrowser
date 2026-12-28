@@ -155,7 +155,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=None
+ONLY=['new58: backup']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -201,7 +201,12 @@ if True:
             n=ctypes.create_unicode_buffer(50); u.GetClassNameW(ctypes.c_void_p(c),n,50)
             if n.value=='Edit' and u.IsWindowVisible(ctypes.c_void_p(c)): found.append(c)
             return True
-        u.EnumChildWindows(ctypes.c_void_p(h),P(each),None); u.SendMessageW.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_void_p,ctypes.c_wchar_p]
+        cb=P(each)
+        for _ in range(40):
+            u.EnumChildWindows(ctypes.c_void_p(h),cb,None)
+            if found: break
+            time.sleep(.25)
+        time.sleep(.5); u.SendMessageW.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_void_p,ctypes.c_wchar_p]
         u.SendMessageW(found[0],0xc,None,path); time.sleep(.5); u.PostMessageW(ctypes.c_void_p(h),0x111,1,0); time.sleep(1.5); return t.value
     def fresh(exe='new.exe',wipe=(),env2={}):
         try: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())),0x10,0,0); time.sleep(5)
