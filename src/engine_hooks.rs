@@ -235,6 +235,28 @@ pub(crate) fn watch_engine(webview: &WebView, whose: &'static str, page_gone: im
 #[cfg(not(windows))]
 pub(crate) fn watch_engine(_webview: &WebView, _whose: &'static str, _page_gone: impl Fn() -> Option<AppEvent> + 'static, _proxy: EventLoopProxy<AppEvent>) {}
 
+#[cfg(windows)]
+thread_local! {
+    /// The web engine as the first view started it.
+    static ENGINE: std::cell::RefCell<Option<webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Every view runs in the one web engine of this profile. The first one starts it, with the options
+/// it keeps until Shunno ends; the others join it, which saves asking for it again each time.
+#[cfg(windows)]
+pub(crate) fn in_shared_engine(b: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
+    use wry::WebViewBuilderExtWindows;
+    match ENGINE.with(|e| e.borrow().clone()) {
+        Some(engine) => b.with_environment(engine),
+        None => b.with_browser_extensions_enabled(true).with_additional_browser_args(state::browser_args(FORCE_DARK_AT_START.load(Ordering::Relaxed))),
+    }
+}
+#[cfg(windows)]
+pub(crate) fn share_engine_of(first: &WebView) {
+    use wry::WebViewExtWindows;
+    ENGINE.with(|e| *e.borrow_mut() = Some(first.environment()));
+}
+
 /// For the pages Shunno is made of (its toolbars): they stay the page they were made with, open no
 /// windows, and have none of a web page's keys (F5 would empty the toolbar, Ctrl+P print it).
 pub(crate) fn lock_own_page(b: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
@@ -1206,10 +1228,7 @@ pub(crate) fn create_tab_webview(
     #[cfg(windows)]
     {
         use wry::WebViewBuilderExtWindows;
-        builder = builder
-            .with_browser_extensions_enabled(true)
-            .with_additional_browser_args(state::browser_args(global.force_dark_pages))
-            .with_theme(page_theme(global.full_dark_mode));
+        builder = in_shared_engine(builder).with_theme(page_theme(global.full_dark_mode));
     }
     if policy.mobile_ua {
         // Real HTTP User-Agent (and navigator.userAgent), so servers send their mobile site.

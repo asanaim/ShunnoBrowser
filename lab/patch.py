@@ -13,6 +13,11 @@ r('            let _ = unsafe { core2.Navigate(&url2) };','            lab(&form
 r('                drop_scriptlets(&sender, tab_id, |h| h != scriptlets::leads_to(&host));','                lab(&format!("starts {uri}"));\n                drop_scriptlets(&sender, tab_id, |h| h != scriptlets::leads_to(&host));')
 r('extensions::store_crx_url(store, &id, &ver);\n                        let eng','extensions::store_crx_url(store, &id, &ver);\n                        let keyed = std::env::var("SHUNNO_LAB_UNKEYED").is_err();\n                        let eng')
 r('fetch_extension(&eng, store, id, crx_url, true)','fetch_extension(&eng, store, id, crx_url, keyed)')
+if any('fn in_shared_engine' in t for t in FILES.values()):
+    r("match ENGINE.with(|e| e.borrow().clone()) {","match ENGINE.with(|e| e.borrow().clone()).filter(|_| std::env::var(\"SHUNNO_LAB_OWN\").is_err()) {")
+if any('.build_as_child(window)?;' in t for t in FILES.values()): r('.build_as_child(window)?;','.build_as_child(window)?;\n    lab(&format!("view made in {:.1} ms", lab_t.elapsed().as_secs_f64() * 1e3));')
+else: r('        .build()?;\n\n    // A tab that was unloaded','        .build()?;\n    lab(&format!("view made in {:.1} ms", lab_t.elapsed().as_secs_f64() * 1e3));\n\n    // A tab that was unloaded')
+r('    let title_proxy = proxy.clone();\n    let nav_proxy','    let lab_t = std::time::Instant::now();\n    let title_proxy = proxy.clone();\n    let nav_proxy')
 FILES["src/main.rs"]+="""
 pub(crate) fn lab(t: &str) {
     use std::io::Write;

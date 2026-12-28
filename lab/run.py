@@ -155,7 +155,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=None
+ONLY=['new59']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -915,5 +915,23 @@ if True:
                 if '.goog' in x.url[:80]: print('   ',x.url[:110],'|',repr((x.evaluate('document.body?document.body.innerText:""') or '')[-260:]))
             shot('translate_'+lang); cmd(bar,'TRANSLATE'); time.sleep(5); print('   original again',bar.evaluate(A))
         nav(None,bar,'http://127.0.0.1:8088/w?local','local'); cmd(bar,'TRANSLATE'); time.sleep(2); print('a page in the local network stays',bar.evaluate(A))
+    go(f)
+    def f():
+        sect('new59: how fast a tab is made')
+        import re as _re,statistics as st
+        for turn in range(2):
+            for own in(True,False):
+                try: os.remove('out/trace.txt')
+                except Exception: pass
+                q=fresh(env2=dict(SHUNNO_LAB_OWN='1') if own else {}); n0=len(HITS)
+                ts=[]
+                for k in range(15):
+                    t0=time.time(); cmd(q,f'NAV_NEW_TAB:{U}/w?made{turn}{int(own)}{k}'); t1=None
+                    while time.time()-t0<6 and not t1: t1=next((h[1] for h in HITS if f'made{turn}{int(own)}{k}' in h[0] and h[0].endswith(f'{k}')),None); time.sleep(.002)
+                    if t1: ts.append((t1-t0)*1000)
+                    time.sleep(.6)
+                ms=[float(x) for x in _re.findall(r'view made in ([\d.]+)',open('out/trace.txt').read())]
+                print('  ','own engine each' if own else 'shared engine  ','| view made: middle',round(st.median(ms),1),'ms, slowest',max(ms),'of',len(ms),'| command to request: middle',round(st.median(ts),1),'ms of',len(ts))
+        q=fresh(); cmd(q,'TOGGLE_GLOBAL:force_dark_pages'); time.sleep(1); cmd(q,f'NAV_NEW_TAB:{U}/w?afterdark'); time.sleep(4); print('a new tab after "Darken all sites" was changed',tabs(q),'asked for',any('afterdark' in h[0] for h in HITS)); cmd(q,'TOGGLE_GLOBAL:force_dark_pages'); time.sleep(1)
     go(f)
     kill()

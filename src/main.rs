@@ -519,6 +519,7 @@ fn main() -> wry::Result<()> {
         .build(&event_loop)
         .unwrap();
 
+    FORCE_DARK_AT_START.store(global_settings.force_dark_pages, Ordering::Relaxed);
     let mut tries = 0;
     let mut chrome_wv = loop {
         let chrome_proxy = proxy.clone();
@@ -526,9 +527,7 @@ fn main() -> wry::Result<()> {
         let mut chrome_builder = WebViewBuilder::new_with_web_context(&mut web_context);
         #[cfg(windows)]
         {
-            // Must match the tab web views' arguments: they share one WebView2 environment.
-            use wry::WebViewBuilderExtWindows;
-            chrome_builder = chrome_builder.with_browser_extensions_enabled(true).with_additional_browser_args(state::browser_args(global_settings.force_dark_pages));
+            chrome_builder = in_shared_engine(chrome_builder);
         }
         let chrome_builder = lock_own_page(chrome_builder);
         let built = chrome_builder
@@ -563,6 +562,8 @@ fn main() -> wry::Result<()> {
 
     install_native_win32_window_features(&window, &chrome_wv);
     #[cfg(windows)]
+    share_engine_of(&chrome_wv);
+    #[cfg(windows)]
     unsafe {
         // The engine's default User-Agent, for tabs leaving a "mobile site" host.
         use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Settings2;
@@ -586,7 +587,6 @@ fn main() -> wry::Result<()> {
     }
     set_frame_theme(&window, global_settings.full_dark_mode);
     let _ = THEME_PROXY.set(std::sync::Mutex::new(proxy.clone()));
-    FORCE_DARK_AT_START.store(global_settings.force_dark_pages, Ordering::Relaxed);
     SNAP_NATIVE.store(windows_build() >= 22000, Ordering::Relaxed);
     #[cfg(windows)]
     unsafe {
@@ -1231,8 +1231,7 @@ fn main() -> wry::Result<()> {
                         let mut cb = WebViewBuilder::new_with_web_context(&mut web_context);
                         #[cfg(windows)]
                         {
-                            use wry::WebViewBuilderExtWindows;
-                            cb = cb.with_browser_extensions_enabled(true).with_additional_browser_args(state::browser_args(FORCE_DARK_AT_START.load(Ordering::Relaxed)));
+                            cb = in_shared_engine(cb);
                         }
                         let cb = lock_own_page(cb);
                         let built = cb
@@ -2631,10 +2630,7 @@ fn main() -> wry::Result<()> {
                 #[cfg(windows)]
                 {
                     use wry::WebViewBuilderExtWindows;
-                    bar_builder = bar_builder
-                        .with_browser_extensions_enabled(true)
-                        .with_additional_browser_args(state::browser_args(FORCE_DARK_AT_START.load(Ordering::Relaxed)))
-                        .with_theme(page_theme(global_settings.full_dark_mode));
+                    bar_builder = in_shared_engine(bar_builder).with_theme(page_theme(global_settings.full_dark_mode));
                 }
                 let bar_builder = lock_own_page(bar_builder);
                 let bar = match bar_builder
