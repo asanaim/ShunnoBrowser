@@ -1,3 +1,16 @@
+## v2.58.0
+
+### Added
+- Backup and restore (Settings, General): passwords, bookmarks, settings, site settings, filters and user scripts in one file, locked with a password you choose. It opens on any PC, also after Windows was installed anew. Restoring adds passwords and bookmarks and takes over the settings.
+- Translate Page in the menu, and Translate Selection in the right click menu. Google does the translating, after asking you the first time. "Show Original" leads back. The language is in Settings, General.
+- Every package Shunno is built from is checked for known security problems daily, on GitHub.
+
+### Fixed
+- A website could mark parts of its page as a title bar, so that dragging or double clicking there moved or maximised Shunno.
+
+### Changed
+- The largest source file was split into parts by subject. Nothing in the program changes by that.
+
 ## v2.57.0
 
 ### Fixed
