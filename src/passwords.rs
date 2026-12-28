@@ -418,12 +418,6 @@ impl Vault {
         r
     }
 
-    /// Why the vault cannot be read or saved right now, if so.
-    pub fn trouble(&self) -> Option<String> {
-        let s = self.status.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        (s.starts_with("Could not save passwords") || s.starts_with("Saved passwords could not be read")).then_some(s)
-    }
-
     pub fn set_status(&self, s: impl Into<String>) {
         *self.status.lock().unwrap_or_else(|e| e.into_inner()) = s.into();
     }
