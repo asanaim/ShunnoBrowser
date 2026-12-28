@@ -18,6 +18,8 @@ if any('fn in_shared_engine' in t for t in FILES.values()):
 if any('.build_as_child(window)?;' in t for t in FILES.values()): r('.build_as_child(window)?;','.build_as_child(window)?;\n    lab(&format!("view made in {:.1} ms", lab_t.elapsed().as_secs_f64() * 1e3));')
 else: r('        .build()?;\n\n    // A tab that was unloaded','        .build()?;\n    lab(&format!("view made in {:.1} ms", lab_t.elapsed().as_secs_f64() * 1e3));\n\n    // A tab that was unloaded')
 r('    let title_proxy = proxy.clone();\n    let nav_proxy','    let lab_t = std::time::Instant::now();\n    let title_proxy = proxy.clone();\n    let nav_proxy')
+r("            blocker::global().open_gate();\n","            blocker::global().open_gate();\n            lab(\"gate opens\");\n")
+r("let lists = std::thread::spawn(|| blocker::global().load_cache());","lab(\"start\");\n    let lists = std::thread::spawn(|| { let r = blocker::global().load_cache(); lab(\"lists loaded\"); r });")
 FILES["src/main.rs"]+="""
 pub(crate) fn lab(t: &str) {
     use std::io::Write;

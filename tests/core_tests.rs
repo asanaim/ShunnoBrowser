@@ -3535,3 +3535,24 @@ fn the_toolbar_offers_the_languages_shunno_knows() {
         assert!(list.contains(&format!("['{code}', '{name}']")), "{code}");
     }
 }
+
+/// A page opened at the start (the tabs of last time) used to come before the filter lists were
+/// loaded, and then ran without any of their rules until it was opened anew: ads on YouTube.
+#[test]
+fn no_page_opens_before_the_filter_lists_are_loaded() {
+    let b = blocker::Blocker::default();
+    assert!(!b.ready() && b.generation() == 0, "nothing is loaded yet");
+    let list = "www.youtube.com##+js(set-constant, ytInitialPlayerResponse.adPlacements, undefined)".to_string();
+    let (engine, _) = blocker::Engines::build(&[(list, true)], &[]);
+    b.put(Some(engine));
+    assert_eq!(b.generation(), 1, "open tabs learn that there are other rules");
+    assert!(!b.ready(), "the gate opens once, by itself, when loading has ended or takes too long");
+    b.open_gate();
+    assert!(b.ready());
+    let src = app_source();
+    let at = |s: &str| src.find(s).unwrap_or_else(|| panic!("{s}"));
+    // Loading begins before the window and the web engine do, and a page asked for earlier waits.
+    assert!(at("std::thread::spawn(|| blocker::global().load_cache())") < at("EventLoopBuilder::<AppEvent>::with_user_event()"));
+    assert!(src.contains("if on && !blocker::global().ready() {"));
+    assert!(src.contains("renew_scriptlets("));
+}
