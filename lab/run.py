@@ -936,12 +936,15 @@ if True:
     go(f)
     def f():
         sect('race')
+        def there(q):
+            try: return q.evaluate('!!(document.documentElement&&document.querySelector("h1"))')
+            except Exception: return False
         q0=fresh(); time.sleep(3); empty=0; longest=0; reqs=[]; shown=[]
         for k in range(150):
-            u=(U if k%2 else V)+f'/w?race{k}x'; t0=time.time(); q=nav(None,q0,u,f'race{k}x'); t1=time.time(); had=q.evaluate('!!(document.documentElement&&document.querySelector("h1"))')
+            u=(U if k%2 else V)+f'/w?race{k}x'; t0=time.time(); q=nav(None,q0,u,f'race{k}x'); t1=time.time(); had=there(q)
             if not had:
                 empty+=1
-                while time.time()-t1<3 and not q.evaluate('!!document.querySelector("h1")'): pass
+                while time.time()-t1<3 and not there(q): pass
                 longest=max(longest,time.time()-t1)
             h=next((x[1] for x in HITS if f'race{k}x' in x[0]),None); reqs.append((h-t0)*1000 if h else 9999)
             time.sleep(.15)
@@ -949,6 +952,6 @@ if True:
             except Exception as e: v=None
             if v: shown.append(v)
         import statistics as st
-        print('   empty at first',empty,'of 150, longest',round(longest*1000),'ms | command to request: middle',round(st.median(reqs),1),'ms, 95th',round(sorted(reqs)[142],1),'| in the page: answer, read, loaded',[round(st.median(x),1) for x in zip(*shown)])
+        print('   never asked for',[k for k,x in enumerate(reqs) if x==9999],'\n   empty at first',empty,'of 150, longest',round(longest*1000),'ms | command to request: middle',round(st.median(reqs),1),'ms, 95th',round(sorted(reqs)[142],1),'| in the page: answer, read, loaded',[round(st.median(x),1) for x in zip(*shown)])
     go(f)
     kill()
