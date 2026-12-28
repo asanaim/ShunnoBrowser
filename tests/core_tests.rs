@@ -30,34 +30,6 @@ mod importer;
 mod passwords;
 #[path = "../src/little.rs"]
 mod little;
-/// src/main.rs and the modules it is made of, as one text: some checks look at how the app is wired.
-fn app_source() -> &'static str {
-    static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    S.get_or_init(|| {
-        let parts = [
-            include_str!("../src/main.rs"),
-            include_str!("../src/tab_groups.rs"),
-            include_str!("../src/asking.rs"),
-            include_str!("../src/ext_host.rs"),
-            include_str!("../src/model.rs"),
-            include_str!("../src/fullscreen.rs"),
-            include_str!("../src/page_script.rs"),
-            include_str!("../src/tab_view.rs"),
-            include_str!("../src/dialogs.rs"),
-            include_str!("../src/engine_hooks.rs"),
-            include_str!("../src/page_rules.rs"),
-            include_str!("../src/window_frame.rs"),
-            include_str!("../src/layout.rs"),
-        ];
-        parts.concat().replace("pub(crate) ", "")
-    })
-}
-#[path = "../src/translate.rs"]
-#[allow(dead_code)]
-mod translate;
-#[path = "../src/backup.rs"]
-#[allow(dead_code)]
-mod backup;
 #[path = "../src/permissions.rs"]
 #[allow(dead_code)]
 mod permissions;
@@ -317,7 +289,7 @@ fn test_adblock_engine_network_and_cosmetic() {
 fn test_every_content_script_placeholder_is_replaced() {
     // A placeholder left in the injected script is a ReferenceError that kills every in-page feature.
     let js = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/js/content_guard.js")).unwrap();
-    let main = app_source();
+    let main = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/main.rs")).unwrap();
     let mut rest = js.as_str();
     let mut found = 0;
     while let Some(i) = rest.find("__SHUNNO_") {
@@ -1040,7 +1012,7 @@ fn runtime_components_are_not_listed_as_extensions() {
 
 #[test]
 fn max_button_glyph_is_grayscale_and_fades_with_the_theme() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(!main.contains("CLEARTYPE_QUALITY"), "ClearType fringes the native glyph");
     assert!(ui.contains("fadeMaxButton(from, to"), "theme change must fade the native button");
@@ -1118,7 +1090,7 @@ fn my_filters_are_cleaned_validated_and_compiled() {
 #[test]
 fn element_picker_is_wired_safely() {
     let guard = include_str!("../assets/js/content_guard.js");
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(guard.contains("entry('Picker'"));
     assert!(guard.contains("if (!e.isTrusted) return;"), "page script cannot click for the user");
     assert!(main.contains("if !pending_picks.remove(&tab_id)"), "PICK_FILTER only after the user started the picker");
@@ -1128,7 +1100,7 @@ fn element_picker_is_wired_safely() {
 #[test]
 fn tab_strip_follows_safari() {
     let ui = include_str!("../src/ui_chrome.rs");
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("add_FaviconChanged") && main.contains("favicon: FAVICONS.with"), "site icons reach the strip");
     assert!(ui.contains("function lockTabWidths()") && ui.contains("bar.addEventListener('mouseleave', unlockTabWidths)"));
     assert!(ui.contains("overflow-x: auto; overflow-y: hidden;"), "many tabs scroll instead of being cut off");
@@ -1137,7 +1109,7 @@ fn tab_strip_follows_safari() {
 
 #[test]
 fn tab_switch_keeps_the_previous_page_until_the_next_has_drawn() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("static TAB_WARM_PREV") && main.contains("AppEvent::RaiseTab(aid)"));
     // While waiting, the page on screen is in front of its replacement; afterwards the order flips.
     assert!(main.contains("if wait_home || wait_page {\n            // The page on screen stays in front until its replacement has drawn.\n            order.extend(prev);\n            order.extend(cur);"));
@@ -1189,7 +1161,7 @@ fn extension_locale_must_be_one_plain_name() {
 
 #[test]
 fn extension_installs_do_not_block_the_window_or_share_a_file() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("rt_handle.spawn_blocking(move ||"), "local install runs off the window's thread");
     assert!(main.contains("tokio::task::spawn_blocking(move || extensions::unpack_store("), "store install unpacks off the async workers");
     assert!(!main.contains(".download-"), "a store package is unpacked from memory: no file two installs could share");
@@ -1210,7 +1182,7 @@ fn blocker_updates_are_serialized_and_capped_while_streaming() {
 
 #[test]
 fn toolbar_view_is_clipped_not_resized() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     // The view keeps its full size; opening New Tab, Menu or Downloads changes only what shows.
     assert!(main.contains("size: LogicalSize::new(inner_w, inner_h).into(),\n        });\n        clip_chrome_view(window, chrome_h, rail_w);"));
     assert!(main.contains("fn stack_views("), "one stacking function: pages behind, toolbar view on top");
@@ -1223,7 +1195,7 @@ fn toolbar_view_is_clipped_not_resized() {
 
 #[test]
 fn tab_switching_state_belongs_to_each_window() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("fn swap_tab_flow(new: TabFlow) -> TabFlow"));
     assert!(main.contains("p.tab_flow = swap_tab_flow(std::mem::take(&mut p.tab_flow));"), "swap_window! swaps it with the window");
     assert!(main.contains("tab_flow: TabFlow::default(),"), "a new window starts clean");
@@ -1256,7 +1228,7 @@ fn page_script_is_minified_in_step_with_its_source() {
     let want = format!("/*src:{h:016x}*/");
     assert!(min.starts_with(&want), "content_guard.min.js is stale: run scripts/minify_js.sh");
     assert!(min.len() < src.len() * 7 / 10, "minified copy is meaningfully smaller");
-    assert!(app_source().contains("assets/js/content_guard.min.js"));
+    assert!(include_str!("../src/main.rs").contains("assets/js/content_guard.min.js"));
     for p in ["__SHUNNO_IPC_TOKEN__", "__SHUNNO_POLICY_TABLE__", "__SHUNNO_FP_SESSION__"] {
         assert_eq!(min.matches(p).count(), 1, "{p} survives minification exactly once");
     }
@@ -1270,7 +1242,7 @@ fn unmeasured_speed_settings_stay_out() {
     let a = state::browser_args(false);
     assert_eq!(a.matches("--disable-features=").count(), 1);
     assert!(!a.contains("RendererCodeIntegrity") && !a.contains("--enable-gpu-rasterization") && !a.contains("--enable-zero-copy"));
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(!main.contains("THREAD_PRIORITY_BELOW_NORMAL") && !main.contains(".worker_threads("));
     let d = include_str!("../src/downloader.rs");
     assert!(!d.contains("BlockWriter"));
@@ -1286,11 +1258,11 @@ fn bookmark_popup_hangs_from_its_button() {
 
 #[test]
 fn many_tabs_do_not_cost_window_calls_on_every_layout() {
-    let m = app_source();
+    let m = include_str!("../src/main.rs");
     assert!(m.contains("static TAB_APPLIED"), "per tab view state is remembered");
     assert!(m.contains("A hidden tab is only hidden, once"));
-    assert!(m.contains("SetWindowRgn(HWND(host as *mut _), Some(all), false)"), "no forced repaint of the exposed area");
-    assert!(!m.contains("InvalidateRect(Some(HWND(main_hwnd as *mut _)), None, false)"), "no whole window repaint on region change");
+    assert!(m.contains("SetWindowRgn(HWND(host), all, false)"), "no forced repaint of the exposed area");
+    assert!(!m.contains("InvalidateRect(HWND(main_hwnd), None, false)"), "no whole window repaint on region change");
 }
 
 #[test]
@@ -1309,7 +1281,7 @@ fn top_left_icon_opens_tab_search_and_new_tab_marks_are_grey() {
     assert!(ui.contains("'REOPEN_CLOSED_TAB:' + x.n") && ui.contains("'SWITCH_TAB:' + x.i"));
     assert!(ui.contains(".tab .shunno-mark svg { filter: grayscale(1)"));
     assert!(!ui.contains("body:has(#home-canvas.active) .brand-emblem svg"), "the corner icon keeps its colour");
-    let m = app_source();
+    let m = include_str!("../src/main.rs");
     assert!(m.contains("cmd == \"CLOSED_TABS_GET\"") && m.contains("strip_prefix(\"REOPEN_CLOSED_TAB:\")"));
     assert!(m.contains("closed_tabs.remove(closed_tabs.len() - 1 - sel)"), "index counts from the newest");
 }
@@ -1327,12 +1299,12 @@ fn download_pill_menu_fits_the_window_and_closes_on_second_click() {
     assert!(!js.contains("basket") && !js.contains("Drop Link"), "the Drop Link basket is gone");
     assert!(js.contains("A second click on the open button closes the list."));
     assert!(js.contains("menu.style.maxWidth = Math.min(280") && js.contains("pillTop - mr.height - 6"));
-    assert!(!app_source().contains("__SHUNNO_BASKET__"));
+    assert!(!include_str!("../src/main.rs").contains("__SHUNNO_BASKET__"));
 }
 
 #[test]
 fn no_connection_replaces_the_edge_error_page() {
-    let m = app_source();
+    let m = include_str!("../src/main.rs");
     assert!(m.contains("add_NavigationCompleted") && m.contains("COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED"));
     assert!(m.contains("assets/js/offline_page.js"));
     // certificate and other errors keep the built in warning page
@@ -1354,7 +1326,7 @@ fn reload_sits_beside_forward_and_toolbar_glyphs_match() {
 
 #[test]
 fn narrow_window_keeps_every_toolbar_button_on_screen() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(main.contains("const MIN_WINDOW_W: f64 = 420.0;"));
     assert!(main.matches("with_min_inner_size(LogicalSize::new(MIN_WINDOW_W, MIN_WINDOW_H))").count() >= 2);
@@ -1383,7 +1355,7 @@ fn the_profile_feature_is_removed() {
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(!ui.contains("id=\"profile-btn\"") && !ui.contains("profile-avatar"));
     assert!(!ui.contains("panel-profiles") && !ui.contains("PROFILE_NEW") && !ui.contains("profileForm"), "the profile feature is gone from the UI");
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(!main.contains("PROFILE_NEW:") && !main.contains("PROFILE_DELETE:"), "and from the command handlers");
 }
 
@@ -1398,7 +1370,7 @@ fn download_popovers_are_compact() {
 #[test]
 fn spaces_are_gone() {
     let ui = include_str!("../src/ui_chrome.rs");
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let st = include_str!("../src/state.rs");
     for needle in ["space-pill", "panel-spaces", "SPACE_NEW", "SPACE_SWITCH", "TAB_TO_SPACE", "spaceForm", "renderSpaces"] {
         assert!(!ui.contains(needle) && !main.contains(needle), "{needle} is still there");
@@ -1409,7 +1381,7 @@ fn spaces_are_gone() {
 
 #[test]
 fn layout_cache_is_dropped_when_the_scale_factor_changes() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("LAST_SCALE.with(|c| c.replace(scale)) != scale"));
     assert!(main.contains("TAB_APPLIED.with(|m| m.borrow_mut().clear());"));
 }
@@ -1481,7 +1453,7 @@ fn the_menu_is_short_and_settings_has_sections() {
     }
     assert!(!ui.contains("panel-passwords") && !ui.contains("panel-permissions") && !ui.contains("toggleDrawer('p"));
     // The saved number of connections is what every download uses.
-    let main_rs = app_source();
+    let main_rs = include_str!("../src/main.rs");
     assert!(main_rs.contains("strip_prefix(\"SET_DEFAULT_THREADS:\")") && ui.contains("onchange=\"send('SET_DEFAULT_THREADS:' + this.value)\""));
     assert!(!ui.contains("ENQUEUE_DL:16") && !main_rs.contains("val.get(\"threads\")"));
     // Every surface has the corner of the browser window, which is 16 px.
@@ -1494,7 +1466,7 @@ fn the_menu_is_short_and_settings_has_sections() {
         assert_eq!(settings.matches(&format!("id=\"{id}\"")).count(), 1, "{id} once in settings");
     }
     // Every switch key the interface sends is one the native side handles.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let rows = ui.split("switchRows('sg-general'").nth(1).unwrap().split("renderDns(state);").next().unwrap();
     let keys: Vec<&str> = rows.split("\n      ['").skip(1).map(|x| x.split('\'').next().unwrap()).collect();
     assert_eq!(keys.len(), 15, "no switch lost in the redesign: {keys:?}");
@@ -1528,7 +1500,7 @@ fn encrypted_dns_settings_are_written_safely() {
     assert_eq!(updated_local_state(Some("not json"), Some("https://x.example/q")), None, "a damaged file is left alone");
     assert!(updated_local_state(None, Some("https://x.example/q")).is_some(), "first start");
     // Written before the engine starts.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.find("secure_dns::apply(").unwrap() < main.find("with_html(ui_chrome::chrome_html())").unwrap());
     let old: GlobalSettings = serde_json::from_value({
         let mut v = serde_json::to_value(GlobalSettings::default()).unwrap();
@@ -1610,7 +1582,7 @@ fn the_exe_icon_resource_is_png_frames_of_the_brand_colour() {
 #[test]
 fn ctrl_wheel_zoom_is_enabled_and_menu_rows_stay_on_one_line() {
     // wry's default switches WebView2 Ctrl+wheel and pinch zoom off.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let tab = main.split("fn create_tab_webview(").nth(1).unwrap().split("fn ").next().unwrap();
     assert!(tab.contains(".with_hotkeys_zoom(true)"));
     assert!(main.contains("AppEvent::TabZoomChanged(tab_id, z)"), "the change is read back");
@@ -1637,7 +1609,7 @@ example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
     // a video embedded in another page needs YouTube's.
     let page = scriptlets::page_script("example.com", &code, "").unwrap();
     assert!(page.contains("\"example.com\"") && !page.contains("__HOST__") && !page.contains("__CODE__"));
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("add_FrameNavigationStarting("));
     // Installing takes WebView2 5 to 80 ms, and a page that comes first runs without them. So whatever
     // Shunno opens waits for them, a frame's request does, and a link says where it leads when the
@@ -1672,7 +1644,7 @@ fn annoyance_list_replaces_its_parts_and_updates_follow_list_expiry() {
 
 #[test]
 fn shortcuts_replace_menu_buttons() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("(0x53, false) => \"save-page\""));
     assert!(main.contains("(0x53, true) => \"sleep-tabs\""));
     let ui = include_str!("../src/ui_chrome.rs");
@@ -1697,7 +1669,7 @@ fn youtube_ads_are_left_to_the_lists_alone() {
     }
     // The page's cookies are never read for anything but clearing them.
     assert_eq!(g.matches("document.cookie").count(), g.split("entry('ClearSiteStorage'").nth(1).unwrap().split("\n  });").next().unwrap().matches("document.cookie").count());
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("with_scriptlets(&sender, tab_id, &uri, || {});"));
     assert!(!include_str!("../src/ui_chrome.rs").contains("Skip YouTube ads"), "a switch for something that is gone");
 }
@@ -1705,7 +1677,7 @@ fn youtube_ads_are_left_to_the_lists_alone() {
 #[test]
 fn page_cannot_set_the_tab_address() {
     // META: the address comes from WebView2, never from the page's message.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let meta = main.split("strip_prefix(\"META:\")").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
     assert!(meta.contains("state::note_visit(&mut history, &from, &title") && !meta.contains("tab.url ="));
     assert!(!meta.contains("val.get(\"url\")"));
@@ -1732,7 +1704,7 @@ fn https_only_is_per_tab_and_reaches_peek_and_little() {
     assert!(matches!(g.decide(1, "http://same.example.com/"), Decision::Upgrade(_)));
     // A second tab opening the same http site before the first finished: upgraded, not a warning.
     assert!(matches!(g.decide(2, "http://same.example.com/"), Decision::Upgrade(_)));
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let nav = main.split("Event::UserEvent(AppEvent::NavigateTab(tab_id, target)) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::NavigationDone").next().unwrap();
     let inter = main.split("Event::UserEvent(AppEvent::HttpsInterstitial(tab_id, insecure, over)) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::DownloadIntercepted").next().unwrap();
     for part in [nav, inter] {
@@ -1805,7 +1777,7 @@ fn audit_fixes_in_downloads_little_updater_and_ui() {
     assert!(!ui.contains("profileInitial") && ui.contains("<img src=\"${escapeHtml(e.icon)}\""));
     assert_eq!(ui.matches("function hostOf(").count(), 1);
     assert!(!ui.contains("TOGGLE_FULLSCREEN')\" title=\"Full Screen"), "F11 only");
-    assert!(app_source().contains("(0x48, false) => \"history\""));
+    assert!(include_str!("../src/main.rs").contains("(0x48, false) => \"history\""));
     let s = include_str!("../src/state.rs");
     assert!(s.split("pub fn load_tab_groups()").nth(1).unwrap().contains("clean_group(&g.name, &g.color)"));
 }
@@ -1842,7 +1814,7 @@ fn final_audit_fixes() {
     assert!(d.contains("if subs.len() > MAX_HLS_SUBLISTS {") && d.contains("body.len() + chunk.len() > MAX_PLAYLIST_BYTES"));
     assert!(d.contains("t.url == normalized_url && t.kind == kind).map(|t| (t.id, t.saved_path.clone()))"), "Replace keeps the other kinds");
     // Windows: Peek events reach their window; each window keeps its own layout cache.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("p.peek.as_ref().map(|k| k.id) == Some(t)") && main.contains("applied: TAB_APPLIED.with("));
     let meta = main.split("strip_prefix(\"META:\")").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
     assert!(!meta.contains("val.get(\"ua\")") && meta.contains("DESKTOP_UA.get()"));
@@ -1865,14 +1837,10 @@ fn reset_settings_restores_defaults_and_keeps_content() {
     assert_eq!(r.quick_shortcuts[0].title, "Mine");
     assert_eq!(r.approved_script_hashes, vec!["abc".to_string()]);
     assert!(r.favorites_migrated);
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let h = main.split("} else if cmd == \"RESET_SETTINGS\" {").nth(1).unwrap().split("} else if cmd == \"CHECK_UPDATES\" {").next().unwrap();
-    for needle in ["reset_keeping_content()", "site_policies.clear();", "blocker::global().reset_settings();", "use_new_settings!();"] {
+    for needle in ["reset_keeping_content()", "site_policies.clear();", "blocker::global().reset_settings();", "https_guard::global().set_enabled(", "apply_tab_zoom(wv, 1.0);", "state::bump_guard_generation();"] {
         assert!(h.contains(needle), "{needle}");
-    }
-    let put_to_use = main.split("macro_rules! use_new_settings {").nth(1).unwrap().split("macro_rules!").next().unwrap();
-    for needle in ["apply_theme(", "https_guard::global().set_enabled(", "map_or(1.0, |p| p.zoom)", "state::bump_guard_generation();", "save_site_policies(", "save_global_settings("] {
-        assert!(put_to_use.contains(needle), "{needle}");
     }
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(ui.contains("id=\"btn-reset-settings\"") && ui.contains("if (ok) send('RESET_SETTINGS');"));
@@ -1901,10 +1869,10 @@ fn panels_bars_and_library() {
     assert!(ui.contains("const folderName = (f) => f === FAV ? 'Bookmarks bar' : f;"));
     assert!(ui.contains("['favorites_bar', 'Bookmarks bar', '', g.show_favorites_bar]"));
     assert!(ui.contains("case 'bookmarks-bar': send('TOGGLE_GLOBAL:favorites_bar');"));
-    assert!(app_source().contains("(0x42, true) => \"bookmarks-bar\""));
+    assert!(include_str!("../src/main.rs").contains("(0x42, true) => \"bookmarks-bar\""));
     let c = include_str!("../src/crashlog.rs");
     assert!(c.contains("std::panic::set_hook") && c.contains("SetUnhandledExceptionFilter"));
-    assert!(app_source().contains("crashlog::install(BrowserStorage::app_data_dir());"));
+    assert!(include_str!("../src/main.rs").contains("crashlog::install(BrowserStorage::app_data_dir());"));
 }
 
 #[test]
@@ -1912,7 +1880,7 @@ fn new_tab_shortcuts_are_not_bookmarks() {
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(ui.contains("const shortcuts = (state.global && state.global.quick_shortcuts) || [];"));
     assert!(ui.contains("send('SHORTCUT_SAVE:' + JSON.stringify({ idx,") && ui.contains("send('DEL_SHORTCUT:${i}')"));
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let h = main.split("cmd.strip_prefix(\"SHORTCUT_SAVE:\")").nth(1).unwrap().split("cmd.strip_prefix(\"DEL_SHORTCUT:\")").next().unwrap();
     assert!(!h.contains("save_bookmark(") && h.contains("state::MAX_SHORTCUTS"));
     let st = include_str!("../src/state.rs");
@@ -1922,7 +1890,7 @@ fn new_tab_shortcuts_are_not_bookmarks() {
 
 #[test]
 fn vertical_tabs_rail_is_placed_by_the_window_and_persisted() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let ui = include_str!("../src/ui_chrome.rs");
     let st = include_str!("../src/state.rs");
     // Settings: off by default, kept across starts, reset by Reset Settings (Default).
@@ -1945,7 +1913,7 @@ fn vertical_tabs_rail_is_placed_by_the_window_and_persisted() {
     assert!(main.contains("placements.push((active_idx, web_x, web_w));"));
     // The toolbar view's region includes the rail (and the widened rail while hovered).
     assert!(main.contains("let rail = b.rail_w.max(b.rail_over);"));
-    assert!(main.contains("CombineRgn(Some(all), Some(all), Some(strip), RGN_OR);"));
+    assert!(main.contains("CombineRgn(all, all, strip, RGN_OR);"));
     // UI: the same tab elements move into the rail and back; menu entries to switch.
     assert!(ui.contains("vtMove(document.getElementById('tabs-container'), document.getElementById('vt-scroll'), document.getElementById('vt-foot'));"));
     assert!(ui.contains("'Show Tabs at the Top' : 'Show Tabs to the Side'"));
@@ -1993,7 +1961,7 @@ fn youtube_is_handled_like_brave() {
     assert_eq!([back.check(&first), back.check(&dc)], [Allow, Block]);
     assert!(blocker::Engines::deserialize(&[1, 2, 3]).is_none());
     // Scriptlets run on YouTube as on every other site.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(!main.contains("skip_host") && main.contains("let on = url.starts_with(\"http\") && state::site_policy_for(host).adblock;"));
 }
 
@@ -2014,7 +1982,7 @@ fn b64(s: &str) -> String {
 /// before it draws.
 #[test]
 fn pages_without_a_background_stay_readable_in_dark_mode() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let after = |mark: &str| main.split(mark).nth(1).unwrap_or_else(|| panic!("{mark}"));
     assert!(after("ContentLoadingEventHandler::create(").split("add_ContentLoading").next().unwrap().contains("page_base(&cl_controller, false);"));
     assert!(after("NavigationCompletedEventHandler::create(").split("add_NavigationCompleted").next().unwrap().contains("page_base(&nc_controller, true);"));
@@ -2046,7 +2014,7 @@ fn closing_a_tab_leads_back_to_where_the_user_was() {
     assert_eq!(c.closed(7), Some(1));
     c.opened(8, None);
     assert_eq!(c.closed(8), None);
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let part = |from: &str, to: &str| main.split(from).nth(1).unwrap().split(to).next().unwrap().to_string();
     assert!(part("macro_rules! open_tab {", "active_tab_idx = tabs.len() - 1;").contains("CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));"));
     assert!(part("cmd == \"NEW_TAB\" || cmd == \"NEW_INCOGNITO\" {", "active_tab_idx = tabs.len() - 1;").contains("CAME_FROM.with(|c| c.borrow_mut().opened(tid, tabs.get(active_tab_idx).map(|t| t.id)));"));
@@ -2059,7 +2027,7 @@ fn closing_a_tab_leads_back_to_where_the_user_was() {
 /// so the card's place is counted from there.
 #[test]
 fn peeks_card_is_where_its_page_is() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let layout = main.split("\nfn layout_webviews(").nth(1).unwrap().split("\n}\n").next().unwrap();
     assert!(layout.contains("position: LogicalPosition::new(grip, 0.0).into()"), "where the toolbar starts");
     assert!(layout.contains("PEEK_RECT.with(|r| r.set([x - grip, y, pw, ph]));"));
@@ -2075,7 +2043,7 @@ fn only_pages_that_came_are_in_the_history() {
     for own in ["about:blank", "shunno://newtab", "blob:https://a.example/1", "data:text/html,x", ""] {
         assert!(!keep(own, false, false), "{own}");
     }
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let meta = main.split("msg.strip_prefix(\"META:\")").nth(1).unwrap().split("state::note_visit(").next().unwrap();
     assert!(meta.contains("if state::belongs_in_history(&from, tab.incognito, place(tab_id, |p| p.failed)) {"));
     assert!(main.contains("a.IsErrorPage(&mut failed)"));
@@ -2190,13 +2158,13 @@ fn menus_have_scroll_edges_and_open_at_the_top() {
     // Missing scriptlet resources make a download due, looked at for as long as Shunno is open.
     let b = include_str!("../src/blocker.rs");
     assert!(b.contains("|| !self.has_resources() {\n            return Some(Update::All);"));
-    assert!(app_source().contains("if let Some(what) = blocker::global().due() {"));
+    assert!(include_str!("../src/main.rs").contains("if let Some(what) = blocker::global().due() {"));
 }
 
 
 #[test]
 fn page_events_share_one_toolbar_update_and_lists_are_sent_once() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let push = main.split("let push_chrome_state = move").nth(1).unwrap().split("let snap = ChromeSnapshot").next().unwrap();
     assert!(push.contains("PUSH_FROM_PAGE") && push.contains("AppEvent::FlushChrome(win_key)") && push.contains("LISTS_SENT"));
     // What the user does (toolbar commands) is never delayed.
@@ -2208,7 +2176,7 @@ fn page_events_share_one_toolbar_update_and_lists_are_sent_once() {
 
 #[test]
 fn youtube_requests_skip_the_window_thread_but_ad_hosts_do_not() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let pats = main.split("const YOUTUBE_NET_FILTERS").nth(1).unwrap().split("];").next().unwrap();
     for host in ["doubleclick.net", "googlesyndication.com", "googleadservices.com", "google-analytics.com"] {
         assert!(pats.contains(host), "{host}");
@@ -2374,7 +2342,7 @@ fn the_interface_follows_the_design_tokens() {
     for (i, _) in css.match_indices("linear-gradient(") {
         assert!(css[..i].rfind("mask-image").unwrap_or(0) > css[..i].rfind("background").unwrap_or(0), "{}", &css[i..i + 60]);
     }
-    let html = app_source();
+    let html = include_str!("../src/main.rs");
     assert!(ui.contains("__INTER_WOFF2__") && !html.contains("with_html(ui_chrome::CHROME_HTML)"));
 }
 
@@ -2610,7 +2578,7 @@ fn popups_need_a_click() {
 fn popups_become_tabs_that_keep_their_opener() {
     // Sign in, payment and bank windows talk to the page that opened them (window.opener) and close
     // themselves. No window of WebView2's own is left: it would have neither address nor blocker.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let h = main.split("NewWindowRequestedEventHandler::create(").nth(1).unwrap().split("add_NewWindowRequested(").next().unwrap();
     assert!(h.find("args.SetHandled(true)").unwrap() < h.find("GetDeferral()").unwrap(), "refused unless something below says otherwise");
     assert!(h.contains("IsUserInitiated"));
@@ -2630,7 +2598,7 @@ fn a_saved_session_keeps_titles_and_pins() {
     assert_eq!(state::front_tab(&[old.clone(), t.clone(), old.clone()]), 1);
     assert_eq!(state::front_tab(&[old.clone(), old.clone()]), 0);
     assert_eq!(state::front_tab(&[]), 0);
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let tick = main.split("Event::UserEvent(AppEvent::SleepCheck) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::ToggleFullscreen)").next().unwrap();
     assert!(tick.contains("save_session(&open)"), "written every minute when it changed, not only when Shunno is closed");
     // Only the tab in front is loaded at the start; the others when they are opened.
@@ -2640,7 +2608,7 @@ fn a_saved_session_keeps_titles_and_pins() {
 /// The web engine ending is noticed, noted in crash.log, and Shunno comes back with its tabs.
 #[test]
 fn engine_failures_are_noticed() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let h = main.split("fn watch_engine(").nth(1).unwrap().split("\n}\n").next().unwrap();
     assert!(h.contains("add_ProcessFailed(") && h.contains("crashlog::write("));
     assert!(!h.contains(".Source("), "no page address goes into the log");
@@ -2667,11 +2635,11 @@ fn engine_failures_are_noticed() {
 /// The toolbar's page is Shunno itself: nothing may take its place or run beside it.
 #[test]
 fn nothing_replaces_the_toolbar_page() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let little = include_str!("../src/little.rs");
     assert_eq!(main.matches(".with_html(").count(), main.matches("= lock_own_page(").count(), "every page of Shunno's own");
     let lock = main.split("fn lock_own_page(").nth(1).unwrap().split("\n}\n").next().unwrap();
-    assert!(lock.contains("with_navigation_handler(") && lock.contains("with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)") && lock.contains("with_browser_accelerator_keys(false)"));
+    assert!(lock.contains("with_navigation_handler(") && lock.contains("with_new_window_req_handler(|_| false)") && lock.contains("with_browser_accelerator_keys(false)"));
     let ui = include_str!("../src/ui_chrome.rs");
     for page in [ui, little] {
         let csp = page.split("http-equiv=\"Content-Security-Policy\" content=\"").nth(1).expect("a policy").split('"').next().unwrap();
@@ -2702,7 +2670,7 @@ fn the_address_bar_knows_whose_page_it_is() {
         assert!(!is_unencrypted(u), "{u}");
     }
     // A page the user went on to although its certificate is wrong is marked too.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("add_ServerCertificateErrorDetected(") && main.contains("insecure: is_insecure(&active_url),"));
 }
 
@@ -2804,7 +2772,7 @@ fn a_blocked_file_is_replaced_by_the_stand_in_its_rule_names() {
     assert_eq!(check("https://ads.example/free.js", "script"), Verdict::Allow);
     assert_eq!(check("https://own.example/a.js", "script"), Verdict::Block, "a stand-in we do not have");
     // An advertisement's frame is left empty; an error page would be drawn in its place.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("blocker::Verdict::Block if req_type == \"subdocument\" => (\"text/html\".into(), Vec::new())"));
 }
 
@@ -2827,13 +2795,13 @@ fn style_text_and_action_rules_reach_the_page() {
         ]
     );
     assert!(e.cosmetic("https://shop.example/", &["a".into()], &[], false).actions.is_empty(), "once per page");
-    assert!(app_source().contains("if !c.css.is_empty() || !c.generic || !c.actions.is_empty() {"));
+    assert!(include_str!("../src/main.rs").contains("if !c.css.is_empty() || !c.generic || !c.actions.is_empty() {"));
 }
 
 /// Cookies and stored files of every site can be deleted in one go, not only a site at a time.
 #[test]
 fn cookies_and_cache_can_be_cleared() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let ui = include_str!("../src/ui_chrome.rs");
     assert!(ui.contains("send('CLEAR_ALL_SITE_DATA')"));
     let h = main.split("cmd == \"CLEAR_ALL_SITE_DATA\" {").nth(1).unwrap().split("} else if").next().unwrap();
@@ -2843,7 +2811,7 @@ fn cookies_and_cache_can_be_cleared() {
 /// Ctrl+click and the middle button open a tab without leaving the page, as in every browser.
 #[test]
 fn a_link_can_open_behind_the_page() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let nw = main.split("Event::UserEvent(AppEvent::NewWindow(id, opener_id)) => {").nth(1).unwrap().split("AppEvent::CloseSelf(tab_id)").next().unwrap();
     assert!(nw.contains("let behind = w.behind ||") && nw.matches(", behind);").count() == 2);
     assert!(main.split("if !$behind {").nth(1).unwrap().split('}').next().unwrap().contains("active_tab_idx = tabs.len() - 1;"));
@@ -2866,7 +2834,7 @@ fn licenses_are_published_with_the_exe() {
 /// times for each, and at the end.
 #[test]
 fn history_is_written_in_one_go() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let change = main.split("state::note_visit(&mut history").nth(1).unwrap().split("push_chrome_state(").next().unwrap();
     assert!(change.contains("HISTORY_DUE.swap(true") && !change.contains("save_history_ordered("));
     let end = main.split("if let Event::LoopDestroyed = event {").nth(1).unwrap().split("return;").next().unwrap();
@@ -3082,7 +3050,7 @@ fn an_empty_page_is_a_new_tab_a_warning_or_what_another_page_writes_there() {
 /// The engine's events reach `state::Place`, and nothing else sets a tab's address from a page.
 #[test]
 fn addresses_and_page_messages_come_from_the_engine() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let nav = main.split(".with_navigation_handler(move |nav_url| {").nth(1).unwrap().split(".build()?").next().unwrap();
     assert!(!nav.contains("TabUrlChanged"), "a page that only starts to load must not change the address");
     let hooks = main.split("fn attach_native_webview2_hooks(").nth(1).unwrap().split("#[cfg(not(windows))]").next().unwrap();
@@ -3110,7 +3078,7 @@ fn addresses_and_page_messages_come_from_the_engine() {
 /// The text with the password runs in the page only if that is still the site it is for.
 #[test]
 fn a_password_goes_only_to_the_page_it_was_asked_for() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let on = main.split("fn page_call_on(").nth(1).unwrap().split("\n}\n").next().unwrap();
     assert!(on.contains("location.origin===") && on.contains("page_call(name, args)"));
     let fill = main.split("msg.strip_prefix(\"PW_FILL:\")").nth(1).unwrap().split("} else if").next().unwrap();
@@ -3122,7 +3090,7 @@ fn a_password_goes_only_to_the_page_it_was_asked_for() {
 /// The toolbar is told when the page in front loads, and can stop it.
 #[test]
 fn loading_is_shown_and_can_be_stopped() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("loading: active_loading,") && main.contains("place(t.id, |p| p.loading)"));
     let stop = main.split("cmd == \"STOP\" {").nth(1).unwrap().split("} else if").next().unwrap();
     assert!(stop.contains("Go::Stop") && main.contains("Go::Stop => core.Stop(),"));
@@ -3132,7 +3100,7 @@ fn loading_is_shown_and_can_be_stopped() {
 /// screen, says which site did it, and comes back when the page, the tab or the user leaves.
 #[test]
 fn a_page_can_fill_the_screen_and_the_user_is_told() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let hooks = main.split("fn attach_native_webview2_hooks(").nth(1).unwrap().split("#[cfg(not(windows))]").next().unwrap();
     assert!(hooks.contains("add_ContainsFullScreenElementChanged(") && hooks.contains("AppEvent::PageFullscreen(tab_id, "));
     let on = main.split("Event::UserEvent(AppEvent::PageFullscreen(tab_id, on)) => {").nth(1).unwrap();
@@ -3150,7 +3118,7 @@ fn a_page_can_fill_the_screen_and_the_user_is_told() {
 /// Keys pressed in Little Shunno or in a Peek are about that view, not about the tab in the main window.
 #[test]
 fn keys_in_a_small_window_do_not_reach_the_main_one() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("PageShortcut(usize, &'static str),") && main.contains("ToggleFullscreen(Option<usize>),"));
     let keys = main.split("Event::UserEvent(AppEvent::PageShortcut(view, id)) => {").nth(1).unwrap();
     let keys = keys.split("\n            Event::UserEvent(").next().unwrap();
@@ -3173,7 +3141,7 @@ fn a_start_that_ended_at_once_opens_a_new_tab_next_time() {
     assert!(!ended_at_once("1000 1060"));
     assert!(!ended_at_once("1000 90000"));
     assert!(!ended_at_once("") && !ended_at_once("1000") && !ended_at_once("x y"));
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("let at_once = crashlog::begin("));
     // (Not one more each time: a New Tab may be in front already.)
     assert!(main.contains("if (restart.again || at_once) && initial.get(state::front_tab(&initial)).is_none_or(|t| t.url != \"shunno://newtab\") {"));
@@ -3184,7 +3152,7 @@ fn a_start_that_ended_at_once_opens_a_new_tab_next_time() {
 /// Back and Forward say whether there is anywhere to go.
 #[test]
 fn back_and_forward_are_off_when_there_is_nowhere_to_go() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("can_back: ") && main.contains("can_forward: ") && main.contains("c.CanGoForward(&mut can)"));
     assert!(main.contains("add_HistoryChanged("));
 }
@@ -3198,7 +3166,7 @@ fn handing_over_to_a_closing_shunno_is_noticed() {
     let sent = hand.split("let taken = send_to_profile(").nth(1).unwrap().split("std::thread::sleep").next().unwrap();
     let (wait, leave) = (sent.find("if taken { STAYS_MS } else { 0 }").unwrap(), sent.find("return true;").unwrap());
     assert!(wait < leave && sent.contains("const STAYS_MS: u32 = 2000;"));
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let restart = main.split("cmd == \"RESTART_FOR_UPDATE\" {").nth(1).unwrap().split("} else if cmd").next().unwrap();
     assert!(restart.contains("--after={}"));
 }
@@ -3217,7 +3185,7 @@ fn history_does_not_keep_huge_addresses() {
 /// toolbar page is told: otherwise a piece of it stays in the toolbar.
 #[test]
 fn a_panel_the_browser_closes_is_closed_in_the_toolbar_too() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     assert!(main.contains("if !drawer_open && panels.remove(&current_key) {") && main.contains("window.__panelGone && window.__panelGone()"));
     let open = main.split("cmd.starts_with(\"DRAWER_OPEN:\") {").nth(1).unwrap().split("} else if").next().unwrap();
     assert!(open.contains("panels.insert(current_key);"));
@@ -3240,7 +3208,7 @@ fn the_zoom_is_set_when_another_site_comes() {
     assert!(p.new_site("a.example"));
     assert!(!p.new_site("a.example"));
     assert!(p.new_site("b.example") && p.new_site("a.example"));
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let h = main.split("Event::UserEvent(AppEvent::TabUrlChanged(tab_id, source)) => {").nth(1).unwrap().split("\n            Event::UserEvent(").next().unwrap();
     let (changed, zoom) = (h.split("if tab.url != url {").nth(1).unwrap().split("\n                    }\n").next().unwrap(), h.split("p.new_site(&h)").nth(1).unwrap());
     assert!(!changed.contains("apply_tab_zoom") && zoom.contains("apply_tab_zoom(wv, saved_zoom)"));
@@ -3250,7 +3218,7 @@ fn the_zoom_is_set_when_another_site_comes() {
 /// the user's wish and save it for one of the two sites, so it makes the zoom its own before.
 #[test]
 fn a_new_page_does_not_change_the_zoom_of_a_site() {
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     let start = main.split("let ns_handler = NavigationStartingEventHandler::create(").nth(1).unwrap().split("add_NavigationStarting(").next().unwrap();
     assert!(start.contains("ns_controller.ZoomFactor(&mut zoom)") && start.contains("ns_controller.SetZoomFactor(zoom)"));
 }
@@ -3377,7 +3345,7 @@ fn an_extension_update_takes_the_place_of_the_old_copy() {
 fn a_minimised_window_keeps_its_layout() {
     // Windows makes a minimised window tiny. Pages laid out for that size show up small in the corner
     // when it comes back.
-    let main = app_source();
+    let main = include_str!("../src/main.rs");
     for f in ["fn layout_webviews(", "fn layout_little("] {
         let body = main.split(f).nth(1).unwrap();
         let (guard, size) = (body.find("is_minimized()").unwrap(), body.find("inner_size()").unwrap());
@@ -3449,89 +3417,5 @@ fn missing_update_information_is_noticed() {
 fn youtube_frames_are_told_apart() {
     for (host, yes) in [("www.youtube.com", true), ("youtube.com", true), ("www.youtube-nocookie.com", true), ("notyoutube.com", false), ("youtube.com.evil.example", false), ("", false)] {
         assert_eq!(scriptlets::is_youtube(host), yes, "{host}");
-    }
-}
-
-// ---------------------------------------------------------------- v2.58.0
-
-#[test]
-fn a_backup_opens_with_its_password_only() {
-    let b = backup::Backup { app: "2.58.0".into(), my_filters: "||x.example^".into(), passwords: passwords::VaultData { never: vec!["https://never.example".into()], ..Default::default() }, ..Default::default() };
-    let file = backup::write(&b, "correct horse battery").unwrap();
-    assert!(backup::is_backup(&file) && !String::from_utf8_lossy(&file).contains("example"), "nothing readable in it");
-    assert_eq!(backup::read(&file, "correct horse battery").unwrap().my_filters, "||x.example^");
-    assert!(backup::read(&file, "correct horse batterY").unwrap_err().contains("Wrong password"));
-    // Any changed byte: the parameters, the salt, the nonce, the content.
-    for at in [16, 40, 60, file.len() - 1] {
-        let mut bad = file.clone();
-        bad[at] ^= 1;
-        assert!(backup::read(&bad, "correct horse battery").is_err(), "byte {at}");
-    }
-    assert_ne!(file[16..56], backup::write(&b, "correct horse battery").unwrap()[16..56], "salt and nonce are new each time");
-    assert!(backup::write(&b, "too short").unwrap_err().contains("10"));
-    // A file made to take all memory is refused before any work.
-    let mut huge = file.clone();
-    huge[8..12].copy_from_slice(&u32::MAX.to_le_bytes());
-    assert!(backup::read(&huge, "x").unwrap_err().contains("damaged"));
-    assert!(backup::read(b"PK\x03\x04 something else entirely, long enough to have a header of its own", "x").unwrap_err().contains("not a Shunno"));
-    // One of an older or a newer version with fewer or more parts still opens.
-    let other = backup::seal(br#"{"app":"9.0.0","bookmarks":[],"new_part":{"a":1}}"#, "correct horse battery").unwrap();
-    assert!(backup::read(&other, "correct horse battery").unwrap().settings.is_none());
-}
-
-#[test]
-fn restoring_adds_and_never_loses() {
-    use passwords::{Credential, VaultData};
-    let c = |id: u64, origin: &str, user: &str, pw: &str, updated: u64| Credential { id, origin: origin.into(), username: user.into(), password: pw.into(), created: 1, updated };
-    let mut here = VaultData { creds: vec![c(1, "https://a.example", "me", "newer", 20), c(2, "https://b.example", "me", "old", 5)], never: vec!["https://n.example".into()] };
-    let from = VaultData {
-        creds: vec![c(1, "https://www.a.example", "me", "older", 10), c(2, "https://b.example", "me", "fresh", 9), c(3, "https://c.example", "me", "c", 1), c(4, "javascript:alert(1)", "x", "x", 1)],
-        never: vec!["https://n.example".into(), "https://m.example".into()],
-    };
-    assert_eq!(backup::merge_passwords(&mut here, from.clone()), (1, 1));
-    let got: Vec<(u64, &str)> = here.creds.iter().map(|c| (c.id, c.password.as_str())).collect();
-    assert_eq!(got, [(1, "newer"), (2, "fresh"), (3, "c")]);
-    assert_eq!(here.never.len(), 2);
-    assert_eq!(backup::merge_passwords(&mut here, from), (0, 0), "a second time changes nothing");
-    let b = |url: &str, folder: &str| state::BookmarkEntry { title: "t".into(), url: url.into(), folder: folder.into(), created_at: 1 };
-    let mut mine = vec![b("https://a.example/", "Work")];
-    assert_eq!(backup::merge_bookmarks(&mut mine, vec![b("https://a.example/", "Work"), b("https://a.example/", "Home"), b("https://b.example/", "Work")]), 2);
-    let s = backup::fit_settings(GlobalSettings { custom_downloads_dir: Some("Q:/not/on/this/pc".into()), active_search_engine: 99, ..GlobalSettings::default() });
-    assert_eq!((s.custom_downloads_dir, s.active_search_engine), (None, 0));
-    assert_eq!(userscripts::script_name("a b.js"), Some("a b.js"));
-    for bad in ["../x.js", "x\\y.js", "C:x.js", ".js", "x.exe", ".hidden.js", "a\nb.js"] {
-        assert_eq!(userscripts::script_name(bad), None, "{bad}");
-    }
-}
-
-#[test]
-fn a_page_is_translated_and_found_again() {
-    use translate::{original_of, page_url, target};
-    let page = "https://news-site.example.org/a%20b/?q=1&x=%2F#part";
-    let t = page_url(page, "en").unwrap();
-    assert!(t.starts_with("https://translate.google.com/translate?sl=auto&tl=en&hl=en&u=https%3A%2F%2Fnews-site.example.org%2F"), "{t}");
-    assert!(!t.contains("part"));
-    assert_eq!(original_of(&t).as_deref(), Some("https://news-site.example.org/a%20b/?q=1&x=%2F"));
-    let shown = "https://news--site-example-org.translate.goog/a%20b/?q=1&_x_tr_sl=auto&_x_tr_tl=en&x=%2F&_x_tr_hl=en#part";
-    assert_eq!(original_of(shown).as_deref(), Some(page));
-    assert_eq!(original_of("https://old-example-org.translate.goog/?_x_tr_sch=http&_x_tr_tl=en").as_deref(), Some("http://old.example.org/"));
-    assert_eq!(original_of("https://app-example-org.translate.goog/x?a&_x_tr_sch=http&_x_tr_port=8088&_x_tr_tl=en").as_deref(), Some("http://app.example.org:8088/x?a"));
-    assert_eq!((original_of(page), page_url(shown, "en")), (None, None), "not twice");
-    for own in ["shunno://newtab", "http://192.168.0.1/", "http://localhost:3000/", "file:///C:/a.html", "https://192-168-0-1.translate.goog/"] {
-        assert_eq!((page_url(own, "en"), original_of(own)), (page_url(own, "en").filter(|_| own.contains("goog")), None), "{own}");
-    }
-    let t = page_url("https://me:secret@site.example.org/", "bn").unwrap();
-    assert!(!t.contains("secret") && t.contains("tl=bn"), "{t}");
-    assert_eq!([target("de", "en-US"), target("system", "bn-BD"), target("", "zh-HK"), target("", "zh-CN"), target("x", "xx-YY"), target("system", "nb-NO")], ["de", "bn", "zh-TW", "zh-CN", "en", "no"]);
-    assert!(translate::text_url("a & b?", "en").ends_with("text=a+%26+b%3F"));
-}
-
-#[test]
-fn the_toolbar_offers_the_languages_shunno_knows() {
-    let ui = include_str!("../src/ui_chrome.rs");
-    let list = ui.split("const LANGS = [").nth(1).unwrap().split("];").next().unwrap();
-    assert_eq!(list.matches("['").count(), translate::LANGS.len());
-    for (code, name) in translate::LANGS {
-        assert!(list.contains(&format!("['{code}', '{name}']")), "{code}");
     }
 }

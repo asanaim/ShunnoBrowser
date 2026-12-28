@@ -155,7 +155,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['new59']
+ONLY=['race']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -933,5 +933,19 @@ if True:
                 ms=[float(x) for x in _re.findall(r'view made in ([\d.]+)',open('out/trace.txt').read())]
                 print('  ','own engine each' if own else 'shared engine  ','| view made: middle',round(st.median(ms),1),'ms, slowest',max(ms),'of',len(ms),'| command to request: middle',round(st.median(ts),1),'ms of',len(ts))
         q=fresh(); cmd(q,'TOGGLE_GLOBAL:force_dark_pages'); time.sleep(1); cmd(q,f'NAV_NEW_TAB:{U}/w?afterdark'); time.sleep(4); print('a new tab after "Darken all sites" was changed',tabs(q),'asked for',any('afterdark' in h[0] for h in HITS)); cmd(q,'TOGGLE_GLOBAL:force_dark_pages'); time.sleep(1)
+    go(f)
+    def f():
+        sect('race')
+        q0=fresh(); time.sleep(3); empty=0; longest=0; reqs=[]; shown=[]
+        for k in range(150):
+            u=(U if k%2 else V)+f'/w?race{k}x'; t0=time.time(); q=nav(None,q0,u,f'race{k}x'); t1=time.time(); had=q.evaluate('document.documentElement!==null&&!!document.querySelector("h1")')
+            if not had:
+                empty+=1
+                while time.time()-t1<3 and not q.evaluate('!!document.querySelector("h1")'): pass
+                longest=max(longest,time.time()-t1)
+            h=next((x[1] for x in HITS if f'race{k}x' in x[0]),None); reqs.append((h-t0)*1000 if h else 9999)
+            shown.append(q.evaluate('(()=>{const n=performance.getEntriesByType("navigation")[0];return [n.responseEnd-n.startTime,n.domContentLoadedEventEnd-n.startTime,n.loadEventEnd-n.startTime]})()'))
+        import statistics as st
+        print('   empty at first',empty,'of 150, longest',round(longest*1000),'ms | command to request: middle',round(st.median(reqs),1),'ms, 95th',round(sorted(reqs)[142],1),'| in the page: answer, read, loaded',[round(st.median(x),1) for x in zip(*shown)])
     go(f)
     kill()
