@@ -1,18 +1,42 @@
-# Shunno Browser — Architecture Overview (`v2.54.0`)
+# Shunno Browser: architecture (`v2.56.0`)
 
-## 1. Process & Window Model
-- **Window & Event Loop (`tao`):** Native Win32 window hosting two child `wry` Edge WebView2 surfaces (`chrome_wv` and active `BrowserTab.webview`).
-- **Design tokens (`:root` in `ui_chrome.rs`):** colours, corners and type from DESIGN.md. Components use the names, not values; `the_interface_follows_the_design_tokens` in `tests/core_tests.rs` checks sizes, weights, shadows and gradients. Native colours that must match: `set_frame_theme`, `page_background` (main.rs) and `RADIUS` (window_shape.rs).
-- **Tab memory (`tab_memory.rs`):** the rules and page scripts for low memory, pause and unload. An unloaded tab is a `BrowserTab` whose `TabView` is empty; the tabs on screen are loaded again at `MainEventsCleared`, whichever command showed them. What the page needs back is kept in memory only.
-- **Window shape (`window_shape.rs`):** a region cuts the browser window to 18 px corners. Such a window gets no shadow from Windows and has stepped edges, so four thin click-through windows directly behind it draw the shadow and the partly covered pixels. No region while maximized, snapped or full screen.
-- **Panels over the page (`layout_webviews`):** WebView2 child windows do not blend over each other, so while a panel (menu, Settings, Bookmarks and History, Downloads), a menu, the palette or a sheet is open the toolbar web view is stretched over the whole window and draws the panel as a floating popover; the tab keeps its size underneath. When it closes the toolbar view shrinks back to the bar.
+## 1. Process and window model
+- **Window and event loop (`tao`):** a native Win32 window with two kinds of child web views (`wry`, Edge WebView2): the toolbar (`chrome_wv`) and one per loaded tab (`BrowserTab.webview`). One thread owns them all; whatever takes time runs on `tokio` workers and comes back as an `AppEvent`.
+- **Design tokens (`:root` in `ui_chrome.rs`):** colours, corners and type; principles, sources and licences are in DESIGN.md.
+- **Panels over the page (`layout_webviews`):** WebView2 child windows do not blend over each other, so while a panel, a menu, the palette or a sheet is open the toolbar web view is stretched over the whole window and draws the panel as a floating popover; the tab keeps its size underneath. When it closes the toolbar view shrinks back to the bar.
+- **Window shape (`window_shape.rs`):** a region cuts the browser window to 16 px corners. Such a window gets no shadow from Windows and has stepped edges, so four thin click-through windows directly behind it draw the shadow and the partly covered pixels. No region while maximized, snapped or full screen.
+- **Full screen:** F11 (`ToggleFullscreen`), or a page's own element (`PageFullscreen`). WebView2 makes such an element only as large as its view and tells Shunno, which makes the window the screen and shows a notice: the toolbar view, cut to that one rectangle (`PageFs`, `Note`).
+- **Tab memory (`tab_memory.rs`):** the rules and page scripts for low memory, pause and unload. An unloaded tab is a `BrowserTab` whose `TabView` is empty; the tabs on screen are loaded at `MainEventsCleared`, whichever command showed them. The tabs of the last session start unloaded, but for the one in front.
+- **Session:** the open tabs are written to `session.json` within a minute of a change and at the end.
 
-## 2. Module Layout
-- `src/main.rs`: Event loop, tab lifecycle, native `ICoreWebView2_2` / `ICoreWebView2_8` hooks, and authenticated IPC router.
-- `src/state.rs`: Persistent JSON storage (`%LOCALAPPDATA%\ShunnoBrowser\`) for global settings, per-site policies, bookmarks, history, and session restore.
-- `src/sanitizer.rs`: Tracking parameter removal (`utm_*`, `fbclid`, `gclid`, `si`, `igshid`) and AMP-to-canonical URL resolution.
-- `src/userscripts.rs`: SHA-256 hash verification and `@match` domain gating for approved user-scripts.
-- `src/downloader.rs`: 32-thread HTTP range downloader (`NativeDownloaderDesktop`) with `206 Partial Content` verification, duplicate detection, auto-cleanup, HLS `.m3u8` assembly, and optional FFmpeg DASH muxing.
-- `src/blocker.rs`: Brave `adblock` engine. Filter list catalog, per list text cache (`filters/list-<id>.txt`), My Filters (`filters/user.txt`), settings (`filters/settings.json`), and the compiled engine cache with a build key (`filters/engine.key`) so a change recompiles without a download. Element picker rules are validated as `host##selector` for the tab's own host.
-- `assets/js/content_guard.js`: Element picker (closed Shadow DOM, constructable stylesheet, trusted input only), Trusted-Types safe Shadow-DOM floating media pill (`PiP` + stream picker), debounced `MutationObserver` cleaner, and audio playback reporter.
-- `src/secure_dns.rs`: Encrypted DNS. Writes `dns_over_https` into the engine's `Local State` file before the first web view is created; Chromium reads it only at start.
+## 2. When something fails
+- `watch_engine` hears of every ended or hanging WebView2 process and writes it to `crash.log` (`crashlog.rs`; panics and native faults go there too).
+- The whole engine ended: Shunno saves the session, starts itself again (`--after=<process id> --crashed`; the new one waits until the old one is gone) and says what happened. After less than a minute it starts with a New Tab in front; the third time it stops with a message.
+- The toolbar's process ended: its page is loaded again and asks for its state (`REFRESH_UI`). A page's process: Reload works.
+- Shunno itself ended within a minute of its start (`running` in the data folder, `crashlog::begin`): the next start puts a New Tab in front.
+- WebView2 missing or not starting: a Windows message says what to do.
+
+## 3. How a page is opened
+1. `open_page`, or a new tab's `Then::Open` / `Then::Become`, asks `with_scriptlets` to put the filter lists' scriptlets for the site in the tab. That takes WebView2 5 to 80 ms; the page is opened when it is done. A link to another site announces it when the mouse button goes down (`PREPARE:`).
+2. `NavigationStarting`: HTTPS only, the site's settings (`SitePolicy`), which requests are looked at (`NetFilters`), scriptlets of the last site out.
+3. `WebResourceRequested`: `Blocker::verdict` lets a request go, blocks it, or answers with the stand-in the rule names. A frame's request waits for its site's scriptlets (`hold_frame`).
+4. At document start `content_guard.js` asks for the page's hiding rules (`COSMETIC:`) and gets a style sheet, plus the rules a style sheet cannot express.
+5. `NewWindowRequested`: `permissions::popup_rule` decides; an allowed window becomes a tab and stays connected to its opener (`SetNewWindow`).
+
+The address a tab shows is `state::Place`, fed by `NavigationStarting`, `SourceChanged`, `ContentLoading` and `NavigationCompleted`. Messages of the page script arrive through `listen_to_page`, not through `wry`, whose handler ends the program on addresses such as `blob:` and `file:///`.
+
+## 4. Modules
+- `src/main.rs`: event loop, tabs, windows, WebView2 events, the two message routers (toolbar, pages).
+- `src/state.rs`: settings, site policies, bookmarks, history, session, profiles; JSON in `%LOCALAPPDATA%\ShunnoBrowser\`, written through a temporary file.
+- `src/sanitizer.rs`: what typed text means (address or search, public suffix list), tracking parameters, AMP, which addresses are public.
+- `src/blocker.rs`: Brave's `adblock` engine, two of them as in Brave (lists with first party protection, all others). List catalog and conditions (`!#if`), downloads (compressed, only what changed; YouTube's lists every 8 hours, all daily), cache of the compiled engines with a build key.
+- `src/scriptlets.rs`: the wrapper around a site's scriptlets and Shunno's own small set, used until the published resources are there.
+- `src/downloader.rs`: segmented HTTP downloads, HLS and DASH through FFmpeg, yt-dlp, queue, helper tools.
+- `src/passwords.rs`, `src/permissions.rs`, `src/https_guard.rs`, `src/secure_dns.rs`, `src/extensions.rs`, `src/importer.rs`, `src/updater.rs`, `src/userscripts.rs`, `src/little.rs` (Little Shunno, one instance per profile, default browser).
+- `src/ui_chrome.rs`: the toolbar page, one HTML document. `src/bin/sign_update.rs`: signer used by CI.
+- `assets/js/content_guard.js`: the page script (hiding rules, download button, password menu, find, element picker, Peek). `scriptlet_page.js`, `stream_replace.js`, `reader.js`, `tab_*.js`, `offline_page.js`: see their first lines.
+
+## 5. Tests
+- `cargo test`: `tests/core_tests.rs` (rules, parsing, decisions) and `tests/fuzz.rs`.
+- `python tests/page/run.py`: the page script and the toolbar page in a real Chrome.
+- CI runs both; the EXE itself is tried by hand on Windows.

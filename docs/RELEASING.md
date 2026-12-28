@@ -47,4 +47,14 @@ CA's own signing action or command; the rest of the workflow needs no change.
   The new number must be higher than every published one: installed copies ignore a lower version,
   so a renumbering such as 2.x to 1.0.0 would stop all of them from updating.
 - Add a `CHANGELOG.md` entry.
-- Generate third-party notices: `cargo install cargo-about && cargo about generate about.hbs > THIRD_PARTY_LICENSES.html`.
+- The licenses of the crates (`THIRD_PARTY_LICENSES.txt`) are collected and published by CI (`scripts/licenses.py`).
+- `python tests/page/run.py` and, on Windows, a look at the EXE: a video on YouTube, a download, a sign in with a pop-up window.
+
+## 4. The scriptlets' sources
+
+`adblock-resources.json` is put together from two commits named in `.github/workflows/main.yml` and signed with the update key, so move them with care. The aim is what Brave uses:
+
+- uBlock Origin: the commit of `submodules/uBlock` in https://github.com/brave/brave-core-crx-packager (a mirror of uBlock Origin; name the same version in gorhill/uBlock).
+- Brave's own resources: the head of https://github.com/brave/adblock-resources.
+
+Look at what changed between the old and the new commit before you change the names. New rules in the lists can name scriptlets an old file does not have; those rules are then ignored.

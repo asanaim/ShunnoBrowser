@@ -11,33 +11,38 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
+<title>Shunno</title>
+<!-- Nothing is loaded into the toolbar or sent from it: its page is complete, and it talks to Shunno only. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; base-uri 'none'; form-action 'none'">
 <style>
-  /* Inter stands in for SF Pro, which Apple licenses for its own platforms only. */
+  /* Inter: open source (SIL Open Font License). */
   @font-face { font-family: "Inter"; font-weight: 100 900; src: url(data:font/woff2;base64,__INTER_WOFF2__) format("woff2"); }
   :root {
-    /* Tokens from the project's DESIGN.md. Colours are used through these names only. */
-    --primary: #0066cc;         /* Action Blue: the one accent, fills */
-    --focus: #0071e3;           /* keyboard focus and selected outlines */
-    --link: #0066cc;            /* accent as text or glyph */
-    --ink: #1d1d1f;
-    --ink-80: #333333;          /* helper text */
-    --ink-48: #7a7a7a;          /* disabled text and placeholders */
+    /* Shunno's own look: see docs/DESIGN.md. Colours are used through these names only.
+       The accent is the blue of Shunno's logo; the greys and reds are Radix Colors (MIT). */
+    --primary: #0062eb;         /* the one accent, fills */
+    --focus: #0062eb;           /* keyboard focus and selected outlines */
+    --link: #0062eb;            /* accent as text or glyph */
+    --ink: #1c2024;             /* slate 12 */
+    --ink-2: #60646c;           /* slate 11: helper text */
+    --ink-3: #60646c;           /* placeholders */
     --canvas: #ffffff;
-    --parchment: #f5f5f7;
-    --pearl: #fafafc;
-    --hairline: #e0e0e0;
-    --glass: rgba(245, 245, 247, 0.96);
-    --blue-soft: rgba(0, 102, 204, 0.10);
-    --red-fill: #d70015;
-    --red: #d70015;             /* not in DESIGN.md (it names no error colour): errors and deleting only */
-    --input-bg: rgba(210, 210, 215, 0.40);
-    --win-r: 18px; /* rounded.lg, every surface: window, panels, menus, dialogs, cards and groups (window_shape.rs) */
-    --r-sm: 8px;   /* rounded.sm: compact controls and rows */
+    --ground: #f0f0f3;          /* slate 3: behind cards, strips and sheets */
+    --pearl: #f9f9fb;           /* slate 2 */
+    --hairline: #d9d9e0;        /* slate 6 */
+    --glass: rgba(240, 240, 243, 0.97);
+    --blue-soft: rgba(0, 98, 235, 0.10);
+    --red-fill: #ce2c31;        /* red 11: errors and deleting only */
+    --red: #ce2c31;
+    --private: #8e4ec6;         /* purple 9: private tabs */
+    --input-bg: rgba(139, 141, 152, 0.18);
+    --win-r: 16px; /* every surface: window, panels, menus, dialogs, cards and groups (window_shape.rs) */
+    --r-sm: 8px;   /* compact controls and rows */
     --r-xs: 5px;
     --pill: 9999px;
-    /* Motion: one curve family, no bounce (Apple-style deceleration). */
+    /* Motion: one curve family, no bounce (a quick start, a long settle). */
     --ease-fluid: cubic-bezier(0.32, 0.72, 0, 1);
-    /* A damped spring (about 2 % overshoot), as UIKit's default spring animations: used for small
+    /* A damped spring (about 2 % overshoot): used for small
        moving parts (switch knob, segment thumb, presses). Large surfaces keep --ease-fluid. */
     --ease-spring: linear(0, 0.08, 0.251, 0.443, 0.618, 0.759, 0.864, 0.935, 0.98, 1.005, 1.016, 1.02, 1.019, 1.016, 1.012, 1.008, 1.005, 1.003, 1.001, 1.001, 1);
     interpolate-size: allow-keywords;
@@ -49,36 +54,36 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   /* What each colour is for. Set on body, so that they follow the dark values below. */
   body {
-    --bg: var(--parchment);
-    --tab-bg: var(--parchment);
+    --bg: var(--ground);
+    --tab-bg: var(--ground);
     --surface: var(--canvas);
     --surface-solid: var(--canvas);
-    --sheet: var(--parchment);
+    --sheet: var(--ground);
     --border: var(--hairline);
     --blue: var(--primary);
     --text: var(--ink);
-    --muted: var(--ink-80);
+    --muted: var(--ink-2);
   }
   body.dark {
-    /* DESIGN.md documents no dark app: its dark tile colours, white text and Sky Link Blue. */
-    --link: #2997ff;
-    --ink: #ffffff;
-    --ink-80: #cccccc;
-    --ink-48: #a1a1a6;
-    --canvas: #272729;
-    --parchment: #1d1d1f;
-    --pearl: #2a2a2c;
-    --hairline: #3a3a3c;
-    --tab-bg: #000000;
-    --sheet: #1d1d1f;
-    --glass: rgba(29, 29, 31, 0.97);
-    --blue-soft: rgba(41, 151, 255, 0.18);
-    --red: #ff7a73;
-    --input-bg: rgba(255, 255, 255, 0.10);
+    --focus: #70b8ff;           /* blue 11 */
+    --link: #70b8ff;
+    --ink: #edeef0;             /* slate dark 12 */
+    --ink-2: #b0b4ba;           /* slate dark 11 */
+    --ink-3: #b0b4ba;
+    --canvas: #212225;          /* slate dark 3 */
+    --ground: #18191b;          /* slate dark 2 */
+    --pearl: #272a2d;           /* slate dark 4 */
+    --hairline: #363a3f;        /* slate dark 6 */
+    --tab-bg: #111113;          /* slate dark 1 */
+    --glass: rgba(24, 25, 27, 0.98);
+    --blue-soft: rgba(112, 184, 255, 0.16);
+    --red: #ff9592;             /* red dark 11 */
+    --private: #d19dff;         /* purple dark 11 */
+    --input-bg: rgba(255, 255, 255, 0.09);
   }
   * {
     box-sizing: border-box; margin: 0; padding: 0;
-    font-family: "SF Pro Text", "Inter", system-ui, -apple-system, sans-serif;
+    font-family: "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     letter-spacing: -0.01em;
     -webkit-font-smoothing: antialiased;
     user-select: none;
@@ -145,6 +150,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .ts-row:hover, .ts-row.sel { background: rgba(128, 128, 128, 0.14); }
   .ts-row .ts-t { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ts-row .ts-u { flex: 0 1 38%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+  /* A site without an icon: its first letter on a coloured tile. */
+  [data-l]::before { content: attr(data-l); }
   .ts-row .tab-fav { width: 16px; height: 16px; border-radius: var(--r-xs); flex-shrink: 0; object-fit: contain; }
   .ts-row span.tab-fav { display: inline-flex; align-items: center; justify-content: center; font-size: 10px; font-weight: 600; color: #fff; }
   .ts-row.cur .ts-t { font-weight: 600; }
@@ -233,6 +240,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .tb:hover { background: var(--input-bg); opacity: 1; }
   .tb:active { transform: scale(0.95); }
   .tb.open { background: var(--input-bg); opacity: 1; }
+  .tb:disabled { opacity: 0.28; background: transparent; transform: none; cursor: default; }
   .tb.marked { color: var(--link); opacity: 1; }
   #btn-bookmark > svg { width: 16px; height: 16px; }
   #btn-downloads > svg { width: 19px; height: 19px; }
@@ -331,7 +339,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .tab[data-narrow] .tab-title, .tab[data-narrow] .tab-audio { display: none; }
   .tab[data-narrow] .tab-close { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); opacity: 0; pointer-events: none; background: var(--surface-solid); }
   .tab[data-narrow].active .tab-close { opacity: 1; pointer-events: auto; }
-  .tab[data-narrow].active .tab-close ~ .tab-fav, .tab[data-narrow].active > .tab-fav, .tab[data-narrow].active > .tab-logo { visibility: hidden; }
+  .tab[data-narrow].active:not(.pinned) > :is(.tab-fav, .tab-logo) { visibility: hidden; }
 
   .tab-add {
     border: none; background: rgba(128, 128, 128, 0.14); color: var(--link); font-weight: 600;
@@ -413,6 +421,17 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     border: 1.5px solid transparent;
     transition: background 0.32s var(--ease-fluid), border-color 0.25s var(--ease-fluid), box-shadow 0.28s var(--ease-fluid);
   }
+  /* While the page loads a thin line fills under the address (Safari). It moves on the graphics card
+     alone and stands still after 12 seconds, however long the page takes. */
+  .firefox-capsule { position: relative; }
+  .firefox-capsule::after { content: ""; position: absolute; left: 15px; right: 15px; bottom: -1px; height: 2px; border-radius: 1px;
+    background: var(--blue); transform-origin: 0 0; opacity: 0; pointer-events: none; transition: opacity 0.35s ease 0.1s; }
+  .firefox-capsule.loading::after { opacity: 1; transition: none; animation: loadLine 12s cubic-bezier(0.08, 0.75, 0.2, 1) forwards; }
+  @keyframes loadLine { from { transform: scaleX(0); } to { transform: scaleX(0.9); } }
+  #btn-reload > svg { grid-area: 1 / 1; transition: opacity var(--dur-fast) var(--ease-fluid), transform var(--dur-fast) var(--ease-fluid); }
+  #btn-reload { display: inline-grid; place-items: center; }
+  #btn-reload > .stop, #btn-reload.busy > .again { opacity: 0; transform: scale(0.6); }
+  #btn-reload.busy > .stop { opacity: 1; transform: none; }
   .firefox-capsule:focus-within {
     background: var(--surface-solid);
     border-color: var(--focus);
@@ -444,10 +463,23 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .engine-opt:hover { background: var(--input-bg); }
   .engine-opt.active { background: var(--blue-soft); color: var(--link); }
+  .url-box { position: relative; flex: 1 1 auto; min-width: 140px; height: 100%; display: flex; align-items: center; }
   #url-input {
-    border: none; background: transparent; outline: none; flex: 1 1 auto; width: 100%; min-width: 140px;
+    border: none; background: transparent; outline: none; width: 100%; padding: 0;
     font-size: 14px; color: var(--text); user-select: text;
   }
+  /* While nobody is typing, the address is drawn here instead: the name of the site stands out and
+     is never cut off, so "bank.com.some-site.example" cannot pass for the bank. */
+  #url-view {
+    position: absolute; inset: 0; display: none; align-items: center; pointer-events: none; overflow: hidden;
+    font-size: 14px; color: var(--muted); white-space: pre; direction: ltr;
+  }
+  #url-view b { flex: none; max-width: 100%; overflow: hidden; font-weight: 400; color: var(--text); }
+  #url-view span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #url-view b + span { flex: 1 1 0; }
+  .url-box.view:not(:focus-within) #url-view { display: flex; }
+  .url-box.view:not(:focus-within) #url-input { color: transparent; }
+  #not-secure { flex: none; padding: 0 6px 0 4px; font-size: 12px; font-weight: 600; color: color-mix(in srgb, var(--red) 88%, var(--ink)); white-space: nowrap; }
   .zoom-pill {
     font-size: 12px; font-weight: 600; color: var(--link); background: var(--blue-soft);
     padding: 2px 7px; border-radius: var(--r-sm); cursor: pointer; flex-shrink: 0;
@@ -656,7 +688,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .segmented > .seg-thumb, .seg > .seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 0; width: 0; border-radius: var(--r-sm); pointer-events: none;
     background: var(--surface-solid); box-shadow: 0 0 0 1px var(--border);
     transition: transform 0.34s var(--ease-spring), width 0.34s var(--ease-spring); }
-  body.dark .segmented > .seg-thumb, body.dark .seg > .seg-thumb { background: #48484a; }
+  body.dark .segmented > .seg-thumb, body.dark .seg > .seg-thumb { background: #43484e; }
   .has-thumb > button { position: relative; z-index: 1; }
   .has-thumb > button.on, body.dark .has-thumb.has-thumb > button.on { background: transparent; box-shadow: none; }
   .seg-instant > .seg-thumb { transition: none; }
@@ -679,9 +711,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     transition: background 0.2s var(--ease-fluid), box-shadow 0.2s var(--ease-fluid);
   }
+  #dl-status-bar button { padding: 4px; }
   .segmented button .n { color: var(--muted); font-weight: 400; margin-left: 3px; font-variant-numeric: tabular-nums; }
   .segmented button.on { background: var(--surface-solid); box-shadow: 0 0 0 1px var(--border); font-weight: 600; }
-  body.dark .segmented button.on { background: #48484a; }
+  body.dark .segmented button.on { background: #43484e; }
 
   /* Download rows (Safari downloads list) */
   .dl-group { border-radius: var(--win-r); background: rgba(118,118,128,0.07); overflow: hidden; }
@@ -795,6 +828,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .fs-exit-pill:hover { opacity: 1; }
   body.fullscreen .fs-exit-pill { display: inline-flex; }
+  /* A page has filled the screen (a video's own button): which one, and how to leave. The native side
+     shows exactly this rectangle over the page for four seconds (FS_NOTE_* in main.rs). */
+  .fs-note { display: none; position: fixed; z-index: 96; top: 16px; left: 50%; width: 400px; height: 44px; margin-left: -200px;
+    align-items: center; justify-content: center; padding: 0 18px; white-space: pre; background: rgb(24, 24, 28); color: #fff;
+    border-radius: 22px; font-size: 14px; }
+  .fs-note b { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  body.fullscreen .fs-note.on { display: flex; }
 
   /* Pinned Compact Icon-Only Tabs */
   .tab.pinned {
@@ -840,7 +880,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .palette-item:hover, .palette-item.sel { background: var(--blue-soft); color: var(--link); }
   .palette-kind {
     font-size: 10px; font-weight: 600; text-transform: uppercase;
-    padding: 2px 6px; border-radius: var(--r-sm); background: var(--input-bg); color: var(--muted); flex-shrink: 0;
+    padding: 2px 6px; border-radius: var(--r-sm); background: var(--input-bg); color: var(--text); flex-shrink: 0;
   }
 
   /* Larger Top-Left Navigation Hit Areas (34x34px) */
@@ -852,13 +892,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   .nav-icon-btn:hover { filter: brightness(0.95); }
   .nav-icon-btn:active { transform: scale(0.95); }
-
-  /* Full URL display without truncation */
-  #url-input {
-    text-overflow: clip !important;
-    white-space: nowrap;
-    overflow-x: auto;
-  }
 
   .find-badge {
     font-size: 12px; font-weight: 600; color: var(--link); background: var(--blue-soft);
@@ -1143,7 +1176,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .sr .switch.on > i { transform: translateX(14px); } .sr .switch:active > i { width: 21px; } .sr .switch.on:active > i { transform: translateX(11px); }
   .sb { border: none; border-radius: var(--r-sm); padding: 5px 12px; font-size: 12px; font-weight: 400; background: rgba(118,118,128,0.14); color: var(--text); cursor: pointer; flex: 0 0 auto; white-space: nowrap;
     transition: background 0.2s var(--ease-fluid), transform 0.16s var(--ease-spring); }
-  .sb:hover { background: rgba(118,118,128,0.24); } .sb:active { transform: scale(0.95); } .sb.red { color: var(--red); } .sb.pri { background: var(--blue); color: #fff; }
+  .sb:hover { background: rgba(118,118,128,0.24); } .sb:active { transform: scale(0.95); } .sb.red { color: var(--red); background: color-mix(in srgb, var(--red) 4%, transparent); } .sb.pri { background: var(--blue); color: #fff; }
   .sr kbd { font: inherit; font-size: 12px; color: var(--muted); white-space: nowrap; }
   .sfoot { font-size: 12px; line-height: 1.45; color: var(--muted); margin: -6px 12px 14px; }
   .dg { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-bottom: 16px; }
@@ -1153,10 +1186,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .dc b { display: block; font-size: 14px; font-weight: 600; } .dc i { font-size: 12px; font-style: normal; color: var(--muted); }
   .dc.on { box-shadow: 0 0 0 2px var(--blue); } .dc:active { transform: scale(0.95); }
   .about { text-align: center; padding: 14px 0 20px; } .about-n { font-size: 21px; font-weight: 600; letter-spacing: -0.022em; }
+  .tab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   :is(.mi, .tile, .sn, .sb, .dc, .switch):focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
   @media (max-width: 620px) { .st-nav { flex-basis: 50px; padding: 12px 8px; } .sn { padding: 0 6px; } .sn > span:last-child { display: none; } .st-body { padding: 4px 14px 16px; } .st-bar { padding: 0 16px; } }
 
-  /* Pills are for searching and for the main action; other buttons are 8 px (DESIGN.md, Shapes). */
+  /* Pills are for searching and for the main action; other buttons are 8 px (docs/DESIGN.md). */
   .firefox-capsule, .home-search-box, .palette-input, .lib-search, #tabsearch-input, #pw-search { border-radius: var(--pill); }
   .palette-input, .lib-search, #tabsearch-input, #pw-search { padding-left: 14px; }
   .home-search-box { height: 44px; padding: 0 20px 0 14px; }
@@ -1166,12 +1200,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   .st-bar { font-size: 21px; font-weight: 600; letter-spacing: 0.011em; }
   .card-title, #ask-card h3, #ask-card.alert h3 { font-size: 17px; font-weight: 600; letter-spacing: -0.022em; }
   .sr-t i, .sfoot, #ask-card p { line-height: 1.45; }
-  ::placeholder { color: var(--ink-48); opacity: 1; }
+  ::placeholder { color: var(--ink-3); opacity: 1; }
   button:focus-visible, select:focus-visible, .text-box:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 </style>
 </head>
 <body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9.5" rx="2.2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.2V12l3.2 2"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 3v2.4M12 18.6V21M3 12h2.4M18.6 12H21M5.6 5.6l1.7 1.7M16.7 16.7l1.7 1.7M18.4 5.6l-1.7 1.7M7.3 16.7l-1.7 1.7"/></symbol><symbol id="i-brush" viewBox="0 0 24 24"><path d="M19.5 4.5c-4 1-8 4.6-9.6 8l1.6 1.6c3.4-1.6 7-5.6 8-9.6z"/><path d="M9 13.6c-2.4.1-3 2.2-3.2 4.8 2.9.2 5-.6 5-3z"/></symbol><symbol id="i-tabs" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9.5h17M10 5v4.5"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.5l7 2.5v5.2c0 4.3-2.9 7.5-7 9.3-4.1-1.8-7-5-7-9.3V6z"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.6 2.4 3.6 5.3 3.6 8.5S14.6 18.1 12 20.5c-2.6-2.4-3.6-5.3-3.6-8.5S9.4 5.9 12 3.5z"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.8L12 15.3l4.5-4.5M5 19.5h14"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6"/><path d="M15.3 15.3L20 20"/></symbol><symbol id="i-page" viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="M8.5 7.5L4 12l4.5 4.5M15.5 7.5L20 12l-4.5 4.5"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><rect x="3" y="6.5" width="18" height="11" rx="2.5"/><path d="M7 10.2h.01M10.4 10.2h.01M13.8 10.2h.01M17 10.2h.01M8.5 14h7"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11.2v5M12 7.9h.01"/></symbol><symbol id="i-win" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M3.5 9h17"/></symbol><symbol id="i-little" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><rect x="11.5" y="11.5" width="6.5" height="5" rx="1.2"/></symbol><symbol id="i-cmd" viewBox="0 0 24 24"><path d="M9 9h6v6H9zM9 9H7a2 2 0 1 1 2-2zM15 9V7a2 2 0 1 1 2 2zM15 15h2a2 2 0 1 1-2 2zM9 15v2a2 2 0 1 1-2-2z"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M12 6.5C10 5 7 4.8 4 5.3v13c3-.5 6-.3 8 1.2 2-1.5 5-1.7 8-1.2v-13c-3-.5-6-.3-8 1.2zM12 6.5v13"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15.5" r="4"/><path d="M11 12.6L19.5 4.5M16 8l2.5 2.5"/></symbol><symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M9.5 6a2 2 0 1 1 4 0v1h4.5v4.5h-1a2 2 0 1 0 0 4h1V20H6V7h3.5z"/></symbol><symbol id="i-cam" viewBox="0 0 24 24"><rect x="3" y="7" width="12" height="10" rx="2.5"/><path d="M15 11l6-3.2v8.4L15 13z"/></symbol><symbol id="i-speed" viewBox="0 0 24 24"><path d="M4.5 17a8.5 8.5 0 1 1 15 0M12 14l4-4.5"/></symbol><symbol id="i-pip" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><rect x="12" y="11.5" width="6.5" height="5" rx="1" fill="currentColor"/></symbol><symbol id="i-split" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M12 5v14"/></symbol></svg>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-lock" viewBox="0 0 24 24"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></symbol><symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></symbol><symbol id="i-gear" viewBox="0 0 24 24"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915"/><circle cx="12" cy="12" r="3"/></symbol><symbol id="i-brush" viewBox="0 0 24 24"><path d="m14.622 17.897-10.68-2.913"/><path d="M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z"/><path d="M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15"/></symbol><symbol id="i-tabs" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/></symbol><symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol><symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/></symbol><symbol id="i-search" viewBox="0 0 24 24"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></symbol><symbol id="i-page" viewBox="0 0 24 24"><path d="M6 22a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h8a2.4 2.4 0 0 1 1.704.706l3.588 3.588A2.4 2.4 0 0 1 20 8v12a2 2 0 0 1-2 2z"/><path d="M14 2v5a1 1 0 0 0 1 1h5"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="m16 18 6-6-6-6"/><path d="m8 6-6 6 6 6"/></symbol><symbol id="i-keys" viewBox="0 0 24 24"><path d="M10 8h.01"/><path d="M12 12h.01"/><path d="M14 8h.01"/><path d="M16 12h.01"/><path d="M18 8h.01"/><path d="M6 8h.01"/><path d="M7 16h10"/><path d="M8 12h.01"/><rect width="20" height="16" x="2" y="4" rx="2"/></symbol><symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol><symbol id="i-win" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M14 4v4"/><path d="M18 4v4"/><path d="M2 8h20"/></symbol><symbol id="i-little" viewBox="0 0 24 24"><path d="M2 10h6V4"/><path d="m2 4 6 6"/><path d="M21 10V7a2 2 0 0 0-2-2h-7"/><path d="M3 14v2a2 2 0 0 0 2 2h3"/><rect x="12" y="14" width="10" height="7" rx="1"/></symbol><symbol id="i-cmd" viewBox="0 0 24 24"><path d="M15 6v12a3 3 0 1 0 3-3H6a3 3 0 1 0 3 3V6a3 3 0 1 0-3 3h12a3 3 0 1 0-3-3"/></symbol><symbol id="i-book" viewBox="0 0 24 24"><path d="M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></symbol><symbol id="i-key" viewBox="0 0 24 24"><path d="m2 21 9.6-9.6"/><path d="m7.5 15.5 2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19"/><circle cx="15.5" cy="7.5" r="5.5"/></symbol><symbol id="i-puzzle" viewBox="0 0 24 24"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/></symbol><symbol id="i-cam" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol><symbol id="i-speed" viewBox="0 0 24 24"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></symbol><symbol id="i-pip" viewBox="0 0 24 24"><path d="M21 9V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v10c0 1.1.9 2 2 2h4"/><rect width="10" height="7" x="12" y="13" rx="2"/></symbol><symbol id="i-split" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M12 3v18"/></symbol></svg>
 
   <div class="chrome-shell">
     <!-- 1. Borderless Tab Strip (No redundant top title bar!) -->
@@ -1179,15 +1213,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <div class="brand-emblem" id="btn-tabsearch" onclick="toggleDrawer('tabsearch', this)" title="Search tabs">
         <svg width="28" height="28" viewBox="0 0 28 28" fill="none"><defs><linearGradient id="shunnoTile" x1="0" y1="1.5" x2="0" y2="26.5" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#48B2FF"/><stop offset="100%" stop-color="#0062EB"/></linearGradient></defs><rect x="0.5" y="0.5" width="27" height="27" rx="7.5" fill="url(#shunnoTile)"/><path d="M21.50 12.27A7.70 7.70 0 1 1 15.73 6.50" stroke="white" stroke-width="3.30" stroke-linecap="round" fill="none"/><circle cx="19.44" cy="8.56" r="1.98" fill="#FFC43D"/></svg>
       </div>
-      <div id="tabs-container"></div>
+      <div id="tabs-container" role="tablist" aria-label="Tabs"></div>
       <button class="tab-add" onclick="openNewTab()" title="New Tab (Ctrl+T)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
       </button>
       <button class="tab-add" style="color:var(--text)" onclick="send('NEW_INCOGNITO')" title="New Private Tab">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18a2 2 0 0 0-4 0"/><path d="m19 11-2.11-6.657a2 2 0 0 0-2.752-1.148l-1.276.61A2 2 0 0 1 12 4H8.5a2 2 0 0 0-1.925 1.456L5 11"/><path d="M2 11h20"/><circle cx="17" cy="18" r="3"/><circle cx="7" cy="18" r="3"/></svg>
       </button>
       <button class="tab-add" id="btn-reopen-tab" style="display:none;color:var(--muted)" onclick="send('REOPEN_CLOSED_TAB')" title="Reopen Closed Tab (Ctrl+Shift+T)">
-        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5 5.5 5.5 0 0 1-5.5 5.5H11"/></svg>
       </button>
       <div class="win-drag-spacer" onmousedown="send('WIN_DRAG')" ondblclick="send('WIN_MAXIMIZE')"></div>
       <div class="win-controls">
@@ -1201,29 +1235,34 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     <!-- 2. Firefox-Inspired Compact Centered Address + Search Bar -->
     <div class="nav-bar">
       <div class="nav-group left">
-        <!-- The open book of Safari on iPhone and iPad: one panel with Bookmarks and History. -->
-        <button class="tb" id="btn-library" onclick="openBookmarks('bookmarks', this)" title="Bookmarks and History"><svg viewBox="0 0 22 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M11 4C9.1 2.6 6.3 2.2 2.500 2.700v11.800c3.800-.5 6.600-.1 8.500 1.300 1.900-1.400 4.700-1.800 8.500-1.300V2.700C15.700 2.200 12.900 2.600 11 4zM11 4v11.800"/></svg></button>
-        <button class="tb" onclick="send('BACK')" title="Back">
-          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M11.2 3.6L5.8 9l5.4 5.4"/></svg>
+        <!-- One panel with Bookmarks and History. -->
+        <button class="tb" id="btn-library" onclick="openBookmarks('bookmarks', this)" title="Bookmarks and History"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 2v7.751a.25.25 0 0 0 .407.195l2.28-1.834a.5.5 0 0 1 .627 0l2.28 1.834A.25.25 0 0 0 16 9.751V2"/><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/></svg></button>
+        <button class="tb" id="btn-back" onclick="send('BACK')" title="Back">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>
         </button>
-        <button class="tb" onclick="send('FORWARD')" title="Forward">
-          <svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6.8 3.6L12.2 9l-5.4 5.4"/></svg>
+        <button class="tb" id="btn-forward" onclick="send('FORWARD')" title="Forward">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
         </button>
-        <button class="tb" id="btn-reload" onclick="send('RELOAD')" title="Reload (Ctrl+R)">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>
+        <button class="tb" id="btn-reload" onclick="send(this.classList.contains('busy') ? 'STOP' : 'RELOAD')" title="Reload (Ctrl+R)">
+          <svg class="again" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
+          <svg class="stop" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
         </button>
       </div>
 
       <div class="firefox-capsule">
         <button class="engine-logo-btn" id="engine-logo-btn" onclick="toggleEngineMenu(event)" title="Switch Search Engine"></button>
-        <input id="url-input" placeholder="Search or enter address..."
-               onfocus="this.dataset.justFocused='1'; this.select();"
-               onmouseup="if(this.dataset.justFocused==='1'){ event.preventDefault(); this.dataset.justFocused='0'; }"
-               onkeydown="if(event.key==='Enter'){ event.preventDefault(); navigateFromBar(); }" />
+        <span id="not-secure" style="display:none" title="This page is not encrypted, or its certificate is wrong. Others on the way can read and change it: type no password here.">Not secure</span>
+        <div class="url-box" id="url-box">
+          <input id="url-input" placeholder="Search or enter address..." aria-label="Search or enter address"
+                 onfocus="this.dataset.justFocused='1'; this.select();"
+                 onmouseup="if(this.dataset.justFocused==='1'){ event.preventDefault(); this.dataset.justFocused='0'; }"
+                 onkeydown="if(event.key==='Enter'){ event.preventDefault(); navigateFromBar(); }" />
+          <div id="url-view" aria-hidden="true"></div>
+        </div>
         <span class="zoom-pill" id="zoom-badge" style="display:none" onclick="send('ZOOM_RESET')" title="Click to reset zoom">100%</span>
         <button class="store-add" id="store-add" style="display:none" onclick="storeAdd()" title="Install this extension in Shunno">Add to Shunno</button>
         <button class="field-btn" id="reader-btn" style="display:none" onclick="send('READER_MODE')" title="Reader (F9)">
-          <svg viewBox="0 0 20 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10 3.2C8.2 1.9 5.6 1.4 2 1.5v11.6c3.6-.1 6.2.4 8 1.7 1.8-1.3 4.4-1.8 8-1.7V1.5c-3.6-.1-6.2.4-8 1.7z"/><path d="M10 3.2v11.6"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v16"/><path d="M16 13h2"/><path d="M16 9h2"/><path d="M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z"/><path d="M6 13h2"/><path d="M6 9h2"/></svg>
         </button>
       </div>
 
@@ -1233,15 +1272,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         <div class="ext-bar" id="ext-bar"></div>
         <!-- The bookmark button sits beside Downloads; it is filled when the page is bookmarked. -->
         <button class="tb" id="btn-bookmark" onclick="bookmarkCurrentPage()" title="Add Bookmark (Ctrl+D)">
-          <svg viewBox="0 0 15 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M3 1.75h9a.75.75 0 0 1 .75.75v12.1l-5.25-3.3-5.25 3.3V2.5A.75.75 0 0 1 3 1.75z"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2 2 0 0 1 2 2v15a1 1 0 0 1-1.496.868l-4.512-2.578a2 2 0 0 0-1.984 0l-4.512 2.578A1 1 0 0 1 5 20V5a2 2 0 0 1 2-2z"/></svg>
         </button>
         <!-- Always shown; a ring shows the progress of running downloads (Safari). -->
         <button class="tb" id="btn-downloads" onclick="toggleDrawer('downloads', this)" title="Downloads (Ctrl+J)">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle class="dl-track" cx="10" cy="10" r="8.2"/><circle class="dl-ring" cx="10" cy="10" r="8.2" transform="rotate(-90 10 10)"/><path d="M10 2.6v14M4.7 11.6L10 16.9l5.3-5.3"/></svg>
+          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle class="dl-track" cx="10" cy="10" r="8.2"/><circle class="dl-ring" cx="10" cy="10" r="8.2" transform="rotate(-90 10 10)"/><g transform="translate(1.6 1.6) scale(0.7)" stroke-width="2.5"><path d="M12 5v14"/><path d="m19 12-7 7-7-7"/></g></svg>
           <span class="badge" id="dl-count"></span>
         </button>
         <button class="tb" id="btn-controls" onclick="toggleDrawer('controls', this)" title="Settings and more">
-          <svg viewBox="0 0 20 20" fill="currentColor"><circle cx="4.6" cy="10" r="1.55"/><circle cx="10" cy="10" r="1.55"/><circle cx="15.4" cy="10" r="1.55"/></svg>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>
         </button>
       </div>
     </div>
@@ -1253,16 +1292,16 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   <aside id="vtab-rail" aria-label="Tabs">
     <div class="vt-head" id="vt-head">
       <button class="tb" id="vt-toggle" onclick="toggleVtabsOpen()" title="Expand tabs">
-        <svg viewBox="0 0 20 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.75" y="2.25" width="16.5" height="13.5" rx="3"/><path d="M7.25 2.5v13"/></svg>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg>
       </button>
     </div>
     <div id="vt-scroll">
     <div class="vt-foot" id="vt-foot">
       <button class="vt-row" onclick="openNewTab()" title="New Tab (Ctrl+T)" aria-label="New Tab">
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
       </button>
       <button class="vt-row" onclick="send('NEW_INCOGNITO')" title="New Private Tab" aria-label="New Private Tab">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18a2 2 0 0 0-4 0"/><path d="m19 11-2.11-6.657a2 2 0 0 0-2.752-1.148l-1.276.61A2 2 0 0 1 12 4H8.5a2 2 0 0 0-1.925 1.456L5 11"/><path d="M2 11h20"/><circle cx="17" cy="18" r="3"/><circle cx="7" cy="18" r="3"/></svg>
       </button>
     </div>
     </div>
@@ -1306,6 +1345,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     </div>
   </div>
   <button class="fs-exit-pill" onclick="send('TOGGLE_FULLSCREEN')">Exit Full Screen (F11)</button>
+  <div class="fs-note" id="fs-note" role="status"><b></b><span> is now full screen. Press Esc to leave.</span></div>
   <div class="palette-backdrop" id="cmd-palette" onclick="if(event.target===this) closePalette()">
     <div class="palette-box">
       <input class="palette-input" id="palette-input" placeholder="Search tabs, bookmarks, history, or actions... (Esc to close)"
@@ -1319,7 +1359,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     <div class="home-hero">
       <svg width="58" height="58" viewBox="0 0 28 28" fill="none"><rect x="0.5" y="0.5" width="27" height="27" rx="7.5" fill="url(#shunnoTile)"/><path d="M21.50 12.27A7.70 7.70 0 1 1 15.73 6.50" stroke="white" stroke-width="3.30" stroke-linecap="round" fill="none"/><circle cx="19.44" cy="8.56" r="1.98" fill="#FFC43D"/></svg>
       <div class="home-search-box">
-        <span style="font-size: 17px;opacity:0.65;">🔎</span>
+        <svg class="gl" style="width:18px;height:18px;flex:0 0 auto;color:var(--muted)"><use href="#i-search"/></svg>
         <input class="home-search-input" id="home-search-input" placeholder="Search the web or enter website address..."
                onkeydown="if(event.key==='Enter'){ event.preventDefault(); if(this.value.trim()) send('NAV:' + this.value.trim()); }" />
       </div>
@@ -1403,12 +1443,13 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <section class="ss" id="ss-tabs"><h2>Tabs</h2>
               <div class="sg" id="sg-tabs"></div>
               <div class="sg">
-              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
-              <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Free the memory of unused tabs after</b><i>The page loads again when you open the tab. Tabs that are pinned, playing, private or hold text you typed stay loaded.</i></div><select class="select-box" id="unload-select" aria-label="Free the memory of unused tabs after" onchange="send('SET_UNLOAD_AFTER:' + this.value)"><option value="0">Never</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="240">4 hours</option></select></div>
+              <div class="sr"><div class="sr-t"><b>Close unused tabs after</b><i>Pinned, playing and private tabs stay. Reopen with Ctrl+Shift+T.</i></div><select class="select-box" id="auto-archive-select" aria-label="Close unused tabs after" onchange="send('SET_AUTO_ARCHIVE:' + this.value)"><option value="0">Never</option><option value="12">12 hours</option><option value="24">1 day</option><option value="168">7 days</option></select></div>
               </div>
             </section>
             <section class="ss" id="ss-privacy"><h2>Privacy</h2>
               <div class="sg" id="sg-privacy"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Cookies and cache</b><i>Everything websites have stored on this PC</i></div><button class="sb red" onclick="askConfirm('Clear cookies and cache?', 'You will be signed out of every website. Bookmarks, history and passwords stay.', 'Clear').then(ok => { if (ok) { send('CLEAR_ALL_SITE_DATA'); this.textContent = 'Cleared'; } })">Clear…</button></div></div>
             </section>
             <section class="ss" id="ss-passwords"><h2>Passwords</h2>
               <div class="sg" id="sg-passwords"></div>
@@ -1436,7 +1477,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div class="sfoot cb-notice" id="cb-notice" style="display:none"></div>
               <div class="sg">
               <div class="sr"><div class="sr-t"><b>Update lists automatically</b></div><button class="switch" id="cb-auto" role="switch" aria-label="Update lists automatically" onclick="this.classList.toggle('on'); send('FILTER_AUTO:' + (this.classList.contains('on') ? 1 : 0))"><i></i></button></div>
-              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
+              <div class="sr" id="cb-interval-row"><div class="sr-t"><b>Check every</b></div><select class="select-box" id="cb-interval" aria-label="Check every" onchange="send('FILTER_INTERVAL:' + this.value)"><option value="1">Day</option><option value="4">4 days</option><option value="7">Week</option><option value="14">2 weeks</option></select></div>
               </div>
               <div id="cb-lists"></div>
               <div class="sh">My rules <span id="cb-user-count"></span></div>
@@ -1515,6 +1556,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
               <div class="about"><div class="about-n">Shunno Browser</div><div class="meta" id="version-badge"></div></div>
               <div class="sg"><div class="sr"><div class="sr-t"><b>Updates</b><i id="update-label"></i></div><button class="sb" id="btn-update"></button></div></div>
               <div class="sg" id="sg-about"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Licenses</b><i>Of Shunno and of the open source parts in it</i></div><button class="sb" onclick="send('NAV_NEW_TAB:https://github.com/asanaim/ShunnoBrowser/blob/main/THIRD_PARTY_NOTICES.md'); closeDrawer();">Show</button></div></div>
             </section>
           </div>
           </div>
@@ -1627,9 +1669,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           <h3>Downloads <span class="meta" id="dl-live-speed" style="font-weight: 400;letter-spacing:0;"></span></h3>
           <div style="display:flex;gap:4px;align-items:center;">
             <button class="text-btn" onclick="send('CLEAR_FINISHED_DL')" title="Remove finished and failed items from this list. Files stay on disk.">Clear</button>
-            <button class="icon-btn" onclick="triggerGrabPage()" title="Find downloadable files and videos on this page"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg></button>
-            <button class="icon-btn" onclick="send('OPEN_DOWNLOADS_FOLDER')" title="Open downloads folder"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M1.8 4.2a1.2 1.2 0 0 1 1.2-1.2h3l1.5 1.6h5.5a1.2 1.2 0 0 1 1.2 1.2v6.2a1.2 1.2 0 0 1-1.2 1.2H3a1.2 1.2 0 0 1-1.2-1.2z"/></svg></button>
-            <button class="icon-btn" id="btn-dl-settings" onclick="openSettings('downloads')" title="Download settings"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4.5h7M12 4.5h2M2 11.5h2M7 11.5h7"/><circle cx="10.5" cy="4.5" r="1.6"/><circle cx="5.5" cy="11.5" r="1.6"/></svg></button>
+            <button class="icon-btn" onclick="triggerGrabPage()" title="Find downloadable files and videos on this page"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg></button>
+            <button class="icon-btn" onclick="send('OPEN_DOWNLOADS_FOLDER')" title="Open downloads folder"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg></button>
+            <button class="icon-btn" id="btn-dl-settings" onclick="openSettings('downloads')" title="Download settings"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 5H3"/><path d="M12 19H3"/><path d="M14 3v4"/><path d="M16 17v4"/><path d="M21 12h-9"/><path d="M21 19h-5"/><path d="M21 5h-7"/><path d="M8 10v4"/><path d="M8 12H3"/></svg></button>
           </div>
         </div>
         <div class="card">
@@ -1665,7 +1707,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       <div id="peek-head">
         <div id="peek-url"></div>
         <button class="text-btn" onclick="send('PEEK_OPEN')" title="Keep this page as a tab">Open in New Tab</button>
-        <button class="icon-btn" onclick="send('PEEK_CLOSE')" title="Close (Esc)"><svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6"/></svg></button>
+        <button class="icon-btn" onclick="send('PEEK_CLOSE')" title="Close (Esc)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></button>
       </div>
     </div>
   </div>
@@ -1681,8 +1723,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   let activeDlStatus = 'all';
   const DL_STATUS_GROUPS = [
     ['all', 'All', () => true],
-    ['active', 'Downloading', d => d.status === 'DOWNLOADING' || d.status === 'QUEUED' || d.status === 'MUXING'],
-    ['done', 'Downloaded', d => d.status === 'COMPLETED'],
+    ['active', 'Active', d => d.status === 'DOWNLOADING' || d.status === 'QUEUED' || d.status === 'MUXING'],
+    ['done', 'Done', d => d.status === 'COMPLETED'],
     ['paused', 'Paused', d => d.status === 'PAUSED'],
     ['failed', 'Failed', d => d.status === 'FAILED'],
   ];
@@ -1704,12 +1746,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (c.includes('doc')) return 'c-doc';
     return '';
   }
-  const SVG_PAUSE = '<svg width="10" height="10" viewBox="0 0 10 10"><rect x="2" y="1.5" width="2" height="7" rx="0.6" fill="currentColor"/><rect x="6" y="1.5" width="2" height="7" rx="0.6" fill="currentColor"/></svg>';
-  const SVG_RESUME = '<svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 6a4 4 0 1 1-1.2-2.85"/><path d="M9.2 1.4v2.2H7"/></svg>';
-  const SVG_OPEN = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2.5h4.5V7"/><path d="M13.5 2.5L7.5 8.5"/><path d="M12 9.5v3.2a.8.8 0 0 1-.8.8H3.3a.8.8 0 0 1-.8-.8V4.8a.8.8 0 0 1 .8-.8h3.2"/></svg>';
-  const SVG_REVEAL = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5L14 14"/></svg>';
-  const SVG_LINK = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M6.5 9.5l3-3"/><path d="M7.3 4.3l1-1a2.8 2.8 0 0 1 4 4l-1 1"/><path d="M8.7 11.7l-1 1a2.8 2.8 0 0 1-4-4l1-1"/></svg>';
-  const SVG_X = '<svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M2 2l6 6M8 2l-6 6"/></svg>';
+  const SVG_PAUSE = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="3" width="5" height="18" rx="1"/><rect x="5" y="3" width="5" height="18" rx="1"/></svg>';
+  const SVG_RESUME = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5a2 2 0 0 1 3.008-1.728l11.997 6.998a2 2 0 0 1 .003 3.458l-12 7A2 2 0 0 1 5 19z"/></svg>';
+  const SVG_OPEN = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
+  const SVG_REVEAL = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m21 21-4.34-4.34"/><circle cx="11" cy="11" r="8"/></svg>';
+  const SVG_LINK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13"/><path d="m13 18-1.5 1.5a5 5 0 0 1-8.415-3.51A5 5 0 0 1 4.5 12.5L6 11"/><path d="m9 15 6-6"/></svg>';
+  const SVG_X = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>';
 
   // ---------------------------------------------------------------- Ask sheet
   // askSheet({title, message, fields:[{label, value, list}], ok, danger}) resolves to the field
@@ -1726,8 +1768,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       document.body.appendChild(scrim);
     }
     scrim.classList.remove('anchored');
-    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true">${inner}</div>`;
+    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title">${inner}</div>`;
     const card = scrim.querySelector('#ask-card');
+    (card.querySelector('h3') || {}).id = 'ask-title';
     card.addEventListener('keydown', (e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(null); } });
     askResolve = () => {};
     send('SHEET:1');
@@ -1746,15 +1789,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     scrim.classList.remove('anchored');
     const fields = o.fields || [];
-    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true"${fields.length ? '' : ' class="alert"'}>
-      <h3>${escapeHtml(o.title || '')}</h3>${o.message ? `<p>${escapeHtml(o.message)}</p>` : ''}
+    scrim.innerHTML = `<div id="ask-card" role="dialog" aria-modal="true" aria-labelledby="ask-title"${fields.length ? '' : ' class="alert"'}>
+      <h3 id="ask-title">${escapeHtml(o.title || '')}</h3>${o.message ? `<p>${escapeHtml(o.message)}</p>` : ''}
       ${fields.map((f, i) => `${f.label ? `<label for="ask-f${i}">${escapeHtml(f.label)}</label>` : ''}
         <input id="ask-f${i}" value="${escapeHtml(f.value || '')}" placeholder="${escapeHtml(f.placeholder || '')}"${f.list ? ` list="ask-l${i}"` : ''} spellcheck="false">
         ${f.list ? `<datalist id="ask-l${i}">${f.list.map(v => `<option value="${escapeHtml(v)}">`).join('')}</datalist>` : ''}`).join('')}
-      <div class="ask-btns"><button class="cancel">Cancel</button><button class="ok${o.danger ? ' danger' : ''}">${escapeHtml(o.ok || 'OK')}</button></div></div>`;
+      <div class="ask-btns">${o.notice ? '' : '<button class="cancel">Cancel</button>'}<button class="ok${o.danger ? ' danger' : ''}">${escapeHtml(o.ok || 'OK')}</button></div></div>`;
     const card = scrim.querySelector('#ask-card');
     const done = () => askClose(fields.length ? fields.map((_, i) => card.querySelector('#ask-f' + i).value) : true);
-    card.querySelector('.cancel').onclick = () => askClose(null);
+    if (!o.notice) card.querySelector('.cancel').onclick = () => askClose(null);
     card.querySelector('.ok').onclick = done;
     card.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); askClose(null); }
@@ -1776,7 +1819,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (r) r(value);
   }
   window.askText = (title, value, ok) => askSheet({ title, fields: [{ value: value || '' }], ok: ok || 'OK' }).then(v => v ? v[0] : null);
-  window.askNotice = (title, message) => askSheet({ title, message, ok: 'OK' });
+  window.askNotice = (title, message) => askSheet({ title, message, ok: 'OK', notice: true });
   window.askConfirm = (title, message, ok, danger) => askSheet({ title, message, ok: ok || 'OK', danger: danger !== false }).then(v => v === true);
 
   // ---------------------------------------------------------------- Library (sidebar popover)
@@ -1787,8 +1830,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.querySelectorAll('#lib-seg button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
     const q = document.getElementById('lib-search'); q.value = '';
     q.placeholder = v === 'history' ? 'Search History' : 'Search Bookmarks';
+    if (v === 'history') send('HISTORY_GET');
     renderLibrary();
   }
+  // Toolbar updates carry only the newest pages; the open History panel asks for all of them.
+  let allHistory = null;
+  window.__setHistory = (list) => { allHistory = list; if (activeDrawer === 'bookmarks') renderLibrary(); };
   function openBookmarks(view, btn) {
     const open = activeDrawer === 'bookmarks';
     if (open && (btn || libView === view)) { closeDrawer(); return; }
@@ -1801,8 +1848,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
          onauxclick="if(event.button===1){ send('NAV_NEW_TAB:${encodeAttr(url)}'); }" title="${escapeHtml(url)}">
       ${siteIcon(url, title)}<div class="lib-tx"><div class="t">${escapeHtml(title || url)}</div><div class="s">${escapeHtml(sub)}</div></div>${actions || ''}</div>`;
   }
-  const SVG_EDIT = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="M10.8 2.7l2.5 2.5L6 12.5l-3.2.7.7-3.2z"/></svg>';
-  const SVG_TRASH = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5"/></svg>';
+  const SVG_EDIT = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>';
+  const SVG_TRASH = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 11v6"/><path d="M14 11v6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
   function renderLibrary() {
     const st = lastState;
     const body = document.getElementById('lib-body');
@@ -1822,8 +1869,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         if (q && !items.length) continue;
         const open = q || libOpenFolders.has(f);
         html += `<div class="lib-folder ${open ? 'open' : ''}" onclick="toggleLibFolder('${encodeAttr(f)}')">
-          <svg class="chev" viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 2l3 3-3 3"/></svg>
-          <span class="fi">${f === FAV ? SVG_BAR : '<svg viewBox="0 0 16 14" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.5 3a1 1 0 0 1 1-1h3.6l1.5 1.6h5.9a1 1 0 0 1 1 1V11a1 1 0 0 1-1 1h-11a1 1 0 0 1-1-1z"/></svg>'}</span>
+          <svg class="chev" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>
+          <span class="fi">${f === FAV ? SVG_BAR : '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/></svg>'}</span>
           <span class="fn">${escapeHtml(folderName(f))}</span><span class="fc">${items.length}</span></div>`;
         if (open) {
           html += items.slice(0, 400).map(b => libRow(b.url, b.title, hostOf(b.url), actions(b))).join('')
@@ -1833,7 +1880,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       if (!all.length) html = `<div class="lib-empty big">No bookmarks yet.<br>Press ★ in the address field or Ctrl+D to add the page you are on.</div>`;
       else if (!html) html = '<div class="lib-empty">No matches.</div>';
     } else {
-      const items = (st.history || []).filter(h => match(h.title, h.url));
+      const items = (allHistory || st.history || []).filter(h => match(h.title, h.url));
       const day = 86400;
       const now = Date.now() / 1000;
       const start = new Date(); start.setHours(0, 0, 0, 0);
@@ -1869,7 +1916,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   // Stored as "Favorites" (older data keeps working); shown with Chrome's name.
   const FAV = 'Favorites';
   const folderName = (f) => f === FAV ? 'Bookmarks bar' : f;
-  const SVG_BAR = '<svg viewBox="0 0 16 14" width="14" height="12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="1.5" y="2" width="13" height="10" rx="1.6"/><path d="M1.5 5h13"/></svg>';
+  const SVG_BAR = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/></svg>';
   function bmFolders() {
     const set = new Set([FAV]);
     ((lastState && lastState.bookmarks) || []).forEach(b => set.add(b.folder || FAV));
@@ -1881,7 +1928,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const letter = (Array.from((title || host || '?').trim())[0] || '?').toUpperCase();
     let h = 0;
     for (const c of host || title || '?') h = (h * 31 + c.charCodeAt(0)) >>> 0;
-    return `<span class="${cls || 'site-ic'}" style="background:hsl(${h % 360},52%,50%)">${escapeHtml(letter)}</span>`;
+    return `<span class="${cls || 'site-ic'}" data-l="${escapeHtml(letter)}" aria-hidden="true" style="background:hsl(${h % 360},52%,50%)"></span>`;
   }
   function hostOf(url) { try { return new URL(url).hostname.replace(/^www\./, ''); } catch (e) { return url; } }
   function bookmarkCurrentPage() {
@@ -2203,6 +2250,37 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     });
   }
 
+  let addressShown = null;
+  window.__fsNote = (site) => {
+    const note = document.getElementById('fs-note');
+    note.querySelector('b').textContent = site || 'This page';
+    note.classList.add('on');
+    document.body.classList.add('fullscreen');
+  };
+
+  function drawAddress(url, site) {
+    const input = document.getElementById('url-input');
+    // The caret stays in the field when the user clicks into the page: what was typed waits there
+    // until the page's address changes.
+    const typing = document.activeElement === input;
+    if (!typing || (!document.hasFocus() && url !== addressShown)) input.value = url;
+    addressShown = url;
+    const view = document.getElementById('url-view');
+    if (view.dataset.url === url) return;
+    view.dataset.url = url;
+    let u = null;
+    try { u = new URL(url); } catch (e) {}
+    const web = !!u && /^https?:$/.test(u.protocol) && !!site && u.hostname.endsWith(site);
+    document.getElementById('url-box').classList.toggle('view', web);
+    if (!web) { view.textContent = ''; return; }
+    // Behind "//" and a user name, if there is one ("https://bank.com@some-site.example/").
+    const from = url.indexOf('//') + 2, rest = url.slice(from).search(/[/?#]/);
+    const authority = rest < 0 ? url.slice(from) : url.slice(from, from + rest);
+    const end = from + authority.lastIndexOf('@') + 1 + u.hostname.length;
+    view.replaceChildren(...[['span', url.slice(0, end - site.length)], ['b', url.slice(end - site.length, end)], ['span', url.slice(end)]]
+      .map(([tag, text]) => { const e = document.createElement(tag); e.textContent = text; return e; }));
+  }
+
   function navigateFromBar() {
     const input = document.getElementById('url-input');
     const val = input.value.trim();
@@ -2443,6 +2521,17 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }, 150);
   }
 
+  // The native side has closed the panel (the page needs its place): at once, without the fade.
+  window.__panelGone = () => {
+    if (!activeDrawer) return;
+    closeDrawer();
+    clearTimeout(drawerCloseTimer);
+    drawerCloseTimer = null;
+    document.getElementById('drawer').classList.remove('open');
+    document.getElementById('floating-sheet').classList.remove('closing');
+    send('DRAWER_CLOSE'); // should another one have been asked for meanwhile, it is closed on both sides
+  };
+
   // Instant feedback: highlight the choice now; the native side applies it and pushes state.
   // Sliding thumb for every segmented control: follows whichever button has class "on".
   function syncSegThumb(seg, instant) {
@@ -2610,6 +2699,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       } else if (el.classList.contains('is-new')) {
         el.classList.toggle('active', idx === activeIdx);
         el.classList.toggle('incognito', !!t.incognito);
+        el.classList.toggle('pinned', !!t.pinned);
       }
 
       el.draggable = true;
@@ -2659,6 +2749,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       el.onauxclick = (ev) => { if (ev.button === 1) { ev.preventDefault(); ev.stopPropagation(); closeTabFromStrip(el, idx); } };
       el.oncontextmenu = (ev) => { ev.preventDefault(); openTabMenu(idx, el); };
       el.title = t.title || 'New Tab';
+      const said = (t.incognito ? 'Private, ' : '') + el.title;
+      if (el.getAttribute('aria-label') !== said) { el.setAttribute('role', 'tab'); el.setAttribute('aria-label', said); }
+      if (el.ariaSelected !== String(idx === activeIdx)) { el.ariaSelected = String(idx === activeIdx); el.tabIndex = idx === activeIdx ? 0 : -1; }
 
       const displayTitle = (t.sleeping ? '💤 ' : '') + (t.title || 'New Tab');
       const hasAudio = !!(t.playing_audio || t.muted);
@@ -2672,7 +2765,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         el.dataset.tabIdx = String(idx);
         el.dataset.iconKey = iconKey;
         const isNewTab = t.url === 'shunno://newtab';
-        const anonSvg = `<span class="tab-logo tab-fav" style="display:inline-flex;align-items:center;justify-content:center;color:#BF5AF2;" title="Private Tab"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M2 11h20"/><path d="M5 11l2.8-6.5h8.4L19 11"/><circle cx="7.5" cy="17.5" r="3.3"/><circle cx="16.5" cy="17.5" r="3.3"/><path d="M10.8 17.3q1.2-1.1 2.4 0"/></svg></span>`;
+        const anonSvg = `<span class="tab-logo tab-fav" style="display:inline-flex;align-items:center;justify-content:center;color:var(--private);" title="Private Tab"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 18a2 2 0 0 0-4 0"/><path d="m19 11-2.11-6.657a2 2 0 0 0-2.752-1.148l-1.276.61A2 2 0 0 1 12 4H8.5a2 2 0 0 0-1.925 1.456L5 11"/><path d="M2 11h20"/><circle cx="17" cy="18" r="3"/><circle cx="7" cy="18" r="3"/></svg></span>`;
         const shunnoLogo = `<span class="tab-logo tab-fav shunno-mark" style="display:inline-flex;align-items:center;" title="${t.pinned ? 'Pinned (Right-click to unpin)' : ''}"><svg width="16" height="16" viewBox="0 0 28 28" fill="none"><rect x="0.5" y="0.5" width="27" height="27" rx="7.5" fill="url(#shunnoTile)"/><path d="M21.50 12.27A7.70 7.70 0 1 1 15.73 6.50" stroke="white" stroke-width="3.30" stroke-linecap="round" fill="none"/><circle cx="19.44" cy="8.56" r="1.98" fill="#FFC43D"/></svg></span>`;
         // The site's own icon when the page has one; otherwise a lettered tile in a colour of the site.
         const tabLogoHtml = t.incognito ? anonSvg
@@ -2682,7 +2775,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         const audioHtml = hasAudio
           ? `<span class="tab-audio" onclick="event.stopPropagation(); send('TOGGLE_MUTE_TAB:${idx}')" title="${t.muted ? 'Unmute' : 'Mute'}">${t.muted ? '🔇' : '🔊'}</span>`
           : '';
-        el.innerHTML = `<span class="tab-close" title="Close Tab" role="button" aria-label="Close Tab"><svg width="9" height="9" viewBox="0 0 10 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 1.5l7 7M8.5 1.5l-7 7"/></svg></span>${tabLogoHtml}<span class="tab-title">${escapeHtml(displayTitle)}</span>${audioHtml}`;
+        el.innerHTML = `<span class="tab-close" title="Close Tab" aria-hidden="true"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg></span>${tabLogoHtml}<span class="tab-title">${escapeHtml(displayTitle)}</span>${audioHtml}`;
       }
       const closeBtn = el.querySelector('.tab-close');
       if (closeBtn) closeBtn.onclick = (ev) => { ev.stopPropagation(); closeTabFromStrip(el, idx); };
@@ -2698,6 +2791,19 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     updateTabFades();
   }
+
+  // With the keyboard, as in every list of tabs: arrows go along it, Enter opens, Delete closes.
+  document.addEventListener('keydown', e => {
+    const el = e.target.closest && e.target.closest('#tabs-container .tab');
+    if (!el || e.ctrlKey || e.altKey) return;
+    const all = [...document.querySelectorAll('#tabs-container .tab:not(.closing)')], i = all.indexOf(el);
+    const to = { ArrowRight: i + 1, ArrowDown: i + 1, ArrowLeft: i - 1, ArrowUp: i - 1, Home: 0, End: all.length - 1 }[e.key];
+    if (to !== undefined) all[(to + all.length) % all.length].focus();
+    else if (e.key === 'Enter' || e.key === ' ') el.click();
+    else if (e.key === 'Delete') el.querySelector('.tab-close').click();
+    else return;
+    e.preventDefault();
+  });
 
   // Safari: closing tabs with the mouse keeps the other tabs' widths while the pointer stays in the
   // strip, so the next tab's close button slides under the pointer. Widths relax when it leaves.
@@ -2977,7 +3083,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
   }
   function ctxRow(label, cmd, extra) {
-    return `<button class="ctx-row ${extra && extra.danger ? 'danger' : ''}" onclick="${cmd}; closeDrawer()">${extra && extra.dot ? `<span class="dot" style="background:${extra.dot}"></span>` : ''}${escapeHtml(label)}</button>`;
+    return `<button class="ctx-row ${extra && extra.danger ? 'danger' : ''}" onclick="${cmd}; closeDrawer()">${extra && extra.dot ? `<span class="dot" style="background:${escapeHtml(extra.dot)}"></span>` : ''}${escapeHtml(label)}</button>`;
   }
   function openTabMenu(idx, anchor) {
     const st = lastState; const t = st && st.tabs[idx];
@@ -3027,7 +3133,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.getElementById('group-swatches').innerHTML = GROUP_COLORS.map(c =>
       `<button class="swatch ${c === groupColor ? 'on' : ''}" style="background:${c}" onclick="groupColor='${c}'; renderGroupSwatches(); groupSaveNow()" title="${c}"></button>`).join('');
   }
-  const GROUP_COLORS = ['#0A84FF', '#30D158', '#FF9F0A', '#FF375F', '#BF5AF2', '#64D2FF', '#FFD60A', '#8E8E93'];
+  const GROUP_COLORS = ['#0090ff', '#30a46c', '#ffc53d', '#e93d82', '#8e4ec6', '#00a2c7', '#ffe629', '#8b8d98'];
   function groupSaveNow() {
     clearTimeout(groupSaveTimer);
     if (ctxGroup === null) return;
@@ -3529,9 +3635,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       list.innerHTML = `<div class="meta" style="text-align:center;padding:20px 8px;">${(state.passwords || []).length ? 'No matches.' : 'No saved passwords yet.<br>Sign in to a site and choose Save, or import a CSV.'}</div>`;
       return;
     }
-    const EYE = '<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8s-2.4 4.5-6.5 4.5S1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>';
-    const COPY = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="5" y="5" width="9" height="9" rx="2"/><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"/></svg>';
-    const EDIT = '<svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"><path d="M10.5 2.5l3 3L6 13H3v-3z"/></svg>';
+    const EYE = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0"/><circle cx="12" cy="12" r="3"/></svg>';
+    const COPY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
+    const EDIT = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></svg>';
     list.innerHTML = '<div class="dl-group">' + items.slice(0, 400).map(c => {
       const host = pwHost(c.origin);
       const shown = pwRevealed.get(c.id);
@@ -3584,7 +3690,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     send('NEW_TAB');
   }
   // ---------------------------------------------------------------- Extensions
-  const PUZZLE_SVG = '<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 5h2.5a1.5 1.5 0 1 1 3 0H11v2.5a1.5 1.5 0 1 1 0 3V13H8.5a1.5 1.5 0 1 0-3 0H3v-2.5a1.5 1.5 0 1 0 0-3z"/></svg>';
+  const PUZZLE_SVG = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M15.39 4.39a1 1 0 0 0 1.68-.474 2.5 2.5 0 1 1 3.014 3.015 1 1 0 0 0-.474 1.68l1.683 1.682a2.414 2.414 0 0 1 0 3.414L19.61 15.39a1 1 0 0 1-1.68-.474 2.5 2.5 0 1 0-3.014 3.015 1 1 0 0 1 .474 1.68l-1.683 1.682a2.414 2.414 0 0 1-3.414 0L8.61 19.61a1 1 0 0 0-1.68.474 2.5 2.5 0 1 1-3.014-3.015 1 1 0 0 0 .474-1.68l-1.683-1.682a2.414 2.414 0 0 1 0-3.414L4.39 8.61a1 1 0 0 1 1.68.474 2.5 2.5 0 1 0 3.014-3.015 1 1 0 0 1-.474-1.68l1.683-1.682a2.414 2.414 0 0 1 3.414 0z"/></svg>';
   function extIcon(e, size) {
     const initial = (Array.from(String(e.name || '?').trim())[0] || '?').toUpperCase();
     return e.icon ? `<img src="${escapeHtml(e.icon)}" alt="">` : `<span class="ph" style="${size ? 'width:' + size + 'px;height:' + size + 'px' : ''}">${escapeHtml(initial)}</span>`;
@@ -3790,6 +3896,10 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       state.bookmarks = known ? lastState.bookmarks : [];
       state.history = known ? lastState.history : [];
       state.__partial = !known;
+    } else if (activeDrawer === 'bookmarks' && libView === 'history') {
+      send('HISTORY_GET');
+    } else {
+      allHistory = null;
     }
     lastState = state;
     window.__shunnoLastState = state;
@@ -3824,11 +3934,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       document.getElementById('menu-update').style.display = due ? '' : 'none';
       document.getElementById('menu-update-t').textContent = k === 'ready' ? 'Restart to Update' : 'Update Available';
     }
-    if (state.is_fullscreen) {
-      document.body.classList.add('fullscreen');
-    } else {
-      document.body.classList.remove('fullscreen');
-    }
+    document.body.classList.toggle('fullscreen', !!state.is_fullscreen);
+    if (!state.is_fullscreen) document.getElementById('fs-note').classList.remove('on');
 
     const reopenBtn = document.getElementById('btn-reopen-tab');
     if (reopenBtn) {
@@ -3905,7 +4012,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           <div class="fav-label">${escapeHtml(b.title)}</div>
         </div>`).join('') + (shortcuts.length >= 24 ? '' : `
         <div class="fav-tile add" role="button" tabindex="0" onclick="shortcutSheet(-1)" title="Add a shortcut">
-          <span class="fav-ic plus"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 3v10M3 8h10"/></svg></span>
+          <span class="fav-ic plus"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg></span>
           <div class="fav-label">Add</div>
         </div>`) + `</div>`;
       if (grid.dataset.h !== gridHtml) { grid.dataset.h = gridHtml; grid.innerHTML = gridHtml; }
@@ -3928,12 +4035,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       `).join('');
     }
 
-    const urlBox = document.getElementById('url-input');
-    if (document.activeElement !== urlBox) {
-      urlBox.value = isHome ? '' : (state.active_url || '');
-    }
-
-
+    drawAddress(isHome ? '' : (state.active_url || ''), state.active_site || '');
+    document.getElementById('not-secure').style.display = state.insecure ? '' : 'none';
+    const busy = !!state.loading && !isHome, again = document.getElementById('btn-reload');
+    document.querySelector('.firefox-capsule').classList.toggle('loading', busy);
+    again.classList.toggle('busy', busy);
+    again.title = busy ? 'Stop' : 'Reload (Ctrl+R)';
+    document.getElementById('btn-back').disabled = state.can_back === false;
+    document.getElementById('btn-forward').disabled = state.can_forward === false;
 
     // Downloads: always in the toolbar; while some run, a ring shows
     // their combined progress and the badge counts them.
@@ -4035,7 +4144,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.getElementById('btn-update-filters').title = 'Filter lists: ' + (state.adblock_status || 'built-in list');
     switchRows('site-toggles-grid', 'TOGGLE_SITE', [
       ['adblock', 'Block ads and trackers', '', state.site.adblock],
-      ['sponsorblock', 'Skip YouTube ads', '', state.site.sponsorblock],
       ['auto_reject_cookies', 'Reject cookie banners', '', state.site.auto_reject_cookies],
       ['fp_protect', 'Fingerprint shield', '', state.site.fp_protect],
       ['js_enabled', 'JavaScript', '', state.site.js_enabled],
@@ -4046,8 +4154,8 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ? '<div class="sr"><div class="sr-t"><b>No scripts</b><i>Put .js files in the scripts folder</i></div></div>'
       : state.userscripts.map(us => `
           <div class="sr">
-            <div class="sr-t"><b>${escapeHtml(us.file_name)}</b><i>${escapeHtml(us.match_pattern)}, SHA ${us.sha256.slice(0, 10)}</i></div>
-            <button class="sb ${us.approved ? '' : 'pri'}" onclick="send('TOGGLE_SCRIPT:${us.sha256}')">${us.approved ? 'Approved' : 'Approve'}</button>
+            <div class="sr-t"><b>${escapeHtml(us.file_name)}</b><i>${escapeHtml(us.match_pattern)}, SHA ${escapeHtml(us.sha256.slice(0, 10))}</i></div>
+            <button class="sb ${us.approved ? '' : 'pri'}" onclick="send('TOGGLE_SCRIPT:${encodeAttr(us.sha256)}')">${us.approved ? 'Approved' : 'Approve'}</button>
           </div>`).join('');
 
     document.getElementById('search-engines-list').innerHTML = (state.global.search_engines || []).map((se, i) => `
@@ -4099,7 +4207,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       return '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.8z"/><path fill="#34A853" d="M12 24c3.2 0 6-1.1 8-3l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.2 0-5.9-2.1-6.8-5H1.2v3.1C3.2 21.3 7.3 24 12 24z"/><path fill="#FBBC05" d="M5.2 14.2c-.2-.7-.4-1.4-.4-2.2s.2-1.5.4-2.2V6.7H1.2C.4 8.3 0 10.1 0 12s.4 3.7 1.2 5.3l4-3.1z"/><path fill="#EA4335" d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.7 1.2 6.7l4 3.1c.9-2.9 3.6-5 6.8-5z"/></svg>';
     }
     if (n.includes('duck')) {
-      return '<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#DE5833"/><circle cx="12" cy="12" r="6" fill="#FFF"/><circle cx="13.5" cy="10.5" r="1.5" fill="#1C1C1E"/><path d="M15 13c2 0 3.5.8 3.5 1.8S17 16.5 15 16.5s-3-.7-3-1.7S13 13 15 13z" fill="#FBB03B"/></svg>';
+      return '<svg width="15" height="15" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#DE5833"/><circle cx="12" cy="12" r="6" fill="#FFF"/><circle cx="13.5" cy="10.5" r="1.5" fill="#1c2024"/><path d="M15 13c2 0 3.5.8 3.5 1.8S17 16.5 15 16.5s-3-.7-3-1.7S13 13 15 13z" fill="#FBB03B"/></svg>';
     }
     if (n.includes('bing')) {
       return '<svg width="15" height="15" viewBox="0 0 24 24"><path fill="#008373" d="M5 3v16.5l4.2 2.5 9.8-5.6v-4.6l-6.8-2.4 2.1 5.1-4.3 2.5V5.4L5 3z"/></svg>';
@@ -4188,6 +4296,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       closeDrawer();
     }
   });
+
+  // Loaded (at the start, or again after its process ended): Shunno answers with everything to show.
+  send('REFRESH_UI');
 </script>
 </body>
 </html>

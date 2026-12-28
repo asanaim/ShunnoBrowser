@@ -160,16 +160,20 @@ pub fn hand_off_to_running_instance(url: Option<&str>) -> bool {
     // It may also be on its way out (restart after an update): once its owning thread has exited
     // the mutex can be taken, and this launch becomes the instance.
     for _ in 0..40 {
-        if send_to_profile(crate::state::profile_id(), url.unwrap_or("")) {
+        let taken = send_to_profile(crate::state::profile_id(), url.unwrap_or(""));
+        // One that took it may still be closing (the versions before 2.56 restart like that after an
+        // update): it is watched a little before this process leaves.
+        const STAYS_MS: u32 = 2000;
+        let w = unsafe { WaitForSingleObject(handle, if taken { STAYS_MS } else { 0 }) };
+        if w == WAIT_OBJECT_0 || w == WAIT_ABANDONED {
+            // Owned now; the handle stays open for the life of the process.
+            return false;
+        }
+        if taken {
             unsafe {
                 let _ = CloseHandle(handle);
             }
             return true;
-        }
-        let w = unsafe { WaitForSingleObject(handle, 0) };
-        if w == WAIT_OBJECT_0 || w == WAIT_ABANDONED {
-            // Owned now; the handle stays open for the life of the process.
-            return false;
         }
         std::thread::sleep(std::time::Duration::from_millis(250));
     }
@@ -285,11 +289,11 @@ pub fn register_hotkey(_hwnd: isize) -> bool {
 
 /// The Little window's own toolbar: address/search field, "Open in Shunno", theme-aware.
 pub const BAR_HTML: &str = r##"<!DOCTYPE html>
-<html><head><meta charset="utf-8"><style>
-  :root { --bg:#f5f5f7; --field:#ffffff; --text:#1d1d1f; --muted:#333333; --blue:#0066cc; --focus:#0071e3; --border:#e0e0e0; }
-  body.dark { --bg:#1d1d1f; --field:#272729; --text:#ffffff; --muted:#cccccc; --border:#3a3a3c; }
+<html lang="en"><head><meta charset="utf-8"><title>Little Shunno</title><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><style>
+  :root { --bg:#f0f0f3; --field:#ffffff; --text:#1c2024; --muted:#60646c; --blue:#0062eb; --focus:#0062eb; --border:#d9d9e0; }
+  body.dark { --bg:#18191b; --field:#212225; --text:#edeef0; --muted:#b0b4ba; --border:#363a3f; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text);
-    font:14px "SF Pro Text",Inter,system-ui,sans-serif; overflow:hidden; user-select:none; }
+    font:14px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif; overflow:hidden; user-select:none; }
   .bar { display:flex; align-items:center; gap:8px; height:100%; padding:0 10px; box-sizing:border-box; border-bottom:1px solid var(--border); }
   input { flex:1; height:28px; border:1px solid var(--border); border-radius:9999px; background:var(--field); color:var(--text);
     padding:0 14px; font:inherit; outline:none; user-select:text; }
@@ -299,9 +303,11 @@ pub const BAR_HTML: &str = r##"<!DOCTYPE html>
   button:active { transform:scale(.95); }
   .ghost { background:transparent; color:var(--muted); padding:0 10px; font-size:20px; font-weight:400; line-height:1; }
   .ghost:hover { background:var(--border); color:var(--text); }
-  /* Permission request: a pill that slides in beside the address, like Safari's site prompt. */
+  #not-secure { font-size:12px; font-weight:600; color:#b7272c; white-space:nowrap; }
+  body.dark #not-secure { color:#ff9592; }
+  /* Permission request: a pill that slides in beside the address, instead of a dialog. */
   .perm { display:none; align-items:center; gap:6px; height:30px; padding:0 4px 0 10px; border-radius:9999px;
-    background:rgba(0,102,204,.10); font-size:12px; white-space:nowrap; max-width:60%; animation:pin .22s cubic-bezier(.2,.8,.2,1) both; }
+    background:rgba(0,98,235,.10); font-size:12px; white-space:nowrap; max-width:60%; animation:pin .22s cubic-bezier(.2,.8,.2,1) both; }
   .perm.on { display:flex; }
   .perm .t { overflow:hidden; text-overflow:ellipsis; }
   .perm button { height:22px; border-radius:9999px; padding:0 10px; font-size:12px; }
@@ -311,14 +317,21 @@ pub const BAR_HTML: &str = r##"<!DOCTYPE html>
 </style></head><body>
 <div class="bar">
   <button class="ghost" title="Back" onclick="send('BACK')">&#8249;</button>
-  <input id="u" placeholder="Search or enter address" spellcheck="false"
+  <span id="not-secure" style="display:none" title="This page is not encrypted, or its certificate is wrong. Others on the way can read and change it: type no password here.">Not secure</span>
+  <input id="u" placeholder="Search or enter address" aria-label="Search or enter address" spellcheck="false"
     onkeydown="if(event.key==='Enter'){send('NAV:'+this.value);this.blur();} if(event.key==='Escape'){send('CLOSE');}">
   <div class="perm" id="perm"></div>
   <button class="open" title="Move this page into the main Shunno window" onclick="send('OPEN')">Open in Shunno</button>
 </div>
 <script>
   function send(m){ window.ipc.postMessage(m); }
-  window.__setUrl = function(u){ const i=document.getElementById('u'); if (document.activeElement!==i) i.value = (u==='about:blank') ? '' : u; };
+  // `bad`: not encrypted, or a wrong certificate. The caret may still be in the field while the page
+  // has the keyboard: the address shown is the page's all the same.
+  window.__setUrl = function(u, bad){
+    const i = document.getElementById('u');
+    if (document.activeElement !== i || !document.hasFocus()) i.value = (u==='about:blank') ? '' : u;
+    document.getElementById('not-secure').style.display = bad ? '' : 'none';
+  };
   window.__setDark = function(d){ document.body.classList.toggle('dark', !!d); };
   window.__perm = function(o){
     const el = document.getElementById('perm');

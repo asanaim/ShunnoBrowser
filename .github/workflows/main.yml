@@ -4,12 +4,12 @@ on:
   push:
     branches:
       - main
-      - master
   pull_request:
+  # By hand: builds and tests a branch. Only a push to main publishes.
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 # One release build at a time per branch: two pushes in a row must not publish out of order.
 concurrency:
@@ -19,7 +19,10 @@ concurrency:
 jobs:
   build:
     runs-on: windows-latest
+    permissions:
+      contents: write # the release at the end
     env:
+      PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # Only whether the optional secrets exist; the secrets themselves are given to the single
       # step that needs each one, never to tests, the build (crate build scripts) or other actions.
       HAS_PFX: ${{ secrets.WINDOWS_PFX_BASE64 != '' }}
@@ -44,6 +47,10 @@ jobs:
           mkdir release-exe
           copy target\release\ShunnoBrowser.exe release-exe\ShunnoBrowser.exe
 
+      # The notices the crates in the EXE ask for, published next to it.
+      - name: Collect Licenses
+        run: python scripts/licenses.py release-exe/THIRD_PARTY_LICENSES.txt
+
       - name: Upload ShunnoBrowser Windows EXE Artifact
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -53,7 +60,7 @@ jobs:
       # Authenticode code signing removes the SmartScreen "unknown publisher" warning.
       # Needs a code-signing certificate (secrets WINDOWS_PFX_BASE64 + WINDOWS_PFX_PASSWORD).
       - name: Sign EXE (Authenticode)
-        if: github.event_name != 'pull_request' && env.HAS_PFX == 'true'
+        if: env.PUBLISH == 'true' && env.HAS_PFX == 'true'
         shell: pwsh
         env:
           WINDOWS_PFX_BASE64: ${{ secrets.WINDOWS_PFX_BASE64 }}
@@ -69,21 +76,27 @@ jobs:
 
       # Ad block resources, built the way Brave builds its "Ad Block Resources" component
       # (brave-core-crx-packager): uBlock Origin's scriptlets and redirect resources plus Brave's
-      # resources.json, both at pinned versions. Only on main (not for pull requests), without
-      # any secret in the environment; signed in the next step by this crate's own signer.
+      # resources.json, both at the commits Brave uses (docs/DEVELOPMENT.md says how to move on).
+      # Only on main, without any secret in the environment; signed in the next step by this
+      # crate's own signer.
       - name: Build ad block resources
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         shell: pwsh
         run: |
-          git clone --quiet --depth 1 --branch 1.78.0 https://github.com/gorhill/uBlock $env:RUNNER_TEMP\ubo
-          git -C $env:RUNNER_TEMP\ubo rev-parse HEAD
-          git clone --quiet https://github.com/brave/adblock-resources $env:RUNNER_TEMP\bar
-          git -C $env:RUNNER_TEMP\bar checkout --quiet 70528df4d81c381d5b8073eabe52f3a9ef64489c
+          function Get-Commit($repo, $sha, $dir) {
+            git init --quiet $dir
+            git -C $dir fetch --quiet --depth 1 $repo $sha
+            git -C $dir -c core.autocrlf=false checkout --quiet $sha # byte for byte
+            if ($LASTEXITCODE -ne 0) { throw "$repo $sha not found" }
+          }
+          # uBlock Origin 1.78.0
+          Get-Commit https://github.com/gorhill/uBlock 832faa22c8a42c1b580b396c7c6e4d822cc7edbd $env:RUNNER_TEMP\ubo
+          Get-Commit https://github.com/brave/adblock-resources f86113be156df2728634820d8b53fbda6d7da84f $env:RUNNER_TEMP\bar
           node scripts/build_adblock_resources.mjs $env:RUNNER_TEMP\ubo $env:RUNNER_TEMP\bar\dist\resources.json release-exe/adblock-resources.json
           if ($LASTEXITCODE -ne 0) { throw "resources build failed" }
 
       - name: Sign ad block resources
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         shell: pwsh
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -96,7 +109,7 @@ jobs:
       # src/bin/sign_update.rs, already compiled above from Cargo.lock: no package is downloaded
       # or run while the signing key is in the environment.
       - name: Build update manifest
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         shell: pwsh
         env:
           UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
@@ -106,7 +119,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "manifest failed" }
 
       - name: Publish 1-Click Direct Download Release
-        if: github.event_name != 'pull_request'
+        if: env.PUBLISH == 'true'
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3
         with:
           tag_name: latest
@@ -121,5 +134,20 @@ jobs:
             release-exe/latest.json
             release-exe/adblock-resources.json
             release-exe/adblock-resources.json.sig
+            release-exe/THIRD_PARTY_LICENSES.txt
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # The page script and the toolbar page, in a real Chrome (the runner has one).
+  page:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Run Page Tests
+        run: |
+          pip install --quiet playwright==1.63.0
+          python3 tests/page/run.py

@@ -1,6 +1,6 @@
-# Shunno Browser (শূন্য ব্রাউজার) — v2.54.0
+# Shunno Browser (শূন্য ব্রাউজার) — v2.56.0
 
-A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about 4.5 MB, a built-in ad and tracker blocker, and a download manager that uses several connections per file. No account and no telemetry of its own.
+A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about 5 MB, a built-in ad and tracker blocker, and a download manager that uses several connections per file. No account and no telemetry of its own.
 
 **[Download ShunnoBrowser.exe](https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe)** (64 bit). Double click to run; there is no installer.
 
@@ -12,23 +12,25 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 
 **Browsing**
 - Tab groups, pinned tabs, split view, and vertical tabs in a bar on the left.
-- Peek: Shift+click a link to preview it. Little Window: a small quick window from any app (Ctrl+Alt+N).
+- Peek: Shift+click a link to preview it. Ctrl+click opens it behind the page. Little Window: a small quick window from any app (Ctrl+Alt+N).
 - Reader (F9), find in page, command palette (Ctrl+K), PDF export, Picture in Picture, playback speed.
 - Light and dark appearance, or follow Windows.
 - Background tabs use little memory after a minute, pause after 15 and unload after an hour (Settings, Tabs). They can also sleep at once (Ctrl+Shift+S) or close after a time you choose.
+- Your tabs come back after a crash, a power cut or a restart of Windows; only the one in front is loaded until you open the others.
 - Import from other browsers. Chrome extensions as far as WebView2 supports them.
 
 **Privacy**
-- Content blocker built on [Brave's adblock-rust engine](https://github.com/brave/adblock-rust) with Brave's default filter lists, your own rules and an element picker.
+- Content blocker built on [Brave's adblock-rust engine](https://github.com/brave/adblock-rust) with Brave's default filter lists, read as Brave reads them, your own rules and an element picker. The lists are brought up to date every day while Shunno is open, YouTube's every 8 hours.
 - On YouTube, Brave's lists and uBlock Origin's scriptlets do the work. Shunno does not add its own ad code there.
 - Encrypted DNS: Cloudflare, Google, Quad9, AdGuard, OpenDNS, CleanBrowsing or your own server.
-- HTTPS only mode, tracking parameters removed from links, cookie banners rejected, permissions per site.
+- HTTPS only mode, a mark on pages that are not secure, tracking parameters removed from links, cookie banners rejected, permissions per site.
+- Pop-ups open only after a click; otherwise Shunno asks. A page that fills the screen is named.
 - Password manager encrypted for your Windows account, with Windows Hello before a password is shown.
 - Private tabs with their own temporary session.
 
 **Downloads**
 - Up to 32 connections per file, with pause and resume, a queue, a speed limit and duplicate detection.
-- HLS and DASH video through FFmpeg, and streaming sites through yt-dlp. Both are downloaded on first use and checked against their SHA-256.
+- HLS and DASH video through FFmpeg, and streaming sites through yt-dlp. Both are downloaded on first use, checked against their SHA-256 and kept up to date.
 
 ## Requirements
 
@@ -52,9 +54,10 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 - Pages are drawn by the installed Edge WebView2 engine, so compatibility and engine updates follow Edge.
 - On YouTube only known ad and tracking hosts are checked at network level, as long as you have no rules of your own; its ads are removed by scriptlets.
 - YouTube changes its ad delivery often. When it does, ads or warnings can appear until the filter lists catch up.
-- The blocker is weaker than Brave or Firefox with uBlock Origin: no CNAME uncloaking and no rewriting of network responses (`$replace`), because WebView2 offers neither.
+- The blocker does less than Brave's: no CNAME uncloaking, no `$csp`, `$replace` and `$removeparam` rules (WebView2 offers no way to do them), and no hiding rules inside frames.
 - Encrypted DNS covers web pages only, not Shunno's own downloads and list updates, and applies after a restart. The engine ignores it on PCs managed by an organisation.
 - No sync: bookmarks, passwords and history stay on this PC.
+- Extensions are not updated by themselves.
 - One maintainer, and no independent security audit.
 
 ## Privacy
@@ -71,13 +74,18 @@ cargo build --release --locked
 target\release\ShunnoBrowser.exe
 ```
 
-After changing `assets/js/content_guard.js`, run `bash scripts/minify_js.sh` (needs Node).
+After changing `assets/js/content_guard.js`, run `bash scripts/minify_js.sh` (needs Node). The page script and the toolbar have tests of their own in a real Chrome:
+
+```
+pip install playwright
+python tests/page/run.py
+```
 
 More: [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md), [Releasing](docs/RELEASING.md), [Changelog](CHANGELOG.md).
 
 ## Problems and ideas
 
-Open an [issue](https://github.com/asanaim/ShunnoBrowser/issues) with your Windows version, the Shunno version (Settings, About) and the page address. Report security problems through **Security, Report a vulnerability** if it is available on the repository, and not in a public issue.
+Open an [issue](https://github.com/asanaim/ShunnoBrowser/issues) with your Windows version, the Shunno version (Settings, About) and the page address. Report security problems [privately](https://github.com/asanaim/ShunnoBrowser/security/advisories/new), not in a public issue.
 
 ## License
 

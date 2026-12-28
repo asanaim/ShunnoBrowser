@@ -6,9 +6,11 @@ use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 
 /// Stored history entries (newest first).
-pub const HISTORY_CAP: usize = 250;
+pub const HISTORY_CAP: usize = 5000;
+/// The same page reported again within this time is the same visit.
+const SAME_VISIT_SECS: u64 = 1800;
 
-pub const APP_VERSION: &str = "v2.54.0";
+pub const APP_VERSION: &str = "v2.56.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -42,7 +44,6 @@ pub struct SitePolicy {
     /// desktop_ua switch, which only spoofed navigator.userAgent and did nothing on desktop.
     #[serde(default)]
     pub mobile_ua: bool,
-    pub sponsorblock: bool,
     pub auto_reject_cookies: bool,
     /// Fingerprinting protection (per-site farbling of canvas, WebGL, audio, CPU count).
     #[serde(default = "default_true")]
@@ -84,9 +85,9 @@ pub fn site_policy_for(host: &str) -> SitePolicy {
 }
 
 /// The page-script flags of a policy, in the order content_guard.js reads them:
-/// [adblock, sponsorblock, auto_reject_cookies, images_disabled, fp_protect].
-pub fn page_flags(p: &SitePolicy) -> [bool; 5] {
-    [p.adblock, p.sponsorblock, p.auto_reject_cookies, !p.images_enabled, p.fp_protect]
+/// [adblock, auto_reject_cookies, images_disabled, fp_protect].
+pub fn page_flags(p: &SitePolicy) -> [bool; 4] {
+    [p.adblock, p.auto_reject_cookies, !p.images_enabled, p.fp_protect]
 }
 
 /// JSON object host -> page flags, for hosts whose flags differ from the defaults. The content
@@ -94,7 +95,7 @@ pub fn page_flags(p: &SitePolicy) -> [bool; 5] {
 /// a tab visits (it is installed once, when the tab is created).
 pub fn page_policy_table_json() -> String {
     let default = page_flags(&SitePolicy::default());
-    let table: std::collections::BTreeMap<String, [bool; 5]> = POLICY_MIRROR
+    let table: std::collections::BTreeMap<String, [bool; 4]> = POLICY_MIRROR
         .lock()
         .ok()
         .and_then(|m| m.clone())
@@ -113,7 +114,6 @@ impl Default for SitePolicy {
             js_enabled: true,
             images_enabled: true,
             mobile_ua: false,
-            sponsorblock: true,
             auto_reject_cookies: true,
             fp_protect: true,
             zoom: 1.0,
@@ -193,10 +193,43 @@ pub struct HistoryEntry {
     pub visited_at: u64,
 }
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+/// Notes a page in History, newest first. A page reports itself more than once while it loads
+/// (address, then title, then a better title): that is one visit, updated in place.
+pub fn note_visit(history: &mut Vec<HistoryEntry>, url: &str, title: &str, now: u64) {
+    // An address can be 2 MB long, and a page can change it as often as it likes.
+    if url.len() > 8_192 {
+        return;
+    }
+    if let Some(h) = history.first_mut().filter(|h| h.url == url && now.saturating_sub(h.visited_at) <= SAME_VISIT_SECS) {
+        if !title.is_empty() {
+            h.title = title.to_string();
+        }
+        return;
+    }
+    let title = if title.is_empty() { url } else { title };
+    history.insert(0, HistoryEntry { title: title.to_string(), url: url.to_string(), visited_at: now });
+    history.truncate(HISTORY_CAP);
+}
+
+/// `failed`: the engine's own page about an address that did not load.
+pub fn belongs_in_history(url: &str, private: bool, failed: bool) -> bool {
+    !private && !failed && ["https://", "http://", "file:"].iter().any(|s| url.starts_with(s))
+}
+
+/// Versions before 2.56 wrote a visit several times. Newest first: the newest of a run stays.
+pub fn join_repeats(history: &mut Vec<HistoryEntry>) {
+    history.dedup_by(|older, kept| older.url == kept.url && kept.visited_at.saturating_sub(older.visited_at) <= SAME_VISIT_SECS);
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SavedTab {
     pub title: String,
     pub url: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pinned: bool,
+    /// The tab in front in its window.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub active: bool,
     /// Tab group id (see tab_groups.json), if the tab was in a group.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<u32>,
@@ -207,6 +240,215 @@ pub struct SavedTab {
 
 fn is_zero(v: &u32) -> bool {
     *v == 0
+}
+
+/// Which address a tab shows: the one of the page on screen, as the engine gives it. Where a page
+/// only starts to go does not count. Its content stays on screen meanwhile, so it could pose as any
+/// site, and what comes may be a download. Where the *user* asks to go is shown at once, until that
+/// page is there, its loading has ended, or something else loads instead.
+#[derive(Default)]
+pub struct Place {
+    /// The user has asked for a page that is not there yet; its address is what the tab shows.
+    ahead: bool,
+    /// Nothing came of that: the page on screen is the one from before.
+    back: bool,
+    /// Requests of Shunno (typed, bookmark, warning ...) that the engine has not started yet.
+    sent: u32,
+    /// The newest navigation; None from the user's request until the engine starts one.
+    latest: Option<u64>,
+    /// `latest` is a request of Shunno.
+    own: bool,
+    /// The navigation that brought the document on screen.
+    arrived: Option<u64>,
+    /// What that document is, should the engine call it about:blank.
+    blank: Blank,
+    /// The address the next request of Shunno is a warning about.
+    warn: Option<String>,
+    /// A window that a page opened (window.open): that page can write in it while it is empty.
+    pub of_page: bool,
+    pub loading: bool,
+    /// On screen is the engine's page about an address that did not load.
+    pub failed: bool,
+    /// The site whose zoom the view has.
+    site: String,
+}
+
+/// The tab the user was in when a tab opened in front. Closing that one leads back there, until he goes
+/// to another tab by himself (as in Chrome).
+#[derive(Default)]
+pub struct CameFrom(HashMap<usize, usize>);
+
+impl CameFrom {
+    pub fn opened(&mut self, tab: usize, from: Option<usize>) {
+        if let Some(from) = from {
+            self.0.insert(tab, from);
+        }
+    }
+
+    pub fn switched(&mut self) {
+        self.0.clear();
+    }
+
+    /// `tab` closes: where to go if it was in front. Tabs opened from it lead where it would have led.
+    pub fn closed(&mut self, tab: usize) -> Option<usize> {
+        let to = self.0.remove(&tab);
+        match to {
+            Some(to) => self.0.values_mut().filter(|v| **v == tab).for_each(|v| *v = to),
+            None => self.0.retain(|_, v| *v != tab),
+        }
+        to
+    }
+}
+
+#[derive(Default)]
+enum Blank {
+    /// A page's own.
+    #[default]
+    Page,
+    NewTab,
+    /// Shunno's warning about this address without encryption.
+    Warning(String),
+}
+
+impl Place {
+    /// The user asks for another page.
+    pub fn ahead(&mut self) {
+        self.ahead = true;
+        self.latest = None;
+        self.loading = true;
+    }
+
+    fn go_back(&mut self) {
+        self.back |= self.ahead;
+        self.ahead = false;
+    }
+
+    /// The tab shows the page from before again: its title is due, too. Says so once.
+    pub fn went_back(&mut self) -> bool {
+        std::mem::take(&mut self.back)
+    }
+
+    /// Shunno tells the engine to open something.
+    pub fn sent(&mut self) {
+        self.sent += 1;
+    }
+
+    /// ... its warning about `address`.
+    pub fn warn(&mut self, address: &str) {
+        self.warn = Some(address.to_string());
+        self.sent();
+    }
+
+    /// A navigation starts. `by_user`: a click, or a request of Shunno (WebView2's IsUserInitiated).
+    /// `stopped`: by Shunno, which asks for the secure address instead.
+    pub fn starts(&mut self, id: u64, by_user: bool, stopped: bool) {
+        if self.latest == Some(id) {
+            return; // redirected
+        }
+        let own = by_user && self.sent > 0;
+        if own {
+            self.sent -= 1;
+        } else {
+            self.go_back();
+        }
+        if !stopped {
+            self.latest = Some(id);
+            self.own = own;
+            self.loading = true;
+        }
+    }
+
+    /// Nothing came of the user's request within the time it takes (the page asked "Leave?" and the
+    /// user stayed). True if there was one.
+    pub fn not_started(&mut self) -> bool {
+        let waiting = self.ahead && self.latest.is_none();
+        if waiting {
+            self.go_back();
+            (self.loading, self.sent) = (false, 0);
+        }
+        waiting
+    }
+
+    /// A new document is on screen: by navigation `id`, or by the newest.
+    pub fn arrives(&mut self, id: Option<u64>) {
+        if self.latest.is_none() || id.is_some_and(|i| Some(i) != self.latest) {
+            self.blank = Blank::Page; // of an older navigation, just before what the user asked for
+            return;
+        }
+        if self.arrived != self.latest {
+            self.arrived = self.latest;
+            (self.ahead, self.back) = (false, false);
+            self.blank = if self.own { self.warn.take().map_or(Blank::NewTab, Blank::Warning) } else { Blank::Page };
+        }
+    }
+
+    /// The address has changed within the same document.
+    pub fn moved(&mut self) {
+        if self.sent > 0 {
+            // The user asked for a place on this page: no navigation starts for that.
+            self.go_back();
+            (self.loading, self.sent) = (false, 0);
+        }
+    }
+
+    pub fn ends(&mut self, id: u64) {
+        if self.latest == Some(id) {
+            self.go_back();
+            self.loading = false;
+        }
+    }
+
+    /// Is this another site than the one before it on screen?
+    pub fn new_site(&mut self, host: &str) -> bool {
+        let new = self.site != host;
+        if new {
+            self.site = host.to_string();
+        }
+        new
+    }
+
+    /// The address to show, given the engine's (`source`). None: the one the user asked for stays.
+    pub fn address(&self, source: &str) -> Option<String> {
+        if self.ahead {
+            return None;
+        }
+        if !source.is_empty() && source != "about:blank" {
+            return Some(source.to_string());
+        }
+        Some(match &self.blank {
+            Blank::Warning(a) => a.clone(),
+            Blank::Page if self.of_page => "about:blank".to_string(),
+            _ => "shunno://newtab".to_string(),
+        })
+    }
+}
+
+/// Which of a window's saved tabs was in front.
+pub fn front_tab(tabs: &[SavedTab]) -> usize {
+    tabs.iter().position(|t| t.active).unwrap_or(0)
+}
+
+/// What a Shunno tells the one it starts in its place.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Restart {
+    /// `--after=<process id>`: wait until this one has ended.
+    pub after: Option<u32>,
+    /// `--crashed`: its web engine stopped.
+    pub crashed: bool,
+    /// `--crashed-again`: after less than a minute.
+    pub again: bool,
+}
+
+pub fn restart_args(args: impl Iterator<Item = String>) -> Restart {
+    let mut r = Restart::default();
+    for a in args {
+        if let Some(pid) = a.strip_prefix("--after=") {
+            r.after = pid.parse().ok();
+        }
+        r.again |= a == "--crashed-again";
+        r.crashed |= a == "--crashed" || a == "--crashed-again";
+    }
+    r
 }
 
 /// Split a saved session into windows, in window order (window 0 first). Empty windows are dropped.
@@ -236,12 +478,21 @@ pub struct TabGroup {
     pub collapsed: bool,
 }
 
-pub const GROUP_COLORS: &[&str] = &["#0A84FF", "#30D158", "#FF9F0A", "#FF375F", "#BF5AF2", "#64D2FF", "#FFD60A", "#8E8E93"];
+/// Radix Colors (MIT), step 9 of eight hues.
+pub const GROUP_COLORS: &[&str] = &["#0090ff", "#30a46c", "#ffc53d", "#e93d82", "#8e4ec6", "#00a2c7", "#ffe629", "#8b8d98"];
+/// The colours used up to v2.54, in the same order: groups and profiles saved with them keep their hue.
+const OLD_COLORS: &[&str] = &["#0A84FF", "#30D158", "#FF9F0A", "#FF375F", "#BF5AF2", "#64D2FF", "#FFD60A", "#8E8E93"];
+
+/// A known colour as it is, an older one as its successor, anything else as the first.
+pub fn known_color(color: &str) -> &'static str {
+    let at = |list: &[&str]| list.iter().position(|c| c.eq_ignore_ascii_case(color));
+    GROUP_COLORS[at(GROUP_COLORS).or_else(|| at(OLD_COLORS)).unwrap_or(0)]
+}
 
 /// Trim a group name (may be empty: an unnamed group shows as a coloured dot) and check the colour.
 pub fn clean_group(name: &str, color: &str) -> (String, String) {
     let n: String = name.trim().chars().take(30).collect();
-    let c = if GROUP_COLORS.contains(&color) { color.to_string() } else { GROUP_COLORS[0].to_string() };
+    let c = known_color(color).to_string();
     (n, c)
 }
 
@@ -526,7 +777,7 @@ pub struct Profile {
 }
 
 /// Swatches offered for profiles (also accepted when saved).
-pub const PROFILE_COLORS: &[&str] = &["#0A84FF", "#30D158", "#FF9F0A", "#FF375F", "#BF5AF2", "#64D2FF", "#8E8E93"];
+pub const PROFILE_COLORS: &[&str] = &["#0090ff", "#30a46c", "#ffc53d", "#e93d82", "#8e4ec6", "#00a2c7", "#8b8d98"];
 
 pub fn default_profiles() -> Vec<Profile> {
     vec![Profile { id: DEFAULT_PROFILE.into(), name: "Personal".into(), color: PROFILE_COLORS[0].into() }]
@@ -541,6 +792,7 @@ pub fn sanitize_profiles(list: Vec<Profile>) -> Vec<Profile> {
         if !valid_profile_id(&p.id) || p.name.is_empty() || out.iter().any(|q| q.id == p.id) {
             continue;
         }
+        p.color = known_color(&p.color).into();
         if !PROFILE_COLORS.contains(&p.color.as_str()) {
             p.color = PROFILE_COLORS[0].into();
         }
@@ -837,7 +1089,9 @@ impl BrowserStorage {
 
     pub fn load_history() -> Vec<HistoryEntry> {
         let path = Self::app_data_dir().join("history.json");
-        load_json(&path).unwrap_or_default()
+        let mut h: Vec<HistoryEntry> = load_json(&path).unwrap_or_default();
+        join_repeats(&mut h);
+        h
     }
 
     pub fn save_history(history: &[HistoryEntry]) {

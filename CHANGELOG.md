@@ -1,3 +1,64 @@
+## v2.56.0
+
+### Fixed
+- YouTube's "Ad blockers violate YouTube's Terms of Service" no longer comes up because of Shunno. Two causes: parts of the filter lists that are meant for Firefox only were applied, and Shunno's own ad skipper was recognised. The lists are now read as Brave reads them, and the ad skipper is gone.
+- About 3,500 rules of the default lists that Shunno ignored now work as in Brave:
+  - Stand-ins: many blocked scripts are replaced by a harmless copy, so video players and shops that wait for them go on.
+  - Rules by text, by ancestor or with an action: sponsored posts, page scrolling after a cookie wall is hidden, YouTube's surveys.
+  - Rules in frames: a YouTube video in another site gets YouTube's rules.
+- "My filters" can allow (`@@`) what the lists block.
+- A site's scriptlets are in place before its first page comes.
+- The address bar could go on showing the previous page after a click into the address and back into the page.
+- Large downloads no longer freeze the window at the end.
+- Addresses: a router (`192.168.0.1`), `localhost:3000` and names in the local network open; `node.js` and `3.14` are searched.
+- Files left over from failed downloads are removed at the next start. They could take many gigabytes.
+- The open pinned tab lost its icon in a crowded or restored tab bar.
+- Full screen from a page (the button of a video player) fills the screen, not only the page area. A short notice names the site; Esc or F11 leaves. Also in split view and in the Little Window.
+- Pages that a site makes itself, such as PDF and invoice previews, and HTML files from your PC closed Shunno. They open now.
+- The address bar changes when a page is there, not when it only starts to load. After a download, or when loading is stopped, it keeps the address and title of the page on screen. Going back to the start of a tab shows the New Tab page.
+- Keys pressed in the Little Window acted on the main window: Ctrl+W closed a tab there. Now it closes the Little Window.
+- The hiding rules of the filter lists work in Peek and in the Little Window.
+- Names in the filter bar of Downloads were cut off (now All, Active, Done, Paused, Failed).
+- After "Restart to Update" Shunno could stay closed.
+- After "Continue" on a site without encryption, the address had a mark of Shunno's in it and had lost its own place (`#...`).
+- Visits that older versions wrote several times into the history show once, and addresses that did not load are left out.
+- Dark mode: pages that set no background of their own had black text on dark grey. They are white now, as in other browsers.
+- A piece of a panel stayed in the toolbar after opening an extension store from it, or a bookmark with the middle button.
+- Closing a tab leads back to the tab it was opened from, as in Chrome, unless you have gone to another one since.
+- The frame of Peek sat three pixels beside its page.
+
+### Added
+- A thin line under the address while a page loads, and Reload becomes Stop. Back and Forward are dimmed when there is nowhere to go.
+- Recovery: when the web engine stops, Shunno starts again with your tabs and says so. Failures are noted in `crash.log`, without addresses. If Shunno ends within a minute of its start, the next start opens a New Tab in front, so a page cannot do it again and again.
+- The open tabs are saved while Shunno runs, not only at the end. Restored tabs load when you open them; the tab in front and pinned tabs come back as they were.
+- "Not secure" in the address bar for pages without encryption or with a wrong certificate. The name of the site stands out in the address and is never cut off.
+- Pop-ups open only after a click; otherwise Shunno asks, per site. A window a site opens stays connected to it (sign in, payment) and can close itself.
+- Ctrl+click and the middle button open a link behind the page.
+- Settings, Privacy: Cookies and cache, Clear.
+- Tabs can be used with the keyboard (arrows, Enter, Delete) and say what they are to a screen reader.
+- Settings, About: Licenses. The license texts of all open source parts are published with the EXE.
+
+### Changed
+- Security: the address bar, the password menu, the download helper, the toolbar page, pop-ups and the messages between pages and browser are hardened. docs/SECURITY.md describes the state.
+- Filter lists are checked every day, YouTube's every 8 hours, also while Shunno stays open. Only what changed is downloaded, compressed: about 60 KB instead of 12 MB.
+- yt-dlp and FFmpeg are compared with their newest release before use, once a day at most.
+- History keeps 5,000 pages and no repeated entries, and is written every few seconds instead of for every page. Clear History also empties WebView2's own list of visited pages.
+- Private tabs: downloads, streams found on pages and zoom levels are no longer kept or shown elsewhere.
+- About says when the update information cannot be read, instead of "Up to date".
+- The page script is smaller and changes nothing on YouTube's pages.
+
+### Removed
+- The switch "Skip YouTube ads" (see above).
+
+## v2.55.0
+
+### Changed
+- Shunno's own look, inspired by Apple's design but not copied from it (docs/DESIGN.md):
+  - The accent is the blue of Shunno's logo. Greys, reds and the colours of tab groups are Radix Colors. No Apple colour values or font names remain.
+  - Every interface icon is from Lucide, in place of the earlier drawings.
+  - Corners are 16 px again, the browser window included.
+- Tab groups and profiles saved with the earlier colours keep their hue.
+
 ## v2.54.0
 
 ### Changed

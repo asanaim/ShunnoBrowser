@@ -1,5 +1,7 @@
 (function() {
+  'use strict'; // also keeps a page from reading the arguments of a function of ours that is running
   const IPC_TOKEN = "__SHUNNO_IPC_TOKEN__";
+  const IS_TOP = window.top === window;
   // Site settings follow the top-level page (an iframe uses its top page's settings), looked up
   // when each document starts, so a tab that moves to another site gets that site's settings.
   const TOP_HOST = (function () {
@@ -13,20 +15,19 @@
   const SITE_FLAGS = (function () {
     const table = __SHUNNO_POLICY_TABLE__;
     const own = Object.prototype.hasOwnProperty.call(table, TOP_HOST) ? table[TOP_HOST] : null;
-    return Array.isArray(own) && own.length === 5 ? own : __SHUNNO_POLICY_DEFAULT__;
+    return Array.isArray(own) && own.length === 4 ? own : __SHUNNO_POLICY_DEFAULT__;
   })();
   const ADBLOCK_ON = SITE_FLAGS[0] === true;
-  const SPONSORBLOCK_ON = SITE_FLAGS[1] === true;
-  const REJECT_COOKIES_ON = SITE_FLAGS[2] === true;
-  const BG_MEDIA_ON = __SHUNNO_BG_MEDIA__;
-  const FULL_DARK_ON = __SHUNNO_FULL_DARK__;
-  const IMAGES_DISABLED = SITE_FLAGS[3] === true;
-  // Not on YouTube: its player attestation (BotGuard) measures the same values, and changes made
-  // from JavaScript can be noticed there (Brave's are made inside the engine, out of the page's
-  // reach). A refused attestation is one cause of "Something went wrong".
-  const FP_ON = SITE_FLAGS[4] === true && !/(^|\.)(youtube\.com|youtube-nocookie\.com)$/i.test(location.hostname);
+  const REJECT_COOKIES_ON = SITE_FLAGS[1] === true;
+  const IMAGES_DISABLED = SITE_FLAGS[2] === true;
+  // On YouTube nothing here changes what the page sees, as in Brave: the ads are left to the filter
+  // lists alone. YouTube compares its own functions and values, and a difference is how it decides
+  // that an ad blocker is running.
+  const IS_YOUTUBE = /(^|\.)(youtube\.com|youtube-nocookie\.com|youtu\.be)$/i.test(location.hostname);
+  const BG_MEDIA_ON = __SHUNNO_BG_MEDIA__ && !IS_YOUTUBE; // YouTube plays on in the background by itself
+  const FP_ON = SITE_FLAGS[3] === true && !IS_YOUTUBE;
   const FP_SESSION = "__SHUNNO_FP_SESSION__";
-  window.__shunnoPeekOn = __SHUNNO_PEEK__;
+  let peekOn = __SHUNNO_PEEK__;
 
   // 0. Fingerprinting protection ("farbling", the approach Brave uses).
   // Each site sees small, stable-per-site, different-per-launch changes to the values trackers hash
@@ -225,28 +226,52 @@
     }
     return out + '}';
   }
-  // Entry points the browser calls with data from outside the page (cross-origin request URLs,
-  // probe results): fixed, so a page cannot replace them to read that data.
-  function fixedFn(name, fn) {
-    try { Object.defineProperty(window, name, { value: fn, writable: false, configurable: false }); } catch (e) {}
-  }
-  const NATIVE_VALUE_SET = (function () {
-    try { return Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; } catch (e) { return null; }
-  })();
+  // The browser's own functions as they are before any page script runs, called as f(object, ...).
+  // Everything the password menu does goes through these: a page may replace the public ones, and
+  // one that is handed our click handler could call it without a click.
+  const own = (proto, name) => Function.prototype.call.bind(proto[name]);
+  const setter = (proto, name) => Function.prototype.call.bind(Object.getOwnPropertyDescriptor(proto, name).set);
+  const getter = (proto, name) => Function.prototype.call.bind(Object.getOwnPropertyDescriptor(proto, name).get);
+  const N = (function () { try { return {
+    create: own(Document.prototype, 'createElement'),
+    shadow: own(Element.prototype, 'attachShadow'),
+    append: own(Node.prototype, 'appendChild'),
+    remove: own(Element.prototype, 'remove'),
+    listen: own(EventTarget.prototype, 'addEventListener'),
+    prevent: own(Event.prototype, 'preventDefault'),
+    attr: own(Element.prototype, 'setAttribute'),
+    text: setter(Node.prototype, 'textContent'),
+    value: setter(HTMLInputElement.prototype, 'value'),
+    Sheet: CSSStyleSheet,
+    css: own(CSSStyleSheet.prototype, 'replaceSync'),
+    adopt: setter(ShadowRoot.prototype, 'adoptedStyleSheets'),
+    Sight: IntersectionObserver,
+    watch: own(IntersectionObserver.prototype, 'observe'),
+    unwatch: own(IntersectionObserver.prototype, 'disconnect'),
+    seen: getter(IntersectionObserverEntry.prototype, 'isVisible'),
+    ratio: getter(IntersectionObserverEntry.prototype, 'intersectionRatio'),
+    now: performance.now.bind(performance),
+  }; } catch (e) { return null; } })();
 
-  // "Save page": the toolbar asks through this fixed entry point, so the IPC token never
-  // appears in script that the browser evaluates in the page (a page could patch window.ipc).
+  // What the browser calls in the page (find, element picker, saved passwords, ...). One property
+  // holds all of it: its name and the word that opens it are made anew at every start, so a page can
+  // neither look for Shunno by a name nor call any of this. Fixed, so it cannot be replaced either.
+  // No rest parameters: spreading them would run the page's own Array iterator over the values.
+  const ENTRIES = Object.create(null);
+  const entry = (name, fn) => { ENTRIES[name] = fn; };
   try {
-    Object.defineProperty(window, '__shunnoSaveOffline', {
-      value: function () {
-        if (window.top !== window) return;
-        const root = document.documentElement;
-        postSecure('OFFLINE_HTML:' + safeJson({ title: String(document.title || ''), html: '<!DOCTYPE html>' + (root ? root.outerHTML : '') }));
-      },
-      writable: false,
-      configurable: false,
+    Object.defineProperty(window, "__SHUNNO_PAGE_KEY__", {
+      // Named one by one: spreading them would hand them to an array iterator the page can replace.
+      value: function (word, name, a, b, c) { return word === "__SHUNNO_PAGE_WORD__" && ENTRIES[name] ? ENTRIES[name](a, b, c) : undefined; },
+      writable: false, configurable: false, enumerable: false,
     });
   } catch (e) {}
+
+  // "Save page": the token never appears in script the browser evaluates in the page.
+  entry('SaveOffline', function () {
+    const root = document.documentElement;
+    postSecure('OFFLINE_HTML:' + safeJson({ title: String(document.title || ''), html: '<!DOCTYPE html>' + (root ? root.outerHTML : '') }));
+  });
 
   // Only through the channel captured at document start. Frames have no native channel; there the
   // message is dropped, never handed to window.ipc, which a framed page could replace to read the token.
@@ -274,16 +299,6 @@
     obs.observe(document, { childList: true, subtree: true });
   }
 
-  function formatBytesJS(bytes) {
-    const b = Number(bytes);
-    if (!b || isNaN(b) || b <= 0) return null;
-    const kb = 1024, mb = kb * 1024, gb = mb * 1024;
-    if (b >= gb) return (b / gb).toFixed(2) + ' GB';
-    if (b >= mb) return (b / mb).toFixed(1) + ' MB';
-    if (b >= kb) return (b / kb).toFixed(0) + ' KB';
-    return b + ' B';
-  }
-
   // 1. Background Media Playback (Page Visibility API lock)
   if (BG_MEDIA_ON) {
     try {
@@ -307,17 +322,83 @@
     appendWhenReady(st);
   }
 
-  // 5. Reader availability (Safari-style Reader button). The Reader itself (Mozilla Readability +
+  // 5. Cookie banners, in frames too (many are one).
+  if (REJECT_COOKIES_ON) {
+    // Cookie banners: known consent platforms' "reject" buttons, or a "Reject all"/"Decline all"
+    // button inside an element that is clearly a cookie/consent banner. Never any button whose id
+    // merely contains "reject" (that clicked moderation and admin buttons on unrelated pages).
+    const clickedConsent = new WeakSet();
+    function rejectCookieBanners() {
+      const known = '#onetrust-reject-all-handler, .fc-cta-do-not-consent, #didomi-notice-disagree-button, #CybotCookiebotDialogBodyButtonDecline, .cmpboxbtnno, .qc-cmp2-summary-buttons button[mode="secondary"]';
+      const banner = /(cookie|consent|gdpr|cmp|privacy-banner)/i;
+      const label = /^(reject|decline|refuse|deny)( all)?( cookies)?$/i;
+      const pick = [];
+      document.querySelectorAll(known).forEach(b => pick.push(b));
+      document.querySelectorAll('button, [role="button"]').forEach(b => {
+        const raw = b.getAttribute('aria-label') || b.textContent || '';
+        if (raw.length > 120) return;
+        const text = raw.trim().replace(/\s+/g, ' ');
+        if (!label.test(text)) return;
+        for (let el = b.parentElement, depth = 0; el && depth < 8; el = el.parentElement, depth++) {
+          if (banner.test((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : ''))) { pick.push(b); return; }
+        }
+      });
+      pick.forEach(b => { if (!clickedConsent.has(b)) { clickedConsent.add(b); b.click(); } });
+    }
+
+    // The check reads every button on the page: at most every 600 ms, and only for the first 20 s,
+    // when banners appear.
+    const consentUntil = performance.now() + 20000;
+    let consentTimer = null;
+    const observer = new MutationObserver(() => {
+      if (consentTimer) return;
+      if (performance.now() < consentUntil) consentTimer = setTimeout(() => { consentTimer = null; rejectCookieBanners(); }, 600);
+      else observer.disconnect();
+    });
+    const startConsent = () => {
+      if (!document.body) return;
+      observer.observe(document.body, { childList: true, subtree: true });
+      rejectCookieBanners();
+      setTimeout(rejectCookieBanners, 3000);
+    };
+    if (document.body) startConsent();
+    else window.addEventListener('DOMContentLoaded', startConsent, { once: true });
+  }
+
+  // Fields the user typed in, for tab_probe.js: a tab with text in one of them is not unloaded.
+  const typedIn = new Set();
+  document.addEventListener('input', (e) => {
+    if (!e.isTrusted) return;
+    if (typedIn.size > 40) typedIn.forEach(x => { if (!x.isConnected) typedIn.delete(x); });
+    typedIn.add(e.composedPath()[0]);
+  }, true);
+  entry('Typed', () => [...typedIn]);
+
+  // Everything below talks to the browser, and only the page itself has a channel to it: a frame
+  // (most are ads) stops here.
+  if (!IS_TOP) return;
+
+  // An address that changes without a reload (single page sites), from the Navigation API: the
+  // page's own history functions are not touched.
+  function onAddressChange(fn) {
+    try { window.navigation.addEventListener('currententrychange', fn); }
+    catch (e) { window.addEventListener('popstate', fn); window.addEventListener('hashchange', fn); }
+  }
+
+  let readerOpen = false; // the download button stays away while the Reader covers the page
+  let hidePill = null;
+
+  // 6. Reader availability (the Reader button). The Reader itself (Mozilla Readability +
   //    UI) is injected by the browser only when opened, so normal pages do not carry it.
   //    isProbablyReaderable: Mozilla Readability 0.6.0, Apache-2.0 (Copyright (c) 2010 Arc90 Inc).
   (function readerAvailability() {
     var module;
     var REGEXPS={unlikelyCandidates:/-ad-|ai2html|banner|breadcrumbs|combx|comment|community|cover-wrap|disqus|extra|footer|gdpr|header|legends|menu|related|remark|replies|rss|shoutbox|sidebar|skyscraper|social|sponsor|supplemental|ad-break|agegate|pagination|pager|popup|yom-remote/i,okMaybeItsACandidate:/and|article|body|column|content|main|shadow/i};function isNodeVisible(e){return(!e.style||e.style.display!="none")&&!e.hasAttribute("hidden")&&(!e.hasAttribute("aria-hidden")||e.getAttribute("aria-hidden")!="true"||e.className&&e.className.includes&&e.className.includes("fallback-image"))}function isProbablyReaderable(e,t={}){typeof t=="function"&&(t={visibilityChecker:t});var u={minScore:20,minContentLength:140,visibilityChecker:isNodeVisible};t=Object.assign(u,t);var r=e.querySelectorAll("p, pre, article"),i=e.querySelectorAll("div > br");if(i.length){var n=new Set(r);[].forEach.call(i,function(a){n.add(a.parentNode)}),r=Array.from(n)}var l=0;return[].some.call(r,function(a){if(!t.visibilityChecker(a))return!1;var s=a.className+" "+a.id;if(REGEXPS.unlikelyCandidates.test(s)&&!REGEXPS.okMaybeItsACandidate.test(s)||a.matches("li p"))return!1;var c=a.textContent.trim().length;return c<t.minContentLength?!1:(l+=Math.sqrt(c-t.minContentLength),l>t.minScore)})}typeof module=="object"&&(module.exports=isProbablyReaderable);
     // A fresh document never starts in Reader.
-    if (window.top === window) postSecure('READER_STATE:0');
+    postSecure('NEW_PAGE');
     let last = null;
     const check = () => {
-      if (!document.body || window.top !== window) return;
+      if (!document.body) return;
       let ok = false;
       try { ok = isProbablyReaderable(document, { minContentLength: 140, minScore: 20 }); } catch (e) {}
       if (ok !== last) { last = ok; postSecure('READER_AVAILABLE:' + (ok ? 1 : 0)); }
@@ -325,507 +406,43 @@
     const schedule = () => { setTimeout(check, 600); setTimeout(check, 2500); };
     if (document.readyState === 'complete') schedule(); else window.addEventListener('load', schedule, { once: true });
     // Single-page sites change articles without a reload.
-    const wrap = (k) => { history[k] = new Proxy(history[k], { apply: (t, self, args) => { const r = Reflect.apply(t, self, args); setTimeout(check, 1200); return r; } }); };
-    try { wrap('pushState'); wrap('replaceState'); } catch (e) {}
-    window.addEventListener('popstate', () => setTimeout(check, 1200));
-    // The on-demand Reader reports through this fixed entry point (state and appearance only).
-    Object.defineProperty(window, '__shunnoReaderNotify', {
-      value: function (kind, data) {
-        if (kind === 'state') postSecure('READER_STATE:' + (data ? 1 : 0));
-        else if (kind === 'prefs' && data && typeof data === 'object') {
-          const p = {
-            size: Math.max(14, Math.min(30, Number(data.size) || 19)),
-            font: data.font === 'sans' ? 'sans' : 'serif',
-            theme: ['auto', 'light', 'sepia', 'gray', 'dark'].includes(data.theme) ? data.theme : 'auto',
-            width: ['narrow', 'normal', 'wide'].includes(data.width) ? data.width : 'normal',
-          };
-          postSecure('READER_PREFS:' + safeJson(p));
-        }
-      },
-      writable: false,
-      configurable: false,
+    let again = 0;
+    onAddressChange(() => { clearTimeout(again); again = setTimeout(check, 1200); });
+    // The on-demand Reader (assets/js/reader.js): its controls, its state and its appearance.
+    let reader = null;
+    entry('Reader', (api) => { if (api) reader = api; return reader; });
+    entry('ReaderNotify', function (kind, data) {
+      if (kind === 'state') { readerOpen = !!data; if (readerOpen && hidePill) hidePill(); postSecure('READER_STATE:' + (data ? 1 : 0)); }
+      else if (kind === 'prefs' && data && typeof data === 'object') {
+        const p = {
+          size: Math.max(14, Math.min(30, Number(data.size) || 19)),
+          font: data.font === 'sans' ? 'sans' : 'serif',
+          theme: ['auto', 'light', 'sepia', 'gray', 'dark'].includes(data.theme) ? data.theme : 'auto',
+          width: ['narrow', 'normal', 'wide'].includes(data.width) ? data.width : 'normal',
+        };
+        postSecure('READER_PREFS:' + safeJson(p));
+      }
     });
   })();
 
-  // 6. YouTube Pre-Roll & Song-Switch Ad Stripper + Stream Harvester
-  const isYouTube = /(^|\.)youtube\.com$|(^|\.)youtu\.be$/i.test(location.hostname);
-  window.__shunnoYtStreams = [];
-  const probedSizes = new Map();
-
-  function harvestYtStreams(obj) {
-    try {
-      const sd = obj && obj.streamingData;
-      if (!sd) return;
-      const all = [].concat(sd.formats || [], sd.adaptiveFormats || []);
-      const rawTitle = (obj.videoDetails && obj.videoDetails.title) || document.title.replace(' - YouTube', '') || 'YouTube_Video';
-      const title = rawTitle.trim();
-      const found = [];
-      for (const f of all) {
-        if (f && f.url && String(f.url).startsWith('http')) {
-          const mime = String(f.mimeType || '');
-          const isAudio = mime.startsWith('audio/');
-          const ext = isAudio ? '.M4A' : (mime.includes('webm') ? '.WEBM' : '.MP4');
-          const qual = f.qualityLabel || (isAudio ? (Math.round((f.bitrate || 128000) / 1000) + 'kbps Audio') : 'Video');
-          if (f.contentLength) {
-            const szLabel = formatBytesJS(f.contentLength);
-            if (szLabel) probedSizes.set(f.url, szLabel);
-          }
-          found.push({
-            url: f.url,
-            ext: ext,
-            name: qual + ' - ' + title + ext.toLowerCase()
-          });
-        }
-      }
-      if (found.length > 0) {
-        window.__shunnoYtStreams = found;
-        if (window.__shunnoSyncYtStreams) window.__shunnoSyncYtStreams(found);
-      }
-    } catch (e) {}
-  }
-
-  // Harvest the stream list for the download pill from the page's current player response
-  // (read only: the page's own data is never edited).
-  function ytHarvestNow() {
-    try {
-      const mp = document.getElementById('movie_player');
-      const r = (mp && typeof mp.getPlayerResponse === 'function' && mp.getPlayerResponse()) || window.ytInitialPlayerResponse;
-      if (r) harvestYtStreams(r);
-    } catch (e) {}
-  }
-
-  // Safe mode: if the player fails with a playback error while the ad fields are being pruned, the
-  // pruning is switched off for this profile for six hours and the page reloads once. Clearing the
-  // site data starts it again. (Reported: YouTube showed an error until site data was cleared and
-  // the blockers were switched off and on; the cause could not be reproduced, so the page now
-  // recovers by itself instead of relying on a guess about the cause.)
-  // YouTube is left to the filter lists, as in Brave: uBlock Origin's scriptlets from Brave's
-  // default lists (quick-fixes.txt and the rest) run there, with Brave's resources. Shunno's own
-  // YouTube ad code below is kept but switched off; two mechanisms acting at once is what YouTube
-  // detects. Stream detection for the download button and the ad skipper stay.
-  const YT_OWN = false;
-  const YT_SAFE_KEY = 'shunno_yt_safe';
-  const YT_SAFE_MS = 6 * 3600 * 1000;
-  const ytSafe = (() => {
-    if (!isYouTube) return false;
-    try {
-      const t = Number(localStorage.getItem(YT_SAFE_KEY) || 0);
-      return t > 0 && Date.now() - t < YT_SAFE_MS;
-    } catch (e) { return false; }
-  })();
-  const YT_ERROR_RE = /something went wrong|an error occurred|playback (id|error)|try again|refresh the page|error loading/i;
-
-  // YouTube, done the way uBlock Origin's current rules do it in Chromium browsers (quick-fixes.txt,
-  // December 2026; the rule set Brave runs), in Shunno's own code:
-  // - The page's own data is not edited: no JSON.parse pruning and no change to the inline player
-  //   response (uBlock does those only in Firefox). Editing them is what YouTube now answers with
-  //   "Something went wrong".
-  // - In the player's network answers (player, get_watch, playlist, watch, resolve_url) the keys
-  //   "adPlacements" and "adSlots" are renamed to "no_ads" before the player reads them.
-  // - When YouTube still refuses (its generic error, help article 3037019, or a player stuck with
-  //   nothing loaded), the video is requested again with a client variant marked in the InnerTube
-  //   user agent, and the outgoing player request is adjusted to match.
-  // - Smaller fixes from the same rules: the 17 s anti blocker timer, the abnormality callback, the
-  //   inline script that saves a clean fetch, iframes as a fetch bypass, Shorts ad entries,
-  //   stitched (server side) ads skipped to their end, the "ad blockers" toast.
-  // These are YouTube internals: they change, and the rules will need updates like uBlock's.
-  const YT_RENAME_URL = /\/youtubei\/v1\/(player|get_watch|navigation\/resolve_url)\b|\/playlist\?|\/watch\?/;
-  function ytRename(txt) {
-    if (typeof txt !== 'string' || (txt.indexOf('"adPlacements"') < 0 && txt.indexOf('"adSlots"') < 0)) return txt;
-    return txt.split('"adPlacements"').join('"no_ads"').split('"adSlots"').join('"no_ads"');
-  }
-  let ytGeneric = false;   // the current video failed with YouTube's generic error
-  let ytExhausted = false; // every client variant has been tried for it
-
-  if (isYouTube && YT_OWN && !ytSafe && ADBLOCK_ON) {
-    window.fetch = new Proxy(window.fetch, { apply: (t, self, args) => {
-      let url = '';
-      try { const req = args[0]; url = typeof req === 'string' ? req : (req && req.url) || String(req); } catch (e) {}
-      const p = Reflect.apply(t, self, args);
-      if (!YT_RENAME_URL.test(url)) return p;
-      // Any failure here hands the page the original response: a hook must never break a request.
-      return p.then(res => { try { return res.clone().text().then(txt => {
-        if (url.indexOf('/player') !== -1 && txt.indexOf('"streamingData"') !== -1) {
-          try { harvestYtStreams(NATIVE_PARSE(txt)); } catch (e) {}
-        }
-        const out = ytRename(txt);
-        if (out === txt) return res;
-        const h = new Headers(res.headers);
-        h.delete('content-length');
-        h.delete('content-encoding');
-        const r2 = new Response(out, { status: res.status, statusText: res.statusText, headers: h });
-        try { Object.defineProperties(r2, { url: { value: res.url }, type: { value: res.type }, redirected: { value: res.redirected } }); } catch (e) {}
-        return r2;
-      }).catch(() => res); } catch (e) { return res; } });
-    } });
-
-    // XMLHttpRequest: the same renaming for the same addresses, on responseText and response.
-    const ytXhr = new WeakSet();
-    XMLHttpRequest.prototype.open = new Proxy(XMLHttpRequest.prototype.open, { apply: (t, self, args) => {
-      try { if (YT_RENAME_URL.test(String(args[1]))) ytXhr.add(self); else ytXhr.delete(self); } catch (e) {}
-      return Reflect.apply(t, self, args);
-    } });
-    for (const prop of ['responseText', 'response']) {
-      const d = Object.getOwnPropertyDescriptor(XMLHttpRequest.prototype, prop);
-      if (!d || !d.get) continue;
-      Object.defineProperty(XMLHttpRequest.prototype, prop, Object.assign({}, d, {
-        get: new Proxy(d.get, { apply: (t, self, args) => {
-          const v = Reflect.apply(t, self, args);
-          if (!ytXhr.has(self)) return v;
-          if (typeof v === 'string') return ytRename(v);
-          if (v && typeof v === 'object' && !(v instanceof ArrayBuffer) && !(v instanceof Blob)) {
-            for (const k of ['adPlacements', 'adSlots']) { try { if (k in v) delete v[k]; } catch (e) {} }
-            try { if (v.playerResponse) { delete v.playerResponse.adPlacements; delete v.playerResponse.adSlots; } } catch (e) {}
-          }
-          return v;
-        } }),
-      }));
-    }
-
-    // Shorts: ad entries in the reel feed.
-    JSON.parse = new Proxy(JSON.parse, { apply: (t, self, args) => {
-      const r = Reflect.apply(t, self, args);
-      try {
-        if (r && Array.isArray(r.entries)) {
-          r.entries = r.entries.filter(en => !(en && en.command && en.command.reelWatchEndpoint &&
-            en.command.reelWatchEndpoint.adClientParams && en.command.reelWatchEndpoint.adClientParams.isAd));
-        }
-      } catch (e) {}
-      return r;
-    } });
-
-    // YouTube delays playback by 17 s with a timer when it suspects a blocker: run it at once.
-    window.setTimeout = new Proxy(window.setTimeout, { apply: (t, self, args) => {
-      try {
-        if (Number(args[1]) === 17000 && typeof args[0] === 'function' &&
-            Function.prototype.toString.call(args[0]).indexOf('[native code]') !== -1) args[1] = 17;
-      } catch (e) {}
-      return Reflect.apply(t, self, args);
-    } });
-
-    // Outgoing InnerTube requests: the client variant chosen by the recovery below is carried in
-    // context.client.userAgent ("; channel", "; oaeb", "; eafg"); the request is adjusted to match.
-    const YT_TOKENS_RE = /channel|oaeb|eafg|yaf4/;
-    const ytReload = (o) => {
-      const cpc = o.playbackContext && o.playbackContext.contentPlaybackContext;
-      if (cpc && typeof cpc.referer === 'string') cpc.referer = cpc.referer.replace(/(?:#reloadxhr)?$/, '#reloadxhr');
-    };
-    function ytEditOutbound(o) {
-      if (!o || typeof o !== 'object' || !o.context || !o.context.client) return;
-      const c = o.context.client;
-      const ua = typeof c.userAgent === 'string' ? c.userAgent : '';
-      if (o.createCommentParams) { if (ua) c.userAgent = ua.replace(/; (channel|oaeb|eafg|yaf4)\b/, ''); return; }
-      if (!ua || !YT_TOKENS_RE.test(ua)) return;
-      if (o.attestationRequest) {
-        if (ua.indexOf('channel') !== -1 && c.clientName === 'WEB') c.clientScreen = 'CHANNEL';
-        if (ua.indexOf('oaeb') !== -1) o.params = 'oAEBogYBLg';
-        if (ua.indexOf('eafg') !== -1) o.params = 'eAFgAQ';
-        ytReload(o);
-      }
-      if (o.serializedThirdPartyEmbedConfig) {
-        if (ua.indexOf('channel') !== -1 && c.clientName === 'WEB_EMBEDDED_PLAYER') c.clientScreen = 'CHANNEL';
-        if (ua.indexOf('eafg') !== -1) o.params = 'eAFgAQ';
-      }
-      if (o.context.thirdParty && o.context.thirdParty.embeddedPlayerContext && /channel|eafg|yaf4/.test(ua)) ytReload(o);
-    }
-    JSON.stringify = new Proxy(JSON.stringify, { apply: (t, self, args) => {
-      try { ytEditOutbound(args[0]); } catch (e) {}
-      return Reflect.apply(t, self, args);
-    } });
-
-    // The anti blocker callback passed to promise chains becomes a no op.
-    Promise.prototype.then = new Proxy(Promise.prototype.then, { apply: (t, self, args) => {
-      try {
-        if (typeof args[0] === 'function' && Function.prototype.toString.call(args[0]).indexOf('onAbnormalityDetected') !== -1) args[0] = function () {};
-      } catch (e) {}
-      return Reflect.apply(t, self, args);
-    } });
-
-    // The inline script that saves a clean copy of fetch is emptied before it runs, and iframes
-    // added to the page get this page's fetch and Request instead of pristine ones.
-    try {
-      const mo = new MutationObserver(list => {
-        for (const m of list) for (const n of m.addedNodes) {
-          const sc = n.nodeName === 'SCRIPT' ? n : (n.nodeType === 3 && n.parentNode && n.parentNode.nodeName === 'SCRIPT' ? n.parentNode : null);
-          if (sc && !sc.src && (sc.textContent || '').indexOf('window,"fetch"') !== -1) sc.textContent = '';
-        }
-      });
-      mo.observe(document, { childList: true, subtree: true });
-      window.addEventListener('load', () => setTimeout(() => mo.disconnect(), 5000), { once: true });
-    } catch (e) {}
-    Node.prototype.appendChild = new Proxy(Node.prototype.appendChild, { apply: (t, self, args) => {
-      const r = Reflect.apply(t, self, args);
-      try {
-        const n = args[0];
-        if (n && n.nodeName === 'IFRAME' && n.contentWindow) {
-          n.contentWindow.fetch = window.fetch;
-          n.contentWindow.Request = window.Request;
-        }
-      } catch (e) {}
-      return r;
-    } });
-    try {
-      const st = document.createElement('style');
-      st.textContent = '#toast:has(> #text-container > yt-formatted-string#text.yt-notification-action-renderer){display:none!important}' +
-        'tp-yt-paper-dialog:has(ytd-enforcement-message-view-model),ytd-enforcement-message-view-model{display:none!important}' +
-        'body:has(ytd-enforcement-message-view-model) tp-yt-iron-overlay-backdrop{display:none!important}';
-      appendWhenReady(st);
-    } catch (e) {}
-    // "Ad blockers violate YouTube's Terms of Service": if the warning still comes, it is removed
-    // and the video it paused plays on (it keeps playing underneath at this stage).
-    try {
-      let playing = false;
-      document.addEventListener('playing', (e) => { if (e.target && e.target.tagName === 'VIDEO') playing = true; }, true);
-      const dismiss = () => {
-        const m = document.querySelector('ytd-enforcement-message-view-model');
-        if (!m) return;
-        const d = m.closest('tp-yt-paper-dialog');
-        try { (d || m).remove(); } catch (e) {}
-        document.querySelectorAll('tp-yt-iron-overlay-backdrop').forEach(b => { try { b.remove(); } catch (e) {} });
-        if (document.body) document.body.style.removeProperty('overflow');
-        const v = document.querySelector('#movie_player video');
-        if (v && v.paused && playing && !v.ended) { try { const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
-      };
-      let queued = false;
-      new MutationObserver(() => { if (queued) return; queued = true; setTimeout(() => { queued = false; dismiss(); }, 100); })
-        .observe(document, { childList: true, subtree: true });
-    } catch (e) {}
-
-    // Recovery.
-    const tokens = location.pathname.startsWith('/embed/') ? ['channel', 'eafg'] : ['channel', 'oaeb', 'eafg'];
-    let left = tokens;
-    let stuckSeen = false;
-    let baseUA = null;
-    let settleUntil = 0;
-    let lastVid = '';
-    const cfgClient = () => { try { return window.ytcfg.data_.INNERTUBE_CONTEXT.client; } catch (e) { return null; } };
-    const setToken = (tok) => {
-      const c = cfgClient();
-      if (!c) return;
-      if (baseUA === null) baseUA = c.userAgent;
-      if (typeof baseUA !== 'string') return;
-      const m = /Mozilla\/5\.0 \([^)]+/.exec(baseUA);
-      c.userAgent = tok && m ? baseUA.replace(m[0], m[0] + '; ' + tok) : baseUA;
-    };
-    const look = () => {
-      const p = document.getElementById('movie_player');
-      const s = { player: p };
-      if (!p) return s;
-      try { s.resp = p.getPlayerResponse && p.getPlayerResponse(); } catch (e) {}
-      try { s.stats = p.getStatsForNerds && p.getStatsForNerds(); } catch (e) {}
-      try { s.prog = p.getProgressState && p.getProgressState(); } catch (e) {}
-      try { const o = p.getPlayerStateObject && p.getPlayerStateObject(); s.buffering = !!(o && o.isBuffering); } catch (e) {}
-      return s;
-    };
-    const isStuck = (s) => s.buffering && s.stats && s.stats.buffer_health_seconds === '0.00 s' && s.stats.resolution === '0x0' && left.length > 0;
-    const noteStuck = () => {
-      if (stuckSeen) return;
-      const s = look();
-      if (!s.player || !isStuck(s)) return;
-      try {
-        if (String(s.resp.playbackTracking.videostatsPlaybackUrl.baseUrl).indexOf('reloadxhr') !== -1) left = left.slice(1);
-      } catch (e) {}
-      stuckSeen = true;
-    };
-    // YouTube's own signals of a stuck player: a snackbar lookup and a 104/105 byte buffer.
-    Map.prototype.has = new Proxy(Map.prototype.has, { apply: (t, self, args) => {
-      try { if (args[0] === 'onSnackbarMessage' && !stuckSeen) noteStuck(); } catch (e) {}
-      return Reflect.apply(t, self, args);
-    } });
-    // The type is checked first with ArrayBuffer.isView, which reads nothing from the object:
-    // reading .length of an arbitrary object can run a host getter (YouTube pushes History.prototype,
-    // whose getters throw "Illegal invocation"; v2.49.0 broke YouTube's start up that way).
-    const isView = ArrayBuffer.isView;
-    Array.prototype.push = new Proxy(Array.prototype.push, { apply: (t, self, args) => {
-      try {
-        const o = args[0];
-        if (isView(o) && (o.byteLength === 104 || o.byteLength === 105) && o.buffer.byteLength === o.byteLength && o instanceof Uint8Array) noteStuck();
-      } catch (e) {}
-      return Reflect.apply(t, self, args);
-    } });
-    const reload = (p, vid, start) => { settleUntil = Date.now() + 3000; stuckSeen = false; try { p.loadVideoById(vid, start); } catch (e) {} };
-    const check = () => {
-      const s = look();
-      const p = s.player;
-      if (!p || !/\/watch\?|\/embed\//.test(location.href)) { left = tokens; return; }
-      const resp = s.resp || {};
-      const vid = resp.videoDetails && resp.videoDetails.videoId;
-      if (vid && vid !== lastVid) { lastVid = vid; ytGeneric = false; ytExhausted = false; }
-      const prog = s.prog;
-      if (!((prog && prog.duration > 0 && (prog.loaded < prog.duration || prog.duration - prog.current > 1)) || (resp.videoDetails && resp.videoDetails.isLive))) return;
-      if (!s.stats) return;
-      if (String(s.stats.debug_info || '').indexOf('SSAP, AD') === 0) {
-        if (prog && prog.duration > 0 && p.seekTo) p.seekTo(prog.duration);
-        return;
-      }
-      if (Date.now() < settleUntil) return;
-      const q = new URLSearchParams(location.search);
-      const start = (resp.playerConfig && resp.playerConfig.playbackStartConfig && resp.playerConfig.playbackStartConfig.startSeconds) || parseInt(q.get('t'), 10) || 0;
-      const ps = resp.playabilityStatus || {};
-      const es = ps.errorScreen || {};
-      let runs = '';
-      try {
-        runs = NATIVE_STRINGIFY((es.playerErrorMessageRenderer && es.playerErrorMessageRenderer.subreason && es.playerErrorMessageRenderer.subreason.runs) ||
-          (es.playerInterstitialRenderer && es.playerInterstitialRenderer.content && es.playerInterstitialRenderer.content.interstitialViewModel &&
-           es.playerInterstitialRenderer.content.interstitialViewModel.description && es.playerInterstitialRenderer.content.interstitialViewModel.description.commandRuns)) || '';
-      } catch (e) {}
-      const captcha = !!(es.playerErrorMessageRenderer && es.playerErrorMessageRenderer.playerCaptchaViewModel);
-      if (ps.status === 'UNPLAYABLE' && !captcha && runs.indexOf('WEB_PAGE_TYPE_UNKNOWN') !== -1 && runs.indexOf('https://support.google.com/youtube/answer/3037019') !== -1) {
-        ytGeneric = true;
-        if (left.length === 0) { ytExhausted = true; setToken(''); return; }
-        left = left.slice(1);
-        setToken(left[0] || '');
-        if (vid) reload(p, vid, start);
-        return;
-      }
-      if (left.length === 0) { stuckSeen = false; setToken(''); return; }
-      if (isStuck(s) && stuckSeen) {
-        setToken(left[0]);
-        if (vid) reload(p, vid, start);
-        return;
-      }
-      // After a reload inside a playlist the playlist panel can lose its data: restore it.
-      if (!stuckSeen && prog.current - start > 0.1 && prog.current - start < 5 && location.href.indexOf('&list=') !== -1 &&
-          p.getPlaylistId && p.getPlaylistId() === null) {
-        const m = document.querySelector('yt-playlist-manager');
-        const d = m && m.getPlaylistData && m.getPlaylistData();
-        if (d) {
-          if (m.setPlaylistData) m.setPlaylistData(d);
-          if (m.setPlayerPlaybackControlData) m.setPlayerPlaybackControlData({ playlistPanelRenderer: d });
-        }
-      }
-    };
-    const premium = () => {
-      try {
-        if (window.ytInitialData.topbar.desktopTopbarRenderer.logo.topbarLogoRenderer.iconImage.iconType === 'YOUTUBE_PREMIUM_LOGO') return true;
-      } catch (e) {}
-      const mh = document.getElementById('masthead');
-      return !!(mh && mh.getAttribute('logo-type') === 'YOUTUBE_PREMIUM_LOGO') || location.href.startsWith('https://www.youtube.com/tv#/');
-    };
-    document.addEventListener('DOMContentLoaded', () => {
-      if (premium()) return;
-      // Coalesced: at most one check per 250 ms however busy the page's DOM is.
-      let queued = false;
-      const later = () => { if (queued) return; queued = true; setTimeout(() => { queued = false; check(); }, 250); };
-      check();
-      new MutationObserver(later).observe(document, { childList: true, subtree: true });
-      // Also on a slow clock: a player stuck on an error changes nothing in the page.
-      setInterval(() => { if (/\/watch\?|\/embed\//.test(location.href)) later(); }, 2000);
-    }, { once: true });
-  }
-
-  if (isYouTube) {
-    window.addEventListener('yt-navigate-finish', () => {
-      window.__shunnoYtStreams = [];
-      ytHarvestNow();
-      skipYtAdImmediately();
-    });
-  }
-
-  if (isYouTube && YT_OWN && !ytSafe && (ADBLOCK_ON || SPONSORBLOCK_ON)) {
-    let errSince = 0;
-    setInterval(() => {
-      try {
-        const box = document.querySelector('#movie_player .ytp-error, .ytp-error, #movie_player [class*="ytp-error"]');
-        const reason = box ? (box.textContent || '') : '';
-        // Only YouTube's playback error texts; an unavailable, private or region locked video also
-        // reports UNPLAYABLE but must never switch ad removal off.
-        if (box && YT_ERROR_RE.test(reason)) {
-          if (ADBLOCK_ON && ytGeneric && !ytExhausted) { errSince = 0; return; } // a retry is still to come
-          if (!errSince) errSince = Date.now();
-          else if (Date.now() - errSince > 1500) {
-            errSince = 0;
-            try { localStorage.setItem(YT_SAFE_KEY, String(Date.now())); } catch (e) { return; }
-            location.reload();
-          }
-        } else {
-          errSince = 0;
-        }
-      } catch (e) {}
-    }, 700);
-  }
-
-  // Fallback for an ad that still reaches the player: skip it the moment the player marks it, and
-  // give the video back its sound and speed afterwards. YouTube plays ads and the video in the same
-  // <video> element, so leaving it muted or at 16x made the video start silent or race ahead.
-  let ytAdSaved = null;
-  let ytPlayerWatched = null;
-  function skipYtAdImmediately() {
-    if (!isYouTube || !SPONSORBLOCK_ON) return;
-    const player = document.getElementById('movie_player');
-    if (player && ytPlayerWatched !== player && window.MutationObserver) {
-      ytPlayerWatched = player;
-      new MutationObserver(skipYtAdImmediately).observe(player, { attributes: true, attributeFilter: ['class'] });
-    }
-    const v = (player && player.querySelector('video')) || document.querySelector('video');
-    const adShowing = player ? (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'))
-      : !!document.querySelector('.ad-showing, .ad-interrupting');
-    if (adShowing) {
-      const sk = document.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, .ytp-ad-overlay-close-button');
-      if (sk) sk.click();
-      if (v) {
-        if (!ytAdSaved) ytAdSaved = { muted: v.muted, rate: v.playbackRate === 16 ? 1 : v.playbackRate };
-        v.muted = true;
-        if (isFinite(v.duration) && v.duration > 0 && v.currentTime < v.duration - 0.1) {
-          v.currentTime = v.duration;
-        } else {
-          v.playbackRate = 16.0;
-        }
-      }
-    } else if (ytAdSaved && v) {
-      const saved = ytAdSaved;
-      ytAdSaved = null;
-      v.muted = saved.muted;
-      if (v.playbackRate === 16) v.playbackRate = saved.rate;
-      // The video was meant to start after the ad; start it now rather than wait for the player.
-      if (v.paused && !v.ended) { try { const p = v.play(); if (p && p.catch) p.catch(() => {}); } catch (e) {} }
-    }
-  }
-
-  // 7. Network Sniffer + Built-in IDM Floating Pill (Coordinate Hit-Test on Videos + Selection + Drop Basket)
-  const AD_HOSTS = [
-    'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
-    'adnxs.com', 'adsrvr.org', 'taboola.com', 'outbrain.com',
-    'popads.net', 'popcash.net', 'propellerads.com', 'exoclick.com',
-    'scorecardresearch.com', 'criteo.com', 'pubmatic.com', 'rubiconproject.com',
-    'youtube.com/pagead/', 'youtube.com/api/stats/ads', 'youtube.com/ptracking',
-    'youtube.com/get_midroll_'
-  ];
+  // 7. Download button: on a video or a sound, on a link to a file, on selected links. The media a
+  // page loads by itself is reported by the browser (WebResourceResponseReceived), not looked for here.
   const MEDIA_EXTS = ['.mp4', '.mkv', '.webm', '.mov', '.m3u8', '.mpd', '.flac', '.alac', '.m4a', '.wav', '.mp3', '.ogg', '.opus'];
   const FILE_EXTS = ['.zip', '.7z', '.rar', '.tar', '.gz', '.iso', '.exe', '.msi', '.pdf', '.dmg', '.deb'];
   const ALL_EXTS = MEDIA_EXTS.concat(FILE_EXTS);
+  const probedSizes = new Map();
   const capturedStreams = [];
-  let refreshFloatingPill = null; // set by the floating overlay once it exists
+  let refreshFloatingPill = null; // set by the overlay once it exists
 
+  // How large is the file under the pointer? The browser asks its server without cookies and
+  // without naming this page.
   function requestSizeProbe(targetUrl) {
     if (!targetUrl || probedSizes.has(targetUrl) || targetUrl === location.href) return;
     probedSizes.set(targetUrl, 'Probing...');
-    postSecure('PROBE_STREAM:' + safeJson({
-      url: targetUrl,
-      referer: location.href,
-      cookie: document.cookie || ''
-    }));
+    postSecure('PROBE_STREAM:' + safeJson({ url: targetUrl }));
   }
 
-  function addCapturedStream(rawUrl, kindHint) {
-    if (!rawUrl || !String(rawUrl).startsWith('http')) return;
-    const urlStr = String(rawUrl);
-    if (urlStr.startsWith('blob:')) return;
-    if (capturedStreams.some(s => s.url === urlStr)) return;
-    const cleanPath = urlStr.split('?')[0].toLowerCase();
-    const ext = ALL_EXTS.find(e => cleanPath.endsWith(e)) || kindHint || '.mp4';
-    let labelName = 'Stream ' + ext.toUpperCase();
-    try {
-      const seg = cleanPath.split('/').pop();
-      if (seg && seg.length > 2) labelName = decodeURIComponent(seg);
-    } catch (e) {}
-    capturedStreams.unshift({ url: urlStr, ext: ext.toUpperCase(), name: labelName });
-    if (capturedStreams.length > 20) capturedStreams.pop();
-    requestSizeProbe(urlStr);
-    postSecure('STREAM:' + urlStr);
-  }
-
-  fixedFn('__shunnoOnNativeStream', function(info) {
+  entry('OnNativeStream', function (info) {
     if (!info || !info.url || !String(info.url).startsWith('http')) return;
     const urlStr = String(info.url);
     if (capturedStreams.some(s => s.url === urlStr)) return;
@@ -836,145 +453,41 @@
     if (capturedStreams.length > 24) capturedStreams.pop();
   });
 
-  fixedFn('__shunnoOnStreamProbed', function(info) {
+  entry('OnStreamProbed', function (info) {
     if (!info || !info.url) return;
-    probedSizes.set(info.url, info.size_label || 'Stream');
+    probedSizes.set(info.url, info.size_label || '');
     const item = capturedStreams.find(s => s.url === info.url);
-    if (item && info.resolved_name) {
-      item.name = info.resolved_name;
-    }
-    // Internal reference only: a page could replace a window property to read probe results.
+    if (item && info.resolved_name) item.name = info.resolved_name;
     if (refreshFloatingPill) refreshFloatingPill(info.url, info.size_label);
   });
 
-  // Ad request by host (and path for the YouTube entries), never by text elsewhere in the URL:
-  // a search for "criteo.com" or a link carrying it in a query string is not an ad.
-  // Ad media from googlevideo carries an "expire" stamp far from now (uBlock's rule for this uses a
-  // fixed date range that needs editing as time passes; here the range follows the clock).
-  function ytAdSegment(str) {
-    const m = /\.googlevideo\.com\/videoplayback\?expire=(\d+)&/.exec(str);
-    if (!m) return false;
-    const exp = Number(m[1]), now = Date.now() / 1000;
-    return exp < now - 200 * 86400 || exp > now + 60 * 86400;
+  // Only the address and what was chosen: the browser itself knows the page and the cookies that
+  // belong to the address.
+  function triggerNativeDownload(targetUrl, via) {
+    if (targetUrl) postSecure('FLOAT_DL:' + safeJson({ url: targetUrl, via: via || '' }));
   }
 
-  // On YouTube the player's own first party pings (pagead, stats/ads, ptracking) are left to the
-  // filter lists, which block exactly what uBlock blocks: refusing all of them here (and with an
-  // error the lists would not give) was one more difference YouTube could notice.
-  const YT_FIRST_PARTY = /^youtube\.com\//;
-  function isAdRequest(str) {
-    // YouTube: requests are left to the browser's filter lists (network level), as in Brave.
-    if (isYouTube && !YT_OWN) return false;
-    if (isYouTube && !ytSafe && ytAdSegment(String(str))) return true;
-    let u;
-    try { u = new URL(str, location.href); } catch (e) { return false; }
-    const host = u.hostname.toLowerCase();
-    const hostPath = host + u.pathname.toLowerCase();
-    return AD_HOSTS.some(h => {
-      if (isYouTube && YT_FIRST_PARTY.test(h)) return false;
-      const slash = h.indexOf('/');
-      if (slash < 0) return host === h || host.endsWith('.' + h);
-      const hh = h.slice(0, slash);
-      return (host === hh || host.endsWith('.' + hh)) && hostPath.slice(host.length).startsWith(h.slice(slash));
-    });
-  }
-
-  function inspectUrl(raw) {
-    if (!raw) return false;
-    const str = String(raw);
-    const lower = str.toLowerCase();
-    const cleanLower = lower.split('?')[0];
-    if (ADBLOCK_ON && isAdRequest(str)) {
-      postSecure('AD_BLOCKED');
-      return true;
-    }
-    if (str.startsWith('http')) {
-      if (ALL_EXTS.some(ext => cleanLower.endsWith(ext))) {
-        addCapturedStream(str);
-      } else if (
-        lower.includes('googlevideo.com/videoplayback')
-        || lower.includes('mime=video')
-        || lower.includes('mime=audio')
-        || lower.includes('/manifest.mpd')
-        || lower.includes('/playlist.m3u8')
-      ) {
-        let cleanedStream = str;
-        if (lower.includes('googlevideo.com/videoplayback')) {
-          cleanedStream = str.replace(/&range=[^&]+/g, '').replace(/&rbuf=[^&]+/g, '');
-        }
-        const hint = lower.includes('mime=audio') ? '.m4a' : (lower.includes('.m3u8') ? '.m3u8' : '.mp4');
-        addCapturedStream(cleanedStream, hint);
-      }
-    }
-    return false;
-  }
-
-  // Proxy wrappers: the page still sees native functions (toString), as with the other hooks.
-  // A blocked request fails like a network error (TypeError), with no wording that names Shunno.
-  window.fetch = new Proxy(window.fetch, { apply: (t, self, args) => {
-    let blocked = false;
-    try { const input = args[0]; blocked = inspectUrl((typeof input === 'string') ? input : (input && input.url)); } catch (e) {}
-    if (blocked) return Promise.reject(new TypeError('Failed to fetch'));
-    return Reflect.apply(t, self, args);
-  } });
-
-  const xhrBlocked = new WeakSet();
-  XMLHttpRequest.prototype.open = new Proxy(XMLHttpRequest.prototype.open, { apply: (t, self, args) => {
-    let blocked = false;
-    try { blocked = inspectUrl(args[1]); } catch (e) {}
-    if (blocked) { xhrBlocked.add(self); return undefined; }
-    xhrBlocked.delete(self);
-    return Reflect.apply(t, self, args);
-  } });
-  XMLHttpRequest.prototype.send = new Proxy(XMLHttpRequest.prototype.send, { apply: (t, self, args) => {
-    if (xhrBlocked.has(self)) return undefined;
-    return Reflect.apply(t, self, args);
-  } });
-
-  function triggerNativeDownload(targetUrl, threads, via) {
-    if (!targetUrl) return;
-    postSecure('FLOAT_DL:' + safeJson({
-      url: targetUrl,
-      threads: threads || 16,
-      via: via || '',
-      referer: location.href,
-      cookie: document.cookie || ''
-    }));
-  }
-
-  // Fields the user typed in, for tab_probe.js: a tab with text in one of them is not unloaded.
-  const typedIn = new Set();
-  document.addEventListener('input', (e) => {
-    if (!e.isTrusted) return;
-    if (typedIn.size > 40) typedIn.forEach(x => { if (!x.isConnected) typedIn.delete(x); });
-    typedIn.add(e.composedPath()[0]);
-  }, true);
-  fixedFn('__shunnoTyped', () => [...typedIn]);
-  fixedFn('__shunnoTogglePiP', async function() {
+  async function togglePiP() {
     try {
-      if (document.pictureInPictureElement) {
-        await document.exitPictureInPicture();
-        return;
-      }
-      const vids = Array.from(document.querySelectorAll('video')).filter(v => v.readyState >= 1 && v.videoWidth > 0);
-      if (vids.length > 0) {
-        await vids[0].requestPictureInPicture();
-      }
+      if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+      const v = Array.from(document.querySelectorAll('video')).find(v => v.readyState >= 1 && v.videoWidth > 0);
+      if (v) await v.requestPictureInPicture();
     } catch (e) {}
-  });
+  }
+  entry('TogglePiP', togglePiP);
 
-  function installFloatingOverlay() {
-    if (!document.documentElement || document.getElementById('shunno-float-host')) return;
-
-    const host = document.createElement('div');
-    host.id = 'shunno-float-host';
+  // Built the first time there is something to show: until then the page holds nothing of ours.
+  let overlay = null;
+  function pill() {
+    if (overlay || !N || !document.documentElement) return overlay;
+    const host = N.create(document, 'div');
     host.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
     // Closed: the page cannot reach (or script clicks on) the download controls.
-    const shadow = host.attachShadow({ mode: 'closed' });
+    const shadow = N.shadow(host, { mode: 'closed' });
 
-    const styleEl = document.createElement('style');
-    styleEl.textContent = `
-      @keyframes shunnoPopIn {
+    const sheet = new N.Sheet();
+    N.css(sheet, `
+      @keyframes popIn {
         from { opacity: 0; transform: translateY(5px) scale(0.95); }
         to   { opacity: 1; transform: translateY(0) scale(1); }
       }
@@ -993,7 +506,7 @@
         font-size: 12px;
         font-weight: 600;
         box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
-        animation: shunnoPopIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+        animation: popIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
       }
       .pill-main {
         display: inline-flex;
@@ -1003,7 +516,7 @@
         padding: 2px 5px;
         border-radius: 6px;
       }
-      .pill-main:hover { background: #0066cc; }
+      .pill-main:hover { background: #0062eb; }
       .pip-btn {
         background: rgba(255,255,255,0.14);
         color: #fff;
@@ -1037,7 +550,7 @@
         background: rgba(20, 20, 24, 0.97);
         color: #fff;
         border: 1px solid rgba(255, 255, 255, 0.25);
-        border-radius: 18px;
+        border-radius: 16px;
         padding: 10px;
         font-family: system-ui, "Segoe UI", sans-serif;
         font-size: 12px;
@@ -1072,7 +585,7 @@
         font-size: 11.5px;
       }
       .go {
-        background: #0066cc;
+        background: #0062eb;
         color: #fff;
         border: none;
         border-radius: 6px;
@@ -1083,17 +596,8 @@
         flex-shrink: 0;
       }
       .go:hover { background: #30D158; color: #000; }
-    `;
-    let styledViaSheet = false;
-    try {
-      if ('adoptedStyleSheets' in shadow && typeof CSSStyleSheet === 'function') {
-        const sheet = new CSSStyleSheet();
-        sheet.replaceSync(styleEl.textContent);
-        shadow.adoptedStyleSheets = [sheet];
-        styledViaSheet = true;
-      }
-    } catch (e) {}
-    if (!styledViaSheet) shadow.appendChild(styleEl);
+    `);
+    N.adopt(shadow, [sheet]);
 
     const pillWrap = document.createElement('div');
     pillWrap.className = 'pill-wrap';
@@ -1123,7 +627,7 @@
     pipBtn.title = 'Picture-in-Picture';
     pipBtn.onclick = (e) => {
       e.stopPropagation();
-      window.__shunnoTogglePiP();
+      togglePiP();
     };
 
     pillWrap.appendChild(pillMain);
@@ -1142,7 +646,7 @@
     let hideTimer = null;
 
     refreshFloatingPill = function(url, sizeLabel) {
-      if (activeItems.length === 1 && activeItems[0].url === url && pillWrap.style.display !== 'none') {
+      if (sizeLabel && activeItems.length === 1 && activeItems[0].url === url && pillWrap.style.display !== 'none') {
         pillText.textContent = activeBaseLabel + ' (' + sizeLabel + ')';
       }
     };
@@ -1188,7 +692,7 @@
       e.stopPropagation();
       if (!e.isTrusted) return;
       if (activeItems.length === 1) {
-        triggerNativeDownload(activeItems[0].url, 16, activeItems[0].via);
+        triggerNativeDownload(activeItems[0].url, activeItems[0].via);
         pillWrap.style.display = 'none';
         return;
       }
@@ -1224,7 +728,7 @@
         go.textContent = it.via ? 'Get' : '16T';
         go.onclick = (ev) => {
           if (!ev.isTrusted) return;
-          triggerNativeDownload(it.url, 16, it.via);
+          triggerNativeDownload(it.url, it.via);
           menu.style.display = 'none';
           pillWrap.style.display = 'none';
         };
@@ -1251,150 +755,128 @@
       menu.style.visibility = 'visible';
     });
 
-    // Items offered for one media element. Streaming players (blob:/MSE, HLS, DASH) have no direct
-    // file URL, so the first item hands the page URL to yt-dlp, exactly like IDM's "Download this video".
-    function buildMediaItems(m) {
-      if (isYouTube && window.__shunnoYtStreams.length === 0) {
-        ytHarvestNow();
-      }
-      const isAud = m.tagName === 'AUDIO';
-      const items = [];
-      const directSrc = m.currentSrc || m.src || '';
-      const hasDirectFile = /^https?:/i.test(directSrc);
-      if (hasDirectFile) addCapturedStream(directSrc, isAud ? '.m4a' : '.mp4');
-      m.querySelectorAll('source').forEach(s => {
-        if (s.src && /^https?:/i.test(s.src)) addCapturedStream(s.src);
-      });
-      const title = (document.title || (isAud ? 'Audio' : 'Video')).replace(' - YouTube', '').trim();
-      if (!hasDirectFile || isYouTube) {
-        if (!isAud) {
-          items.push({
-            url: location.href,
-            ext: '.VIDEO',
-            name: (isYouTube ? 'Best quality: ' : 'This video: ') + title,
-            via: 'page'
-          });
-        }
-        // Audio only, resolved by yt-dlp from the page. Original keeps the source codec (no re-encode);
-        // FLAC is a lossless copy of that decoded audio, larger but not higher quality.
-        items.push({ url: location.href, ext: '.AUDIO', name: 'Audio, original quality: ' + title, via: 'page-audio' });
-        items.push({ url: location.href, ext: '.FLAC', name: 'Audio as FLAC: ' + title, via: 'page-flac' });
-      }
-      if (hasDirectFile && !items.some(x => x.url === directSrc)) {
-        items.push({ url: directSrc, ext: isAud ? '.M4A' : '.MP4', name: title });
-      }
-      (window.__shunnoYtStreams || []).forEach(ys => {
-        if (!items.some(x => x.url === ys.url)) items.push(ys);
-      });
-      capturedStreams.forEach(s => {
-        if (!items.some(x => x.url === s.url)) items.push(s);
-      });
-      return items;
-    }
-
-    function mediaIsShowable(m) {
-      const r = m.getBoundingClientRect();
-      if (m.tagName === 'AUDIO') return r.width >= 140 && r.height >= 20;
-      return r.width >= 160 && r.height >= 90 && r.bottom > 0 && r.top < window.innerHeight;
-    }
-
-    function showForMedia(m, holdMs) {
-      const rect = m.getBoundingClientRect();
-      const items = buildMediaItems(m);
-      if (items.length === 0) return false;
-      const isAud = m.tagName === 'AUDIO';
-      // Single item: one click downloads. Several: click opens the quality / stream list.
-      const label = items.length === 1 ? (isAud ? 'Download audio' : 'Download this video') : (isAud ? 'Download audio' : 'Download video');
-      showPillAt(rect.right - 265, Math.max(8, rect.top + 10), label, items, !isAud);
-      if (holdMs) scheduleHide(holdMs);
-      return true;
-    }
-
-    // IDM behaviour: the bar also appears by itself when a video starts playing (once per element).
-    const autoShown = new WeakSet();
-    document.addEventListener('play', (e) => {
-      const m = e.target;
-      if (!m || m.tagName !== 'VIDEO' || autoShown.has(m) || !mediaIsShowable(m)) return;
-      autoShown.add(m);
-      showForMedia(m, 4500);
-    }, true);
-
-    // Coordinate-based hit-testing so transparent overlays on top of <video> never block the floating bar.
-    function checkPointForMediaOrLink(clientX, clientY, eventTarget) {
-      const mediaEls = Array.from(document.querySelectorAll('video, audio'));
-      for (const m of mediaEls) {
-        const rect = m.getBoundingClientRect();
-        if (mediaIsShowable(m) &&
-            clientX >= rect.left && clientX <= rect.right &&
-            clientY >= rect.top && clientY <= rect.bottom) {
-          if (showForMedia(m)) return;
-        }
-      }
-
-      const elAtPt = document.elementFromPoint(clientX, clientY) || eventTarget;
-      const linkEl = elAtPt && elAtPt.closest ? elAtPt.closest('a[href]') : null;
-      if (linkEl && linkEl.href && linkEl.href.startsWith('http')) {
-        const cleanHref = linkEl.href.split('?')[0].toLowerCase();
-        const matchedExt = ALL_EXTS.find(ext => cleanHref.endsWith(ext));
-        if (matchedExt) {
-          const rect = linkEl.getBoundingClientRect();
-          let fname = 'File ' + matchedExt;
-          try {
-            fname = decodeURIComponent(cleanHref.split('/').pop() || fname);
-          } catch (e) {}
-          showPillAt(
-            rect.left,
-            Math.max(8, rect.top - 36),
-            'Download ' + matchedExt.toUpperCase(),
-            [{ url: linkEl.href, ext: matchedExt.toUpperCase(), name: fname }],
-            false
-          );
-          return;
-        }
-      }
-      scheduleHide();
-    }
-
-    document.addEventListener('mouseup', (e) => {
-      setTimeout(() => {
-        const sel = window.getSelection();
-        if (!sel || sel.isCollapsed) return;
-        const foundUrls = new Set();
-        const text = sel.toString() || '';
-        const urlMatches = text.match(/https?:\/\/[^\s"'<>]+/g);
-        if (urlMatches) urlMatches.forEach(u => foundUrls.add(u));
-        if (sel.rangeCount > 0) {
-          const frag = sel.getRangeAt(0).cloneContents();
-          frag.querySelectorAll('a[href]').forEach(a => {
-            if (a.href && a.href.startsWith('http')) foundUrls.add(a.href);
-          });
-        }
-        if (foundUrls.size > 0) {
-          const items = Array.from(foundUrls).slice(0, 25).map(u => {
-            const clean = u.split('?')[0];
-            let seg = clean.split('/').pop() || 'link';
-            try { seg = decodeURIComponent(seg); } catch (err) {}
-            const ext = ALL_EXTS.find(ex => clean.toLowerCase().endsWith(ex)) || '.LINK';
-            return { url: u, ext: ext.toUpperCase(), name: seg };
-          });
-          showPillAt(e.clientX + 10, e.clientY + 12, 'Download Selected', items, false);
-        }
-      }, 30);
-    }, true);
-
-    let lastMoveCheck = 0;
-    document.addEventListener('mousemove', (e) => {
-      const now = Date.now();
-      if (now - lastMoveCheck < 140) return;
-      lastMoveCheck = now;
-      checkPointForMediaOrLink(e.clientX, e.clientY, e.target);
-    }, { passive: true, capture: true });
+    hidePill = () => { pillWrap.style.display = 'none'; menu.style.display = 'none'; };
+    overlay = { showPillAt, scheduleHide };
+    return overlay;
   }
 
-  // 7b. Element hiding (cosmetic filtering) from the native adblock engine, top frame only.
+  // Items offered for one media element. Streaming players (blob:, HLS, DASH) have no address of a
+  // file, so the page's own address goes to yt-dlp, as in IDM's "Download this video". YouTube only
+  // offers those: the addresses its player uses answer nobody else.
+  function buildMediaItems(m) {
+    const isAud = m.tagName === 'AUDIO';
+    const items = [];
+    const add = (it) => { if (!items.some(x => x.url === it.url && !x.via)) items.push(it); };
+    const directSrc = m.currentSrc || m.src || '';
+    const hasDirectFile = /^https?:/i.test(directSrc);
+    const title = (document.title || (isAud ? 'Audio' : 'Video')).replace(' - YouTube', '').trim();
+    if (!hasDirectFile || IS_YOUTUBE) {
+      if (!isAud) items.push({ url: location.href, ext: '.VIDEO', name: (IS_YOUTUBE ? 'Best quality: ' : 'This video: ') + title, via: 'page' });
+      // Audio only, resolved by yt-dlp from the page. Original keeps the source codec (no re-encode);
+      // FLAC is a lossless copy of that decoded audio, larger but not higher quality.
+      items.push({ url: location.href, ext: '.AUDIO', name: 'Audio, original quality: ' + title, via: 'page-audio' });
+      items.push({ url: location.href, ext: '.FLAC', name: 'Audio as FLAC: ' + title, via: 'page-flac' });
+      if (IS_YOUTUBE) return items;
+    }
+    if (hasDirectFile) add({ url: directSrc, ext: isAud ? '.M4A' : '.MP4', name: title });
+    m.querySelectorAll('source').forEach(el => {
+      if (!el.src || !/^https?:/i.test(el.src)) return;
+      const path = el.src.split('?')[0];
+      let name = title;
+      try { name = decodeURIComponent(path.split('/').pop()) || title; } catch (e) {}
+      add({ url: el.src, ext: (ALL_EXTS.find(x => path.toLowerCase().endsWith(x)) || (isAud ? '.m4a' : '.mp4')).toUpperCase(), name: name });
+    });
+    capturedStreams.forEach(add);
+    return items;
+  }
+
+  function mediaIsShowable(m, r) {
+    if (m.tagName === 'AUDIO') return r.width >= 140 && r.height >= 20;
+    return r.width >= 160 && r.height >= 90 && r.bottom > 0 && r.top < window.innerHeight;
+  }
+
+  function showForMedia(m, holdMs) {
+    const rect = m.getBoundingClientRect();
+    const items = buildMediaItems(m);
+    const o = items.length && pill();
+    if (!o) return false;
+    const isAud = m.tagName === 'AUDIO';
+    // Single item: one click downloads. Several: click opens the quality / stream list.
+    const label = items.length === 1 ? (isAud ? 'Download audio' : 'Download this video') : (isAud ? 'Download audio' : 'Download video');
+    o.showPillAt(rect.right - 265, Math.max(8, rect.top + 10), label, items, !isAud);
+    if (holdMs) o.scheduleHide(holdMs);
+    return true;
+  }
+
+  // IDM behaviour: the bar also appears by itself when a video starts playing (once per element).
+  const autoShown = new WeakSet();
+  document.addEventListener('play', (e) => {
+    const m = e.target;
+    if (readerOpen || !m || m.tagName !== 'VIDEO' || autoShown.has(m) || !mediaIsShowable(m, m.getBoundingClientRect())) return;
+    autoShown.add(m);
+    showForMedia(m, 4500);
+  }, true);
+
+  // By coordinates, so transparent layers on top of a <video> do not hide it. Live lists: reading
+  // them on every move costs nothing on a page without media.
+  const mediaLists = [document.getElementsByTagName('video'), document.getElementsByTagName('audio')];
+  function checkPointForMediaOrLink(x, y, eventTarget) {
+    for (const list of mediaLists) for (let i = 0; i < list.length; i++) {
+      const r = list[i].getBoundingClientRect();
+      if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && mediaIsShowable(list[i], r) && showForMedia(list[i])) return;
+    }
+    const at = document.elementFromPoint(x, y) || eventTarget;
+    const link = at && at.closest ? at.closest('a[href]') : null;
+    if (link && String(link.href).startsWith('http')) {
+      const path = link.href.split('?')[0];
+      const ext = ALL_EXTS.find(e => path.toLowerCase().endsWith(e));
+      const o = ext && pill();
+      if (o) {
+        const rect = link.getBoundingClientRect();
+        let fname = 'File ' + ext;
+        try { fname = decodeURIComponent(path.split('/').pop() || fname); } catch (e) {}
+        o.showPillAt(rect.left, Math.max(8, rect.top - 36), 'Download ' + ext.toUpperCase(), [{ url: link.href, ext: ext.toUpperCase(), name: fname }], false);
+        return;
+      }
+    }
+    if (overlay) overlay.scheduleHide();
+  }
+
+  document.addEventListener('mouseup', (e) => {
+    setTimeout(() => {
+      const sel = window.getSelection();
+      if (readerOpen || !sel || sel.isCollapsed) return;
+      const foundUrls = new Set((String(sel).match(/https?:\/\/[^\s"'<>]+/g) || []));
+      if (sel.rangeCount > 0) {
+        sel.getRangeAt(0).cloneContents().querySelectorAll('a[href]').forEach(a => {
+          if (a.href && a.href.startsWith('http')) foundUrls.add(a.href);
+        });
+      }
+      if (!foundUrls.size) return;
+      const items = Array.from(foundUrls).slice(0, 25).map(u => {
+        const clean = u.split('?')[0];
+        let seg = clean.split('/').pop() || 'link';
+        try { seg = decodeURIComponent(seg); } catch (err) {}
+        const ext = ALL_EXTS.find(ex => clean.toLowerCase().endsWith(ex)) || '.LINK';
+        return { url: u, ext: ext.toUpperCase(), name: seg };
+      });
+      const o = pill();
+      if (o) o.showPillAt(e.clientX + 10, e.clientY + 12, 'Download Selected', items, false);
+    }, 30);
+  }, true);
+
+  let lastMoveCheck = 0;
+  document.addEventListener('mousemove', (e) => {
+    const now = Date.now();
+    if (readerOpen || now - lastMoveCheck < 140) return;
+    lastMoveCheck = now;
+    checkPointForMediaOrLink(e.clientX, e.clientY, e.target);
+  }, { passive: true, capture: true });
+
+  // 8. Element hiding (cosmetic filtering) from the native adblock engine.
   // Constructable stylesheets are not blocked by page CSP; each rule is inserted separately so an
   // invalid selector from a filter list cannot disable the others.
-  if (ADBLOCK_ON && window.top === window) {
+  if (ADBLOCK_ON) {
     let cosmeticSheet = null;
     let genericOff = false;
     let cosmeticTimer = null;
@@ -1404,24 +886,101 @@
     });
     // `generic` false: the lists switch generic hiding off here (YouTube), so the page's classes are
     // not collected any more; on YouTube that scan ran all through the start of a video.
-    fixedFn('__shunnoApplyCosmetic', function(css, generic) {
+    entry('ApplyCosmetic', function (css, generic, actions) {
       if (generic === false && !genericOff) { genericOff = true; cosmeticObserver.disconnect(); }
+      if (actions && actions.length) startActions(actions);
       if (typeof css !== 'string' || !css) return;
+      cosmeticRules(css.split('\n').filter(Boolean));
+    });
+    function cosmeticRules(rules) {
       try {
         if (!cosmeticSheet) {
           cosmeticSheet = new CSSStyleSheet();
           document.adoptedStyleSheets = [...document.adoptedStyleSheets, cosmeticSheet];
         }
-        css.split('\n').forEach(rule => {
-          if (!rule) return;
-          try { cosmeticSheet.insertRule(rule, cosmeticSheet.cssRules.length); } catch (e) {}
-        });
+        rules.forEach(rule => { try { cosmeticSheet.insertRule(rule, cosmeticSheet.cssRules.length); } catch (e) {} });
       } catch (e) {
         const st = document.createElement('style');
-        st.textContent = css;
+        st.textContent = rules.join('\n');
         appendWhenReady(st);
       }
-    });
+    }
+
+    // Rules no style sheet can express: by text, by ancestor, or with something to remove (uBlock
+    // Origin's procedural and action operators). Few sites have any; the others never get here.
+    function textTest(t) { // "/regex/flags", or text to be found
+      const m = /^\/(.+)\/([a-z]*)$/s.exec(t);
+      if (!m) return x => x.includes(t);
+      const re = new RegExp(m[1], m[2].replace(/[gy]/g, ''));
+      return x => re.test(x);
+    }
+    const whole = t => { // the same, but plain text has to be all of it; quotes around it are dropped
+      t = t.trim().replace(/^"([\s\S]*)"$/, '$1');
+      return /^\/.+\/[a-z]*$/s.test(t) ? textTest(t) : x => x === t;
+    };
+    const styleTest = pseudo => arg => {
+      const at = arg.indexOf(':'), test = whole(arg.slice(at + 1)), name = arg.slice(0, at).trim();
+      return e => test(getComputedStyle(e, pseudo).getPropertyValue(name)) ? [e] : [];
+    };
+    // Each operator: its argument -> a function from one element to the elements it leads to.
+    const OPERATORS = {
+      'css-selector': sel => {
+        const m = /^\s*([+~>])?/.exec(sel), rest = sel.slice(m[0].length);
+        document.createDocumentFragment().querySelector(rest); // throws here if it is not a selector
+        if (m[1] === '+') return e => e.nextElementSibling && e.nextElementSibling.matches(rest) ? [e.nextElementSibling] : [];
+        if (m[1] === '~') return e => { const out = []; while ((e = e.nextElementSibling)) if (e.matches(rest)) out.push(e); return out; };
+        if (m[0]) return e => e.querySelectorAll(':scope ' + (m[1] || '') + ' ' + rest);
+        return e => e.matches(rest) ? [e] : [];
+      },
+      'has-text': arg => { const test = textTest(arg); return e => test(e.textContent) ? [e] : []; },
+      'min-text-length': arg => e => e.textContent.length >= +arg ? [e] : [],
+      'matches-path': arg => { const test = textTest(arg); return e => test(location.pathname + location.search) ? [e] : []; },
+      'matches-attr': arg => { // name or "name"="value", each plain or a /regex/
+        const m = /^("[^"]*"|\/.*?\/[a-z]*|[^="]+)(?:=([\s\S]*))?$/.exec(arg), name = whole(m[1]), value = m[2] === undefined ? () => true : whole(m[2]);
+        return e => [...e.attributes].some(a => name(a.name) && value(a.value)) ? [e] : [];
+      },
+      'matches-css': styleTest(null),
+      'matches-css-before': styleTest('::before'),
+      'matches-css-after': styleTest('::after'),
+      'upward': arg => /^\d+$/.test(arg)
+        ? e => { for (let n = +arg; n > 0 && e; n--) e = e.parentElement; return e ? [e] : []; }
+        : e => { const up = e.parentElement && e.parentElement.closest(arg); return up ? [up] : []; },
+      'xpath': arg => e => {
+        const found = document.evaluate(arg, e, null, XPathResult.ORDERED_NODE_SNAPSHOT_TYPE, null), out = [];
+        for (let i = 0; i < found.snapshotLength; i++) if (found.snapshotItem(i).nodeType === 1) out.push(found.snapshotItem(i));
+        return out;
+      },
+    };
+    const MARK = 'd' + Math.random().toString(36).slice(2, 9); // a random name: pages cannot look for it
+    function startActions(list) {
+      const rules = [];
+      list.forEach((json, n) => {
+        try {
+          const { selector, action } = JSON.parse(json), { type, arg } = action || { type: 'style', arg: 'display:none !important' };
+          const steps = selector.map(s => OPERATORS[s.type](s.arg));
+          const first = selector[0].type === 'css-selector' ? selector[0].arg : null;
+          const act = type === 'remove' ? e => e.remove()
+            : type === 'remove-attr' ? (t => e => [...e.attributes].forEach(a => { if (t(a.name)) e.removeAttribute(a.name); }))(whole(arg))
+            : type === 'remove-class' ? (t => e => [...e.classList].forEach(c => { if (t(c)) e.classList.remove(c); }))(whole(arg))
+            : e => { if (!e.matches(`[${MARK}~="${n}"]`)) e.setAttribute(MARK, ((e.getAttribute(MARK) || '') + ' ' + n).trim()); };
+          if (type === 'style') cosmeticRules([`[${MARK}~="${n}"]{${arg}}`]);
+          rules.push(() => {
+            // A rule that begins with the address or an XPath starts from the page itself.
+            let found = first !== null ? [...document.querySelectorAll(first)] : /^(xpath|matches-path)$/.test(selector[0].type) ? [document.documentElement] : [...document.querySelectorAll('*')];
+            for (const step of first !== null ? steps.slice(1) : steps) found = [...new Set(found.flatMap(e => [...step(e)]))];
+            found.forEach(act);
+          });
+        } catch (e) {}
+      });
+      let timer = null, pause = 250;
+      const run = () => {
+        const t0 = performance.now();
+        rules.forEach(r => { try { r(); } catch (e) {} });
+        pause = Math.min(5000, Math.max(250, (performance.now() - t0) * 20)); // at most a twentieth of the time
+      };
+      run();
+      new MutationObserver(() => { if (!timer) timer = setTimeout(() => { timer = null; run(); }, pause); }).observe(document, { childList: true, subtree: true });
+    }
     const sentClasses = new Set();
     const sentIds = new Set();
     function collectAndSend(rootEl) {
@@ -1452,101 +1011,8 @@
     else startCosmetic();
   }
 
-  // 8. Debounced MutationObserver + Video Event Listener for YouTube Ad Skipper & Cookie Auto-Rejector
-  if (ADBLOCK_ON || SPONSORBLOCK_ON || REJECT_COOKIES_ON) {
-    const styleSheet = document.createElement('style');
-    if (ADBLOCK_ON || SPONSORBLOCK_ON) {
-      // On YouTube only what uBlock Origin hides there (EasyList sets generichide for youtube.com:
-      // generic ad selectors are bait YouTube checks); elsewhere the generic set.
-      styleSheet.textContent = isYouTube && !YT_OWN ? '' : isYouTube
-        ? 'ytd-rich-item-renderer:has(ytd-ad-slot-renderer), ytd-ad-slot-renderer, ytd-banner-promo-renderer, #masthead-ad, .ad-showing .ytp-ad-player-overlay { display: none !important; }'
-        : 'ytd-reel-shelf-renderer, ytd-rich-section-renderer, ytd-ad-slot-renderer, ytd-banner-promo-renderer, #masthead-ad, .ad-showing .ytp-ad-player-overlay, .ytp-ad-module, ins.adsbygoogle, [id^="google_ads_"], [class*="taboola"], [class*="outbrain"] { display: none !important; }';
-    }
-    appendWhenReady(styleSheet);
-
-    // Cookie banners: known consent platforms' "reject" buttons, or a "Reject all"/"Decline all"
-    // button inside an element that is clearly a cookie/consent banner. Never any button whose id
-    // merely contains "reject" (that clicked moderation and admin buttons on unrelated pages).
-    const clickedConsent = new WeakSet();
-    function rejectCookieBanners() {
-      const known = '#onetrust-reject-all-handler, .fc-cta-do-not-consent, #didomi-notice-disagree-button, #CybotCookiebotDialogBodyButtonDecline, .cmpboxbtnno, .qc-cmp2-summary-buttons button[mode="secondary"]';
-      const banner = /(cookie|consent|gdpr|cmp|privacy-banner)/i;
-      const label = /^(reject|decline|refuse|deny)( all)?( cookies)?$/i;
-      const pick = [];
-      document.querySelectorAll(known).forEach(b => pick.push(b));
-      document.querySelectorAll('button, [role="button"]').forEach(b => {
-        const raw = b.getAttribute('aria-label') || b.textContent || '';
-        if (raw.length > 120) return;
-        const text = raw.trim().replace(/\s+/g, ' ');
-        if (!label.test(text)) return;
-        for (let el = b.parentElement, depth = 0; el && depth < 8; el = el.parentElement, depth++) {
-          if (banner.test((el.id || '') + ' ' + (typeof el.className === 'string' ? el.className : ''))) { pick.push(b); return; }
-        }
-      });
-      pick.forEach(b => { if (!clickedConsent.has(b)) { clickedConsent.add(b); b.click(); } });
-    }
-
-    // Two jobs, each only as often as it needs. The consent check reads every button on the page, so
-    // it runs at most every 600 ms, and only for the first 20 s, when banners appear (it used to run
-    // on every frame in which anything changed, for as long as the page was open). The YouTube ad
-    // check watches the player itself (skipYtAdImmediately); here it only has to find the player.
-    const consentUntil = performance.now() + 20000;
-    let consentTimer = null;
-    let playerScheduled = false;
-    const observer = new MutationObserver(() => {
-      if (isYouTube && !playerScheduled) {
-        playerScheduled = true;
-        requestAnimationFrame(() => { playerScheduled = false; skipYtAdImmediately(); });
-      }
-      if (REJECT_COOKIES_ON && !consentTimer) {
-        if (performance.now() < consentUntil) {
-          consentTimer = setTimeout(() => { consentTimer = null; rejectCookieBanners(); }, 600);
-        } else if (!isYouTube) {
-          observer.disconnect();
-        }
-      }
-    });
-
-    const startObserver = () => {
-      if (document.body) {
-        if (isYouTube || REJECT_COOKIES_ON) observer.observe(document.body, { childList: true, subtree: true });
-        skipYtAdImmediately();
-        if (REJECT_COOKIES_ON) { rejectCookieBanners(); setTimeout(rejectCookieBanners, 3000); }
-      }
-    };
-    if (document.body) startObserver();
-    else window.addEventListener('DOMContentLoaded', startObserver, { once: true });
-
-    document.addEventListener('loadedmetadata', skipYtAdImmediately, true);
-    document.addEventListener('play', skipYtAdImmediately, true);
-    document.addEventListener('durationchange', skipYtAdImmediately, true);
-  }
-
-  // 9. Audio Activity Reporter
-  let lastAudioPlaying = false;
-  function reportAudioState() {
-    const media = Array.from(document.querySelectorAll('video, audio'));
-    const playing = media.some(m => !m.paused && !m.ended && m.readyState > 2);
-    if (playing !== lastAudioPlaying) {
-      lastAudioPlaying = playing;
-      postSecure('AUDIO_STATE:' + (playing ? '1' : '0'));
-    }
-  }
-  document.addEventListener('play', reportAudioState, true);
-  document.addEventListener('pause', reportAudioState, true);
-  document.addEventListener('ended', reportAudioState, true);
-
-  fixedFn('__shunnoSyncYtStreams', function(list) {
-    if (!Array.isArray(list)) return;
-    list.forEach(it => {
-      if (it && it.url && !capturedStreams.some(s => s.url === it.url)) {
-        capturedStreams.push(it);
-        requestSizeProbe(it.url);
-      }
-    });
-  });
-
-  fixedFn('__shunnoGrabAllPageLinks', function() {
+  // 9. "Grab": the files and media on the page.
+  entry('GrabAllPageLinks', function () {
     const found = [];
     const seen = new Set();
     function pushItem(url, nameHint, extHint) {
@@ -1563,9 +1029,6 @@
       found.push({ url: u, name: name, ext: extHint || 'FILE' });
     }
 
-    if (window.__shunnoYtStreams && window.__shunnoYtStreams.length > 0) {
-      window.__shunnoYtStreams.forEach(s => pushItem(s.url, s.name, s.ext));
-    }
     capturedStreams.forEach(s => pushItem(s.url, s.name, s.ext));
 
     document.querySelectorAll('a[href], video[src], audio[src], source[src]').forEach(el => {
@@ -1583,25 +1046,24 @@
   });
 
   // 10. Non-Destructive Find-in-Page Range Walker & Match Counter (1 / N)
-  window.__shunnoFindMatches = [];
-  window.__shunnoFindIdx = -1;
-  window.__shunnoFindLastQuery = '';
+  let findMatches = [], findIdx = -1, findQuery = '';
 
-  fixedFn('__shunnoFindOnPage', function(query, direction) {
-    const q = String(query || '').trim();
+  // query null: the last one again (Next, Previous).
+  entry('FindOnPage', function (query, direction) {
+    const q = query === null ? findQuery : String(query || '').trim();
     if (!q) {
-      window.__shunnoFindMatches = [];
-      window.__shunnoFindIdx = -1;
-      window.__shunnoFindLastQuery = '';
+      findMatches = [];
+      findIdx = -1;
+      findQuery = '';
       if (window.getSelection) window.getSelection().removeAllRanges();
       postSecure('FIND_COUNT:0|0');
       return;
     }
 
-    if (q !== window.__shunnoFindLastQuery || window.__shunnoFindMatches.length === 0) {
-      window.__shunnoFindLastQuery = q;
-      window.__shunnoFindMatches = [];
-      window.__shunnoFindIdx = -1;
+    if (q !== findQuery || findMatches.length === 0) {
+      findQuery = q;
+      findMatches = [];
+      findIdx = -1;
       const lowerQ = q.toLowerCase();
       const walker = document.createTreeWalker(document.body || document.documentElement, NodeFilter.SHOW_TEXT, {
         acceptNode(node) {
@@ -1622,27 +1084,27 @@
           const range = document.createRange();
           range.setStart(n, pos);
           range.setEnd(n, pos + q.length);
-          window.__shunnoFindMatches.push(range);
+          findMatches.push(range);
           pos += q.length;
-          if (window.__shunnoFindMatches.length >= 500) break;
+          if (findMatches.length >= 500) break;
         }
-        if (window.__shunnoFindMatches.length >= 500) break;
+        if (findMatches.length >= 500) break;
       }
     }
 
-    const total = window.__shunnoFindMatches.length;
+    const total = findMatches.length;
     if (total === 0) {
       postSecure('FIND_COUNT:0|0');
       return;
     }
 
     if (direction === 'prev') {
-      window.__shunnoFindIdx = window.__shunnoFindIdx <= 0 ? total - 1 : window.__shunnoFindIdx - 1;
+      findIdx = findIdx <= 0 ? total - 1 : findIdx - 1;
     } else {
-      window.__shunnoFindIdx = (window.__shunnoFindIdx + 1) % total;
+      findIdx = (findIdx + 1) % total;
     }
 
-    const activeRange = window.__shunnoFindMatches[window.__shunnoFindIdx];
+    const activeRange = findMatches[findIdx];
     try {
       const sel = window.getSelection();
       sel.removeAllRanges();
@@ -1653,11 +1115,11 @@
       }
     } catch (e) {}
 
-    postSecure('FIND_COUNT:' + (window.__shunnoFindIdx + 1) + '|' + total);
+    postSecure('FIND_COUNT:' + (findIdx + 1) + '|' + total);
   });
 
-  // 11. Per-Site Cookie & Storage Cleaner
-  fixedFn('__shunnoClearSiteStorage', async function() {
+  // 11. Clear Site Data: what the page itself can reach (cookies are cleared by the browser)
+  entry('ClearSiteStorage', async function () {
     try { localStorage.clear(); } catch (e) {}
     try { sessionStorage.clear(); } catch (e) {}
     try {
@@ -1689,80 +1151,57 @@
     postSecure('SITE_DATA_CLEARED:' + (location.hostname || 'site'));
   });
 
+  // 12. The tab's title, for the tab and History. The address in it only tells one page from the
+  // next: the browser takes the address from WebView2, never from a page.
+  let lastMeta = '';
   function sendPageMeta() {
-    // Top frame only: a frame's title and address are not the tab's. The browser takes the address
-    // itself from WebView2; this message supplies title, cookies and user agent.
-    if (window.top !== window) return;
-    postSecure('META:' + safeJson({
-      title: document.title || location.hostname || location.href,
-      url: location.href,
-      cookie: document.cookie || '',
-      ua: navigator.userAgent || ''
-    }));
+    const m = safeJson({ title: document.title || location.hostname || location.href, url: location.href });
+    if (m === lastMeta) return;
+    lastMeta = m;
+    postSecure('META:' + m);
   }
-
-  if (document.documentElement) installFloatingOverlay();
   window.addEventListener('DOMContentLoaded', () => {
-    if (isYouTube) ytHarvestNow();
     sendPageMeta();
     const titleEl = document.querySelector('title');
-    if (titleEl) {
-      new MutationObserver(sendPageMeta).observe(titleEl, { childList: true, characterData: true, subtree: true });
-    }
-    document.querySelectorAll('video source, audio source, video[src], audio[src]').forEach(el => {
-      if (el.src) inspectUrl(el.src);
-    });
-    installFloatingOverlay();
+    if (titleEl) new MutationObserver(sendPageMeta).observe(titleEl, { childList: true, characterData: true, subtree: true });
   });
   window.addEventListener('load', sendPageMeta);
-  window.addEventListener('popstate', sendPageMeta);
-  window.addEventListener('hashchange', sendPageMeta);
+  onAddressChange(() => setTimeout(sendPageMeta, 30));
+
+  // The browser keeps the theme's colour under a page until it draws (no white flash in dark mode).
   try {
-    // Proxy wrappers (pages that check for native history functions see native ones).
-    history.pushState = new Proxy(history.pushState, { apply: (t, self, args) => {
-      const r = Reflect.apply(t, self, args);
-      setTimeout(sendPageMeta, 30);
-      return r;
-    } });
-    history.replaceState = new Proxy(history.replaceState, { apply: (t, self, args) => {
-      const r = Reflect.apply(t, self, args);
-      setTimeout(sendPageMeta, 30);
-      return r;
-    } });
+    new PerformanceObserver((list, o) => { o.disconnect(); postSecure('PAINTED'); }).observe({ type: 'paint', buffered: true });
   } catch (e) {}
 
+  // Zoom keys in the toolbar's own steps. The other shortcuts never reach a page: the browser takes
+  // them first (AcceleratorKeyPressed).
   document.addEventListener('keydown', (e) => {
-    if (!e.isTrusted) return; // a page's synthetic key events must not close or open tabs
-    if (e.key === 'F11') {
-      e.preventDefault();
-      postSecure('KEY:f11');
-    } else if (e.ctrlKey && e.key === 'Tab') {
-      e.preventDefault();
-      postSecure(e.shiftKey ? 'KEY:prev_tab' : 'KEY:next_tab');
-    } else if (e.ctrlKey && !e.shiftKey && !e.altKey) {
-      const k = e.key.toLowerCase();
-      if (k === 't' || k === 'w' || k === 'j' || k === 'k') {
-        e.preventDefault();
-        postSecure('KEY:' + k);
-      } else if (e.code === 'Equal' || e.code === 'NumpadAdd' || k === '=' || k === '+') {
-        e.preventDefault();
-        e.stopPropagation();
-        postSecure('KEY:zoom_in');
-      } else if (e.code === 'Minus' || e.code === 'NumpadSubtract' || k === '-') {
-        e.preventDefault();
-        e.stopPropagation();
-        postSecure('KEY:zoom_out');
-      } else if (e.code === 'Digit0' || e.code === 'Numpad0' || k === '0') {
-        e.preventDefault();
-        e.stopPropagation();
-        postSecure('KEY:zoom_reset');
-      }
-    }
+    if (!e.isTrusted || !e.ctrlKey || e.shiftKey || e.altKey) return;
+    const to = e.code === 'Equal' || e.code === 'NumpadAdd' || e.key === '=' || e.key === '+' ? 'zoom_in'
+      : e.code === 'Minus' || e.code === 'NumpadSubtract' || e.key === '-' ? 'zoom_out'
+      : e.code === 'Digit0' || e.code === 'Numpad0' || e.key === '0' ? 'zoom_reset' : '';
+    if (!to) return;
+    e.preventDefault();
+    e.stopPropagation();
+    postSecure('KEY:' + to);
   }, true);
 
+  entry('PeekOn', (on) => { peekOn = !!on; });
+  // The button goes down a tenth of a second before a link opens: time to put the scriptlets of a
+  // site that is new to this tab in place, before its page comes.
+  document.addEventListener('pointerdown', (e) => {
+    const a = e.isTrusted && e.composedPath().find(n => n.localName === 'a' && n.href);
+    if (a && /^https?:$/.test(a.protocol) && a.host !== location.host) postSecure('PREPARE:' + a.protocol + '//' + a.host + '/');
+  }, true);
+  // A link opened with the middle button or Ctrl opens behind this page.
+  const behind = (e) => {
+    if (e.isTrusted && !e.shiftKey && (e.button === 1 || (e.button === 0 && e.ctrlKey)) && e.composedPath().some(n => n.localName === 'a' && n.href)) postSecure('BEHIND');
+  };
+  document.addEventListener('click', behind, true);
+  document.addEventListener('auxclick', behind, true);
   // Peek (Arc): Shift+click a link previews it in a floating panel instead of a new window.
   document.addEventListener('click', (e) => {
-    if (!e.isTrusted || !window.__shunnoPeekOn || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.button !== 0) return;
+    if (!e.isTrusted || !peekOn || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey || e.button !== 0) return;
     const a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
     if (!a || a.hasAttribute('download')) return;
     let href = '';
@@ -1782,9 +1221,8 @@
   // the user picks an account in the menu.
   (function passwordManager() {
     if (!/^https?:$/.test(location.protocol)) return;
-    // Top-level page only: the browser files a login under the tab's address, so a login typed
-    // into an embedded frame of another site must never be offered or filled here.
-    if (window.top !== window) return;
+    // Top-level page only (frames stopped above): the browser files a login under the tab's address,
+    // so a login typed into an embedded frame of another site must never be offered or filled here.
     const shown = (el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
     const pwFieldsIn = (scope) => Array.from((scope || document).querySelectorAll('input[type=password]')).filter(shown);
     const isTextLike = (el) => el instanceof HTMLInputElement && /^(text|email|tel|)$/i.test(el.getAttribute('type') || '');
@@ -1821,37 +1259,75 @@
     }, true);
 
     // ---- fill menu
-    let field = null, host = null, root = null, hideTimer = 0;
-    function closeMenu() { if (host) host.style.display = 'none'; }
-    function ensureMenu() {
-      if (host) return;
-      host = document.createElement('div');
-      host.style.cssText = 'position:fixed;z-index:2147483647;display:none;';
-      root = host.attachShadow({ mode: 'closed' });
-      const css = new CSSStyleSheet();
-      css.replaceSync(`
-        .m{min-width:220px;max-width:340px;background:#fff;color:#1d1d1f;border-radius:10px;padding:4px;
-           box-shadow:0 10px 30px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.12);font:13px -apple-system,"Segoe UI",sans-serif}
-        .h{font-size:11px;color:#6e6e73;padding:5px 9px 3px}
-        .i{display:flex;gap:8px;align-items:center;padding:7px 9px;border-radius:7px;cursor:pointer}
-        .i:hover{background:#0a84ff;color:#fff}
-        .k{width:20px;height:20px;border-radius:5px;background:#0a84ff1f;display:flex;align-items:center;justify-content:center;font-size:11px}
-        .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-        @media (prefers-color-scheme: dark){.m{background:#2c2c2e;color:#f5f5f7}}`);
-      root.adoptedStyleSheets = [css];
-      // Created on focus, so the page body exists; <head> children are never rendered.
-      (document.body || document.documentElement).appendChild(host);
+    // Whatever runs on this page may try to have a saved password filled in without the user, so:
+    // - it is built with the functions captured at the start (N); no page code is ever handed a part
+    //   of it or a handler, and it cannot read the names shown in it;
+    // - `:host` rules marked important beat every style the page puts on it;
+    // - a click counts only when the menu has been in full view, uncovered, for half a second
+    //   (IntersectionObserver's visibility tracking, made against exactly this kind of trick).
+    let field = null, menu = null, hideTimer = 0, seenSince = 0;
+    const SEEN_MS = 500;
+    const menuCss = (x, y) => `
+      :host{all:initial!important;position:fixed!important;left:${x}px!important;top:${y}px!important;z-index:2147483647!important;display:block!important;user-select:none!important}
+      .m{all:initial;display:block;box-sizing:border-box;min-width:220px;max-width:340px;background:#fff;color:#1c2024;border-radius:10px;padding:4px;
+         box-shadow:0 10px 30px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.12);font:13px "Segoe UI",sans-serif}
+      .h{font-size:11px;color:#60646c;padding:5px 9px 3px}
+      .i{display:flex;gap:8px;align-items:center;padding:7px 9px;border-radius:7px;cursor:pointer}
+      .i:hover{background:#0062eb;color:#fff}
+      .k{width:20px;height:20px;border-radius:5px;background:#0062eb1f;display:flex;align-items:center;justify-content:center;font-size:11px}
+      .u{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+      @media (prefers-color-scheme: dark){.m{background:#212225;color:#edeef0}}`;
+    function closeMenu() {
+      if (!menu) return;
+      N.unwatch(menu.sight);
+      N.remove(menu.host);
+      menu = null;
+      seenSince = 0;
     }
     function place() {
-      if (!field || !host) return;
+      if (!field || !menu) return;
       const r = field.getBoundingClientRect();
-      host.style.left = Math.max(4, r.left) + 'px';
-      host.style.top = (r.bottom + 4) + 'px';
+      N.css(menu.sheet, menuCss(Math.max(4, Math.round(r.left)), Math.round(r.bottom + 4)));
     }
-    window.addEventListener('scroll', () => { if (host && host.style.display !== 'none') place(); }, true);
+    const div = (cls, text) => { const d = N.create(document, 'div'); N.attr(d, 'class', cls); if (text) N.text(d, text); return d; };
+    function openMenu(list) {
+      closeMenu();
+      if (!N || !field || !NATIVE_ISARRAY(list) || !list.length || !field.isConnected) return;
+      const host = N.create(document, 'div');
+      const root = N.shadow(host, { mode: 'closed' });
+      const sheet = new N.Sheet();
+      N.adopt(root, [sheet]);
+      const box = div('m');
+      N.append(box, div('h', 'Shunno Passwords'));
+      for (let n = 0; n < list.length; n++) {
+        const id = NATIVE_STRING(list[n].id);
+        const row = div('i');
+        N.append(row, div('k', '\u{1F511}'));
+        N.append(row, div('u', NATIVE_STRING(list[n].u || '(no username)')));
+        N.listen(row, 'mousedown', (ev) => {
+          N.prevent(ev);
+          if (!ev.isTrusted || !seenSince || N.now() - seenSince < SEEN_MS) return;
+          postSecure('PW_FILL:' + id);
+          closeMenu();
+        });
+        N.append(box, row);
+      }
+      N.append(root, box);
+      const sight = new N.Sight((list) => {
+        const e = list[list.length - 1];
+        seenSince = N.seen(e) && N.ratio(e) > 0.99 ? (seenSince || N.now()) : 0;
+      }, { threshold: [0, 0.5, 0.995, 1], trackVisibility: true, delay: 100 });
+      menu = { host, sheet, sight };
+      place();
+      // A sign in form in a modal dialog: what is outside the dialog cannot be clicked.
+      N.append(field.closest('dialog[open]') || document.body || document.documentElement, host);
+      N.watch(sight, box);
+    }
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
     document.addEventListener('focusin', (e) => {
       const t = e.target;
-      if (!(t instanceof HTMLInputElement)) return;
+      if (!e.isTrusted || !(t instanceof HTMLInputElement)) return;
       const isPw = t.type === 'password';
       const hasPwNear = (t.form ? t.form.querySelector('input[type=password]') : document.querySelector('input[type=password]'));
       if (!isPw && !(isTextLike(t) && hasPwNear)) return;
@@ -1862,54 +1338,24 @@
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); }, true);
 
     function setValue(el, v) {
-      if (NATIVE_VALUE_SET) NATIVE_VALUE_SET.call(el, v); else el.value = v;
+      N.value(el, v);
       el.dispatchEvent(new Event('input', { bubbles: true }));
       el.dispatchEvent(new Event('change', { bubbles: true }));
     }
-    const accounts = function (list) {
-      if (!field || !Array.isArray(list) || !list.length || !document.contains(field)) return;
-      ensureMenu();
-      const m = document.createElement('div');
-      m.className = 'm';
-      const h = document.createElement('div');
-      h.className = 'h';
-      h.textContent = 'Shunno Passwords';
-      m.appendChild(h);
-      list.forEach((a) => {
-        const i = document.createElement('div');
-        i.className = 'i';
-        const k = document.createElement('span'); k.className = 'k'; k.textContent = '🔑';
-        const u = document.createElement('span'); u.className = 'u'; u.textContent = a.u || '(no username)';
-        i.appendChild(k); i.appendChild(u);
-        i.addEventListener('mousedown', (ev) => {
-          ev.preventDefault();
-          if (!ev.isTrusted) return; // only a real click fills
-          postSecure('PW_FILL:' + a.id);
-          closeMenu();
-        });
-        m.appendChild(i);
-      });
-      root.replaceChildren(m);
-      host.style.display = 'block';
-      place();
-    };
-    const fill = function (u, p) {
+    entry('PwAccounts', openMenu);
+    entry('PwFill', function (u, p) {
       const pw = (field && field.type === 'password' && field) || (field && field.form && field.form.querySelector('input[type=password]')) || pwFieldsIn(null)[0];
       if (!pw) return;
       const uf = (field && field.type !== 'password' && field) || userFieldFor(pw);
       if (uf && u) setValue(uf, u);
       setValue(pw, p);
-    };
-    // Fixed entry points the browser calls; pages cannot replace them.
-    try {
-      Object.defineProperty(window, '__shunnoPwAccounts', { value: accounts, writable: false, configurable: false });
-      Object.defineProperty(window, '__shunnoPwFill', { value: fill, writable: false, configurable: false });
-    } catch (e) {}
+    });
   })();
-  // 12. Element picker (uBlock style): hover to highlight, click to choose, Broader / Narrower to
+
+  // 13. Element picker (uBlock style): hover to highlight, click to choose, Broader / Narrower to
   // pick a container, then hide it once or always. "Always" sends the selector to the browser,
   // which saves host##selector in My Filters. Only trusted (real user) input drives it.
-  if (window.top === window) (function () {
+  (function () {
     let ctxTarget = null;
     document.addEventListener('contextmenu', (e) => { if (e.isTrusted) ctxTarget = e.target; }, true);
     let open = null;
@@ -1956,24 +1402,24 @@
     function start(fromMenu) {
       if (open) open.close(false);
       if (!document.documentElement) return;
-      const host = document.createElement('shunno-picker');
+      const host = document.createElement('div');
       host.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483647;cursor:crosshair;display:block;';
       const root = host.attachShadow({ mode: 'closed' });
       // Constructable stylesheet: not blocked by a page's style-src CSP, unlike a <style> element.
       const PICKER_CSS = `
-        .box{position:fixed;pointer-events:none;border:2px solid #0066cc;background:rgba(0,102,204,.16);border-radius:3px;transition:all .08s ease-out;display:none}
-        .panel{position:fixed;right:16px;bottom:16px;width:340px;box-sizing:border-box;padding:12px;border-radius:18px;cursor:default;
-          font:12.5px/1.4 -apple-system,"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#1d1d1f;background:rgba(250,250,252,.92);
-          backdrop-filter:blur(24px) saturate(180%);box-shadow:0 0 0 1px #e0e0e0}
-        @media (prefers-color-scheme: dark){.panel{color:#f5f5f7;background:rgba(40,40,44,.9);box-shadow:0 0 0 1px #3a3a3c}
-          input{background:rgba(255,255,255,.08)!important;color:#f5f5f7!important} .sec{background:rgba(255,255,255,.12)!important;color:#f5f5f7!important}}
+        .box{position:fixed;pointer-events:none;border:2px solid #0062eb;background:rgba(0,98,235,.16);border-radius:3px;transition:all .08s ease-out;display:none}
+        .panel{position:fixed;right:16px;bottom:16px;width:340px;box-sizing:border-box;padding:12px;border-radius:16px;cursor:default;
+          font:12.5px/1.4 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;color:#1c2024;background:rgba(250,250,252,.92);
+          backdrop-filter:blur(24px) saturate(180%);box-shadow:0 0 0 1px #d9d9e0}
+        @media (prefers-color-scheme: dark){.panel{color:#edeef0;background:rgba(40,40,44,.9);box-shadow:0 0 0 1px #363a3f}
+          input{background:rgba(255,255,255,.08)!important;color:#f0f0f3!important} .sec{background:rgba(255,255,255,.12)!important;color:#f0f0f3!important}}
         .t{font-weight:600;font-size:13px;margin-bottom:6px}
         .hint{opacity:.7;margin-bottom:8px}
-        input{width:100%;box-sizing:border-box;border:none;border-radius:8px;padding:6px 8px;font:12px ui-monospace,Consolas,monospace;background:rgba(118,118,128,.12);color:#1d1d1f;outline:none}
+        input{width:100%;box-sizing:border-box;border:none;border-radius:8px;padding:6px 8px;font:12px ui-monospace,Consolas,monospace;background:rgba(118,118,128,.12);color:#1c2024;outline:none}
         .row{display:flex;gap:6px;align-items:center;margin-top:8px}
         .n{flex:1;opacity:.7}
         button{border:none;border-radius:8px;padding:5px 10px;font-weight:600;font-size:12px;font-family:inherit;cursor:pointer}
-        .pri{background:#0066cc;color:#fff} .sec{background:rgba(118,118,128,.16);color:#1d1d1f}
+        .pri{background:#0062eb;color:#fff} .sec{background:rgba(118,118,128,.16);color:#1c2024}
         button:disabled{opacity:.4;cursor:default}`;
       try { const sh = new CSSStyleSheet(); sh.replaceSync(PICKER_CSS); root.adoptedStyleSheets = [sh]; }
       catch (e) { const st = document.createElement('style'); st.textContent = PICKER_CSS; root.appendChild(st); }
@@ -2097,6 +1543,6 @@
       if (fromMenu && ctxTarget && ctxTarget.isConnected) choose(ctxTarget);
       else refresh();
     }
-    fixedFn('__shunnoPicker', function (fromMenu) { start(!!fromMenu); });
+    entry('Picker', function (fromMenu) { start(!!fromMenu); });
   })();
 })();

@@ -3,7 +3,7 @@
 //! file kept under 64 KB) so a crash can be traced from the user's report. Nothing is sent anywhere.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 static LOG_PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -22,6 +22,37 @@ pub fn write(kind: &str, detail: &str) {
     }
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
         let _ = writeln!(f, "[{}] Shunno {} {}: {}", stamp(), env!("CARGO_PKG_VERSION"), kind, detail);
+    }
+}
+
+/// The file `running`: when Shunno started and when it was last seen, in seconds. It goes at a proper
+/// end, so one that is there at the start tells how long the run before lasted.
+static RUNNING: OnceLock<(PathBuf, u64)> = OnceLock::new();
+
+/// Did that run end within its first minute? (The page in front may be the reason.)
+pub fn ended_at_once(running: &str) -> bool {
+    let mut n = running.split_whitespace().filter_map(|x| x.parse::<u64>().ok());
+    matches!((n.next(), n.next()), (Some(start), Some(seen)) if seen.saturating_sub(start) < 60)
+}
+
+pub fn begin(dir: &Path) -> bool {
+    let p = dir.join("running");
+    let before = std::fs::read_to_string(&p).unwrap_or_default();
+    let _ = RUNNING.set((p, stamp()));
+    alive();
+    ended_at_once(&before)
+}
+
+/// Once a minute.
+pub fn alive() {
+    if let Some((p, start)) = RUNNING.get() {
+        let _ = std::fs::write(p, format!("{start} {}", stamp()));
+    }
+}
+
+pub fn end() {
+    if let Some((p, _)) = RUNNING.get() {
+        let _ = std::fs::remove_file(p);
     }
 }
 
