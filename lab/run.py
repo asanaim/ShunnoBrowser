@@ -155,7 +155,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=None
+ONLY=['focusframe']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -933,5 +933,14 @@ if True:
                 ms=[float(x) for x in _re.findall(r'view made in ([\d.]+)',open('out/trace.txt').read())]
                 print('  ','own engine each' if own else 'shared engine  ','| view made: middle',round(st.median(ms),1),'ms, slowest',max(ms),'of',len(ms),'| command to request: middle',round(st.median(ts),1),'ms of',len(ts))
         q=fresh(); cmd(q,'TOGGLE_GLOBAL:force_dark_pages'); time.sleep(1); cmd(q,f'NAV_NEW_TAB:{U}/w?afterdark'); time.sleep(4); print('a new tab after "Darken all sites" was changed',tabs(q),'asked for',any('afterdark' in h[0] for h in HITS)); cmd(q,'TOGGLE_GLOBAL:force_dark_pages'); time.sleep(1)
+    go(f)
+    def f():
+        sect('focusframe')
+        W="(()=>[...document.querySelectorAll('*')].filter(e=>e.matches(':focus-visible')||!/none/.test(getComputedStyle(e).outlineStyle)).slice(0,4).map(e=>[e.tagName,getComputedStyle(e).outline,e.matches(':focus-visible')]).concat([document.activeElement&&document.activeElement.tagName,document.compatMode,document.hasFocus(),(document.scrollingElement||{}).tagName]))()"
+        q=fresh()
+        for i,u in enumerate((U+'/w?plain',U+'/csp','https://example.com/','https://en.wikipedia.org/wiki/River','https://news.ycombinator.com/',U+'/w?plain2')):
+            nav(None,q,u,u[8:]); time.sleep(3); x=page(None,u[8:]); print(u,x.evaluate(W) if x else None); shot(f'ring_{i}')
+            cmd(q,'NAV_NEW_TAB:'+u+('&' if '?' in u else '?')+'second'); time.sleep(4); x=page(None,'second'); print('   in a new tab',x.evaluate(W) if x else None); shot(f'ring_{i}b')
+            cmd(q,'CLOSE_ACTIVE_TAB') if False else None
     go(f)
     kill()
