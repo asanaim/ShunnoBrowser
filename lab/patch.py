@@ -4,17 +4,17 @@ p='src/state.rs'; s=open(p,encoding='utf8').read()
 a='    if force_dark_pages {\n        // Chromium auto'; assert a in s
 s=s.replace(a,'    if let Ok(x) = std::env::var("SHUNNO_LAB_ARGS") {\n        a.push(\' \');\n        a.push_str(&x);\n    }\n'+a); open(p,'w',encoding='utf8',newline='\n').write(s)
 
-p='src/main.rs'; s=open(p,encoding='utf8').read()
+import glob
+FILES={f:open(f,encoding='utf8').read() for f in glob.glob('src/*.rs')}
 def r(a,b):
-    global s
-    assert s.count(a)==1,(s.count(a),a); s=s.replace(a,b)
+    hit=[f for f,t in FILES.items() if t.count(a)==1]; assert len(hit)==1 and sum(t.count(a) for t in FILES.values())==1,(hit,a); FILES[hit[0]]=FILES[hit[0]].replace(a,b)
 r('    let core2 = core.clone();\n    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {\n        let waiting = SCRIPTLETS','    let core2 = core.clone();\n    let lh = host.to_string();\n    lab(&format!("script asked for {lh}"));\n    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {\n        lab(&format!("script in place {lh}"));\n        let waiting = SCRIPTLETS')
 r('            let _ = unsafe { core2.Navigate(&url2) };','            lab(&format!("opens {url2}"));\n            let _ = unsafe { core2.Navigate(&url2) };')
 r('                drop_scriptlets(&sender, tab_id, |h| h != scriptlets::leads_to(&host));','                lab(&format!("starts {uri}"));\n                drop_scriptlets(&sender, tab_id, |h| h != scriptlets::leads_to(&host));')
 r('extensions::store_crx_url(store, &id, &ver);\n                        let eng','extensions::store_crx_url(store, &id, &ver);\n                        let keyed = std::env::var("SHUNNO_LAB_UNKEYED").is_err();\n                        let eng')
 r('fetch_extension(&eng, store, id, crx_url, true)','fetch_extension(&eng, store, id, crx_url, keyed)')
-s+="""
-fn lab(t: &str) {
+FILES["src/main.rs"]+="""
+pub(crate) fn lab(t: &str) {
     use std::io::Write;
     static T: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
     let ms = T.get_or_init(std::time::Instant::now).elapsed().as_secs_f64() * 1e3;
@@ -23,7 +23,7 @@ fn lab(t: &str) {
     }
 }
 """
-open(p,'w',encoding='utf8',newline='\n').write(s)
+for f,t in FILES.items(): open(f,'w',encoding='utf8',newline='\n').write(t)
 
 p='src/updater.rs'; s=open(p,encoding='utf8').read()
 import re
