@@ -1,0 +1,32 @@
+name: Daily security check
+
+# Compares every package in Cargo.lock with the RustSec database. A known vulnerability makes this
+# fail, and GitHub then sends the owner an email (Settings, Notifications, Actions).
+on:
+  schedule:
+    - cron: '23 5 * * *'
+  pull_request:
+    paths: [Cargo.lock, .github/workflows/security.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Install Stable Rust Toolchain
+        uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+
+      - name: Install cargo-audit
+        run: cargo install cargo-audit --version 0.23.0 --locked
+
+      - name: Check the packages
+        run: cargo audit

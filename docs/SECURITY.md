@@ -1,6 +1,6 @@
 # Shunno Browser: security and privacy
 
-State: v2.57.0. What is protected, how, and what is not.
+State: v2.58.0. What is protected, how, and what is not.
 
 ## Reporting a problem
 
@@ -56,11 +56,21 @@ The page's world is the page's: a script of the site can change any function the
 * The manifest is signed with Ed25519, the EXE is checked against its SHA-256 and size, and downloads come from this repository only. Without a readable manifest Settings, About says so.
 * Only a push to `main` publishes. Actions and the sources of the scriptlets are named by commit; the signing key is given to the signing steps alone.
 
+## Backup
+
+* The file is encrypted and authenticated with XChaCha20-Poly1305; the key comes from your password through Argon2id (64 MB, 3 passes). A wrong password or a changed byte restores nothing. Windows Hello is asked before saved passwords go into a backup.
+* Whoever has the file can try passwords at home for as long as they like: choose a long one. Shunno cannot open a backup without it.
+* Restoring takes over the user scripts of the backup and your approval of them.
+
 ## User scripts and extensions
 
 * User scripts run only after the user has approved the SHA-256 of their text.
 * Extensions are unpacked with size limits into Shunno's folder. Every `.crx` is checked as Chromium does it (CRX3): all signatures in it must be right, and one must be by the key its id is made from. A package from the Chrome Web Store must carry the store's own signature and the id that was asked for. Packages of the old kind (version 2) are refused. A `.zip` or a folder has no signature; it is your own choice.
 * Extensions from a store are looked up there once a day. A newer version is checked in the same way and takes its place at the next start. If it asks for more than the one in use, it waits until you allow that in the Extensions panel. Extensions added from a file or folder are not updated.
+
+## Translation
+
+Google opens the page itself (`translate.google.com`), so it learns the address of a page you translate, and the text of a selection. Nothing goes there before you ask. Addresses in the local network are never sent, nor a name and password in an address.
 
 ## What stays on the PC
 
@@ -76,4 +86,4 @@ The page's world is the page's: a script of the site can change any function the
 
 ## Dependencies
 
-`cargo audit` on 28 December 2026: no known vulnerability in the 386 crates of `Cargo.lock`, about 200 of which are in the EXE or its build on Windows. Of its seven notes one concerns the EXE: `instant` (through `tao`) is no longer maintained. The others (`fxhash`, `proc-macro-error`, `glib`, `field-offset`, `rand` 0.7, the X11 part of `tao`) are not used on Windows.
+`cargo audit`, run daily by `.github/workflows/security.yml`, on 28 December 2026: no known vulnerability in the 398 crates of `Cargo.lock`, about 200 of which are in the EXE or its build on Windows. Of its seven notes one concerns the EXE: `instant` (through `tao`) is no longer maintained. The others (`fxhash`, `proc-macro-error`, `glib`, `field-offset`, `rand` 0.7, the X11 part of `tao`) are not used on Windows.

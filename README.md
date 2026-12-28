@@ -1,4 +1,4 @@
-# Shunno Browser (শূন্য ব্রাউজার) — v2.57.0
+# Shunno Browser (শূন্য ব্রাউজার) — v2.58.0
 
 A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about 5 MB, a built-in ad and tracker blocker, and a download manager that uses several connections per file. No account and no telemetry of its own.
 
@@ -17,6 +17,7 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 - Light and dark appearance, or follow Windows.
 - Background tabs use little memory after a minute, pause after 15 and unload after an hour (Settings, Tabs). They can also sleep at once (Ctrl+Shift+S) or close after a time you choose.
 - Your tabs come back after a crash, a power cut or a restart of Windows; only the one in front is loaded until you open the others.
+- Backup and restore in one locked file. Translation of pages and selected text through Google, when you ask for it.
 - Import from other browsers. Extensions from the Chrome Web Store and Edge Add-ons, as far as WebView2 supports them, checked and kept up to date.
 
 **Privacy**
@@ -56,7 +57,8 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 - YouTube changes its ad delivery often. When it does, ads or warnings can appear until the filter lists catch up.
 - The blocker does a little less than Brave's: trackers disguised as part of a site are known from an optional list only, and frames inside frames get no hiding rules.
 - Encrypted DNS covers web pages only, not Shunno's own downloads and list updates, and applies after a restart. The engine ignores it on PCs managed by an organisation.
-- No sync: bookmarks, passwords and history stay on this PC.
+- No sync between devices: use a backup to move bookmarks, passwords and settings to another PC. History, cookies and extensions are not in it.
+- Pages you are signed in to, and pages in the local network, cannot be translated.
 - Extensions added from a file or folder are not updated by themselves; those from a store are.
 - One maintainer, and no independent security audit.
 
