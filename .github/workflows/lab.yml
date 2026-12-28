@@ -21,7 +21,7 @@ jobs:
           pip install -q websocket-client pillow psutil cryptography
           New-Item -ItemType Directory out | Out-Null
           Set-DisplayResolution -Width 1920 -Height 1080 -Force -ErrorAction SilentlyContinue
-          python -u -W ignore lab/ytmock.py 2>&1 | Tee-Object out/log.txt
+          python -u -W ignore lab/run.py 2>&1 | Tee-Object out/log.txt
       - if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with: { name: lab, path: out }
