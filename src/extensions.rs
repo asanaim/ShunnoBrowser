@@ -1,6 +1,7 @@
 //! Browser extensions (WebView2 `AddBrowserExtension`).
 //!
-//! WebView2 installs unpacked extensions only: no Chrome Web Store. Shunno copies every extension
+//! WebView2 installs unpacked extensions only and does not update them. Shunno fetches packages from
+//! the stores, checks their signatures, and looks for newer versions itself. It copies every extension
 //! it adds into its own folder (`<profile>/extensions/<slug>`), so the original can be deleted and
 //! a `.crx` or `.zip` can be added as well. WebView2 keeps the installed list in the profile; this
 //! module adds what the toolbar shows (version, icon, popup and options pages) from manifest.json.

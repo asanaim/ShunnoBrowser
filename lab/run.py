@@ -154,7 +154,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['new:','HTTPS only']
+ONLY=['new: rules','HTTPS only']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -189,7 +189,7 @@ if True:
         sect('new: rules')
         q=nav(b,bar,U+'/streams','/streams'); time.sleep(2); print('address rules',q.evaluate('r'),[h[0] for h in HITS if '/live/' in h[0]])
         q=nav(b,bar,U+'/csp','/csp'); time.sleep(1.5); print('policy',q.evaluate('[got,window.realAd,window.inline]'),[h[0] for h in HITS if 'x.js' in h[0]])
-        q=nav(b,bar,U+'/w?nocsp','nocsp'); q.evaluate(f'(()=>{{const x=document.createElement("script");x.src="{V}/x.js?2";document.head.append(x)}})()'); time.sleep(1); print('no policy on another page of the site',q.evaluate('window.realAd'))
+        q=nav(b,bar,U+'/w?nocsp','nocsp'); q.evaluate(f'(()=>{{const x=document.createElement("script");x.src="{V}/x.js?2";document.documentElement.append(x)}})()'); time.sleep(1); print('no policy on another page of the site',q.evaluate('window.realAd'))
         q=nav(b,bar,U+'/hides','/hides'); time.sleep(2); fr=page(b,'/adpage'); print('frame',fr and fr.evaluate('seen()')); shot('frame_hiding')
     go(f)
     def f():
@@ -363,7 +363,7 @@ if True:
         while len(tabs(bar))>n: cmd(bar,f'CLOSE_TAB:{len(tabs(bar))-1}'); time.sleep(.7)
     go(f)
     def f():
-        sect('HTTPS only')
+        sect('HTTPS only'); global bar; bar=bar_of()
         A='[lastState.active_url.slice(0,70),lastState.loading,lastState.insecure,lastState.tabs[lastState.active_tab].title]'
         if not bar.evaluate('lastState.global.https_only'): cmd(bar,'TOGGLE_GLOBAL:https_only'); time.sleep(1)
         print('port 80',P80,'on',bar.evaluate('lastState.global.https_only')); nav(b,bar,U+'/w?before'); time.sleep(1)
@@ -383,6 +383,8 @@ if True:
             w.click('.primary'); time.sleep(2); print('Go back',bar.evaluate(A)); cmd(bar,'NAV:http://old.test/w?old#part-2'); time.sleep(6); w=find()
             w.click('.ghost'); time.sleep(2.5); print('went on',bar.evaluate(A)); q=page(b,'/w?old'); print('the site sees',q and q.evaluate('[location.href,document.title,history.length]')); time.sleep(6); print('in the history',[(h['title'],h['url']) for h in json.load(open(APP+'/history.json',encoding='utf8'))][:3]); shot('went_on')
             cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A)); cmd(bar,'FORWARD'); time.sleep(2); print('forward',bar.evaluate(A))
+        cmd(bar,'NAV:http://www.wikipedia.org/no-such-page-xyz'); time.sleep(6); print('secure, but not found',bar.evaluate(A)); w=find(); print('   warning',bool(w)); shot('not_found')
+        cmd(bar,'NAV:http://old.test/w?again'); time.sleep(5); cmd(bar,'RELOAD'); time.sleep(5); print('allowed once, then again',bar.evaluate(A))
     go(f)
     def f():
         sect('pages made by a page, a local file, a very long address')
