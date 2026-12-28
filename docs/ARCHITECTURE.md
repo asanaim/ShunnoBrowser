@@ -1,4 +1,4 @@
-# Shunno Browser: architecture (`v2.58.0`)
+# Shunno Browser: architecture (`v2.59.0`)
 
 ## 1. Process and window model
 - **Window and event loop (`tao`):** a native Win32 window with two kinds of child web views (`wry`, Edge WebView2): the toolbar (`chrome_wv`) and one per loaded tab (`BrowserTab.webview`). One thread owns them all; whatever takes time runs on `tokio` workers and comes back as an `AppEvent`.

@@ -41,7 +41,7 @@ pub(crate) fn ext_refresh(wv: &WebView, proxy: EventLoopProxy<AppEvent>) {
                     if let Ok(e) = list.GetValueAtIndex(i) {
                         let mut id = windows::core::PWSTR::null();
                         let mut name = windows::core::PWSTR::null();
-                        let mut on = windows::Win32::Foundation::BOOL::default();
+                        let mut on = windows::core::BOOL::default();
                         let _ = e.Id(&mut id);
                         let _ = e.Name(&mut name);
                         let _ = e.IsEnabled(&mut on);
@@ -162,7 +162,7 @@ pub(crate) fn ext_change(wv: &WebView, proxy: EventLoopProxy<AppEvent>, id: Stri
                             let _ = p3.send_event(AppEvent::ChromeIpc("EXT_REFRESH".into()));
                             Ok(())
                         }));
-                        let _ = e.Enable(windows::Win32::Foundation::BOOL::from(on == "enable"), &done);
+                        let _ = e.Enable(on == "enable", &done);
                     }
                 }
                 break;

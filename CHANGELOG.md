@@ -1,3 +1,8 @@
+## v2.59.0
+
+### Changed
+- The parts that make the window and hold the web engine (`tao`, `wry`, `webview2-com`, `windows`) are the newest ones: 18 releases of `wry` and 10 of `tao` at once. The project no longer needs a changed copy of one of them.
+
 ## v2.58.0
 
 ### Added

@@ -1,6 +1,6 @@
 # Shunno Browser: security and privacy
 
-State: v2.58.0. What is protected, how, and what is not.
+State: v2.59.0. What is protected, how, and what is not.
 
 ## Reporting a problem
 
@@ -86,4 +86,4 @@ Google opens the page itself (`translate.google.com`), so it learns the address 
 
 ## Dependencies
 
-`cargo audit`, run daily by `.github/workflows/security.yml`, on 28 December 2026: no known vulnerability in the 398 crates of `Cargo.lock`, about 200 of which are in the EXE or its build on Windows. Of its seven notes one concerns the EXE: `instant` (through `tao`) is no longer maintained. The others (`fxhash`, `proc-macro-error`, `glib`, `field-offset`, `rand` 0.7, the X11 part of `tao`) are not used on Windows.
+`cargo audit`, run daily by `.github/workflows/security.yml`, on 28 December 2026: no known vulnerability in the 400 crates of `Cargo.lock`, about half of which are in the EXE or its build on Windows. Its only note is about `field-offset`, a withdrawn release that is not used on Windows.

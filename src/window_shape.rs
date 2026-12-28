@@ -149,10 +149,10 @@ mod native {
     thread_local! { static SHAPES: RefCell<Vec<Shape>> = const { RefCell::new(Vec::new()) }; }
     // No Win32 call is made while the list is borrowed: most of them send messages back to us.
     fn get(main: HWND) -> Option<Shape> {
-        SHAPES.with(|s| s.borrow().iter().find(|x| x.main == main.0).copied())
+        SHAPES.with(|s| s.borrow().iter().find(|x| x.main == main.0 as isize).copied())
     }
     fn put(main: HWND, f: impl FnOnce(&mut Shape)) {
-        SHAPES.with(|s| if let Some(x) = s.borrow_mut().iter_mut().find(|x| x.main == main.0) { f(x) });
+        SHAPES.with(|s| if let Some(x) = s.borrow_mut().iter_mut().find(|x| x.main == main.0 as isize) { f(x) });
     }
 
     unsafe extern "system" fn halo_proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -183,9 +183,9 @@ mod native {
             });
             let halo = [(); 4].map(|_| CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-                class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, inst, None,
-            ).0);
-            SHAPES.with(|s| s.borrow_mut().push(Shape { main: main.0, halo, active: true, top: bottom, bottom, ..Default::default() }));
+                class, w!(""), WS_POPUP, 0, 0, 0, 0, None, None, Some(inst.into()), None,
+            ).map_or(0, |h| h.0 as isize));
+            SHAPES.with(|s| s.borrow_mut().push(Shape { main: main.0 as isize, halo, active: true, top: bottom, bottom, ..Default::default() }));
         }
         update(main, false);
     }
@@ -193,13 +193,13 @@ mod native {
     pub fn detach(main: HWND) {
         let s = SHAPES.with(|s| {
             let mut v = s.borrow_mut();
-            v.iter().position(|x| x.main == main.0).map(|i| v.remove(i))
+            v.iter().position(|x| x.main == main.0 as isize).map(|i| v.remove(i))
         });
         if let Some(s) = s {
             unsafe {
-                let _ = KillTimer(main, TIMER);
+                let _ = KillTimer(Some(main), TIMER);
                 for h in s.halo {
-                    let _ = DestroyWindow(HWND(h));
+                    let _ = DestroyWindow(HWND(h as *mut _));
                 }
             }
         }
@@ -214,7 +214,7 @@ mod native {
     }
     pub fn set_dim(main: HWND, dim: u8, fullscreen: bool) {
         put(main, |s| s.dim = dim);
-        unsafe { let _ = InvalidateRect(main, None, false); }
+        unsafe { let _ = InvalidateRect(Some(main), None, false); }
         update(main, fullscreen);
     }
     pub fn dim(main: HWND) -> u8 {
@@ -226,7 +226,7 @@ mod native {
     }
     /// The timer ran out: the shadow may appear now.
     pub fn timer(main: HWND, fullscreen: bool) {
-        unsafe { let _ = KillTimer(main, TIMER); }
+        unsafe { let _ = KillTimer(Some(main), TIMER); }
         put(main, |s| { s.waiting = false; s.shown = true; });
         update(main, fullscreen);
     }
@@ -288,20 +288,20 @@ mod native {
                     put(main, |s| s.cut = cut);
                     // The system owns the region after this call.
                     // Not redrawn by it: that repaints every page view too. Only our own edge is.
-                    SetWindowRgn(main, if round { region(w, h, r) } else { HRGN::default() }, false);
-                    let _ = InvalidateRect(main, None, false);
+                    SetWindowRgn(main, round.then(|| region(w, h, r)), false);
+                    let _ = InvalidateRect(Some(main), None, false);
                 }
             }
             let mut cloaked = 0u32;
             let _ = DwmGetWindowAttribute(main, DWMWA_CLOAKED, &mut cloaked as *mut _ as *mut _, 4);
             if !round || iconic || cloaked != 0 || !IsWindowVisible(main).as_bool() {
                 if s.waiting {
-                    let _ = KillTimer(main, TIMER);
+                    let _ = KillTimer(Some(main), TIMER);
                 }
                 if s.shown || s.waiting {
                     put(main, |s| { s.shown = false; s.waiting = false; });
                     for h in s.halo {
-                        let _ = ShowWindow(HWND(h), SW_HIDE);
+                        let _ = ShowWindow(HWND(h as *mut _), SW_HIDE);
                     }
                 }
                 return;
@@ -309,7 +309,7 @@ mod native {
             if !s.shown {
                 if !s.waiting {
                     put(main, |s| s.waiting = true);
-                    SetTimer(main, TIMER, SHOW_AFTER_MS, None);
+                    SetTimer(Some(main), TIMER, SHOW_AFTER_MS, None);
                 }
                 return;
             }
@@ -317,14 +317,14 @@ mod native {
             let now = Drawn { w, h, r, top: s.top, bottom: under(s.bottom, s.dim), active: s.active };
             let parts = strips(w, h, m, r);
             if now != s.drawn {
-                let ok = s.halo.iter().zip(parts).all(|(&halo, part)| draw(HWND(halo), &rc, part, m, drop, &now));
+                let ok = s.halo.iter().zip(parts).all(|(&halo, part)| draw(HWND(halo as *mut _), &rc, part, m, drop, &now));
                 put(main, |s| s.drawn = if ok { now } else { Drawn::default() });
             }
             // All four in one step, directly behind the browser window.
             let Ok(mut batch) = BeginDeferWindowPos(4) else { return };
             for (&halo, (x, y, _, _)) in s.halo.iter().zip(parts) {
                 let flags = SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW;
-                match DeferWindowPos(batch, HWND(halo), main, rc.left - m + x, rc.top - m + y, 0, 0, flags) {
+                match DeferWindowPos(batch, HWND(halo as *mut _), Some(main), rc.left - m + x, rc.top - m + y, 0, 0, flags) {
                     Ok(b) => batch = b,
                     Err(_) => return,
                 }
@@ -336,7 +336,7 @@ mod native {
     unsafe fn draw(halo: HWND, rc: &RECT, strip: (i32, i32, i32, i32), m: i32, drop: i32, d: &Drawn) -> bool {
         let size = SIZE { cx: strip.2, cy: strip.3 };
         let screen = GetDC(None);
-        let mem = CreateCompatibleDC(screen);
+        let mem = CreateCompatibleDC(Some(screen));
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -350,18 +350,18 @@ mod native {
         };
         let mut bits = std::ptr::null_mut();
         let mut ok = false;
-        if let Ok(bmp) = CreateDIBSection(mem, &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+        if let Ok(bmp) = CreateDIBSection(Some(mem), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
             if !bits.is_null() {
                 // New DIB sections are zeroed: everything not written is transparent.
                 let px = std::slice::from_raw_parts_mut(bits as *mut u32, size.cx as usize * size.cy as usize);
                 halo_pixels(px, strip, d.w, d.h, m, d.r, drop, d.top, d.bottom, if d.active { 1.0 } else { 0.6 });
-                let old = SelectObject(mem, bmp);
+                let old = SelectObject(mem, bmp.into());
                 let at = POINT { x: rc.left - m + strip.0, y: rc.top - m + strip.1 };
                 let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                ok = UpdateLayeredWindow(halo, screen, Some(&at), Some(&size), mem, Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok();
+                ok = UpdateLayeredWindow(halo, Some(screen), Some(&at), Some(&size), Some(mem), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA).is_ok();
                 SelectObject(mem, old);
             }
-            let _ = DeleteObject(bmp);
+            let _ = DeleteObject(bmp.into());
         }
         let _ = DeleteDC(mem);
         ReleaseDC(None, screen);
