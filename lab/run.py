@@ -186,28 +186,22 @@ if True:
         if glob.glob(APP+'/filters/engine-*'): break
         time.sleep(1)
     print('lists',bar.evaluate('[lastState.adblock_status,lastState.filters.user_count||lastState.filters.user_rules]'),i,'s')
-    def dlg(t=12):
-        u=ctypes.windll.user32; u.FindWindowW.restype=ctypes.c_void_p
-        for _ in range(t*10):
-            h=u.FindWindowW('#32770',None)
-            if h and u.IsWindowVisible(ctypes.c_void_p(h)): return h
-            time.sleep(.1)
-    def pick(path):
-        u=ctypes.windll.user32; h=dlg()
-        if not h: return 'no window'
-        time.sleep(1.2); t=ctypes.create_unicode_buffer(200); u.GetWindowTextW(ctypes.c_void_p(h),t,200); found=[]
-        P=ctypes.WINFUNCTYPE(ctypes.c_bool,ctypes.c_void_p,ctypes.c_void_p)
-        def each(c,_):
-            n=ctypes.create_unicode_buffer(50); u.GetClassNameW(ctypes.c_void_p(c),n,50)
-            if n.value=='Edit' and u.IsWindowVisible(ctypes.c_void_p(c)): found.append(c)
-            return True
-        cb=P(each)
-        for _ in range(40):
-            u.EnumChildWindows(ctypes.c_void_p(h),cb,None)
-            if found: break
+    def pick(path,t=20):
+        """Types a path into Windows' own file window (any top window of that kind that has a text field)."""
+        u=ctypes.windll.user32; P=ctypes.WINFUNCTYPE(ctypes.c_bool,ctypes.c_void_p,ctypes.c_void_p); V=ctypes.c_void_p
+        def name(f,h): b=ctypes.create_unicode_buffer(200); f(V(h),b,200); return b.value
+        tops=[]; fields=[]; seen=set()
+        ctop=P(lambda h,_: (tops.append(h),True)[1]); cfield=P(lambda c,_: ((name(u.GetClassNameW,c)=='Edit' and u.IsWindowVisible(V(c))) and fields.append(c),True)[1])
+        for _ in range(t*4):
+            tops.clear(); u.EnumWindows(ctop,None)
+            for h in tops:
+                if name(u.GetClassNameW,h)!='#32770' or not u.IsWindowVisible(V(h)): continue
+                seen.add(name(u.GetWindowTextW,h)); fields.clear(); u.EnumChildWindows(V(h),cfield,None)
+                if fields:
+                    time.sleep(1); fields.clear(); u.EnumChildWindows(V(h),cfield,None); title=name(u.GetWindowTextW,h)
+                    u.SendMessageW.argtypes=[V,ctypes.c_uint,V,ctypes.c_wchar_p]; u.SendMessageW(fields[0],0xc,None,path); time.sleep(.5); u.PostMessageW(V(h),0x111,1,0); time.sleep(1.5); return title
             time.sleep(.25)
-        time.sleep(.5); u.SendMessageW.argtypes=[ctypes.c_void_p,ctypes.c_uint,ctypes.c_void_p,ctypes.c_wchar_p]
-        u.SendMessageW(found[0],0xc,None,path); time.sleep(.5); u.PostMessageW(ctypes.c_void_p(h),0x111,1,0); time.sleep(1.5); return t.value
+        shot('no_dialog'); raise RuntimeError(f'no file window; seen {seen}')
     def fresh(exe='new.exe',wipe=(),env2={}):
         try: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())),0x10,0,0); time.sleep(5)
         except Exception as e: print('quit',e)
