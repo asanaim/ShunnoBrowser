@@ -13,12 +13,21 @@ bench.test##body:style(outline: 3px solid rgb(1, 2, 3) !important)
 ||player.test^*/plain.js$script
 ||player.test^*/adframe$subdocument
 ||player.test^*/data.json$xhr,redirect=noopjson
+||bench.test^*/stream$xhr,removeparam=ads
+||bench.test/csp$csp=script-src 'self' 'unsafe-inline'
+player.test##.frame-ad
+##.generic-ad
 '''
 UPD={}; H2=[]; BIG=os.urandom(60<<20); HITS=[]; U='http://bench.test:8088'; V='http://player.test:8088'
 P={
  '/probe':f'<title>x</title><script>document.title="early "+(window.shunnoProbe===true);window.got=[];addEventListener("message",e=>got.push(e.data));</script><div class=labbox>Sponsored</div><div class=labbox>News</div><iframe name=f src="{V}/frame"></iframe><iframe name=blocked src="{V}/adframe" width=300 height=120></iframe><script>window.ev=[];for(const u of ["ad.js","plain.js"]){{const s=document.createElement("script");s.src="{V}/"+u;s.onload=()=>ev.push(u+" loaded");s.onerror=()=>ev.push(u+" error");document.head.append(s)}}</script>',
  '/frame':'<script>parent.postMessage("frame early "+(window.shunnoProbe===true),"*")</script>',
  '/adframe':'<h1>AN AD</h1>',
+ '/size':'<title>size</title><style>body{margin:0;background:#264}</style><script>const r=()=>fetch("/report?"+location.search.slice(1)+"_"+innerWidth+"x"+innerHeight);addEventListener("resize",r);r()</script><h1 style="color:#fff">a page as wide as the window',
+ '/streams':'<title>streams</title><script>window.r=[];(async()=>{for(const u of ["/live/stream?x=1&ads=5&y=%20","/live/stream?x=2"]){const a=await fetch(u);r.push([a.status,a.url,(await a.text()).length])}const a=await fetch("/live/stream?ads=9&p=1",{method:"POST",body:"hello"});r.push(await a.json())})()</script>',
+ '/csp':f'<!doctype html><html><head><title>csp</title><script>window.got=[];document.addEventListener("securitypolicyviolation",e=>got.push(e.violatedDirective+" "+e.blockedURI))</script><script src="{V}/x.js"></script><script src="/x.js?own"></script></head><body><script>window.inline=1</script></body></html>',
+ '/hides':f'<title>hides</title><iframe name=f src="{V}/adpage" width=500 height=300></iframe>',
+ '/adpage':'<title>f</title><div class=frame-ad>AD</div><div class=generic-ad>AD</div><div class=fine>fine</div><script>addEventListener("load",()=>0);setTimeout(()=>{},0);window.seen=()=>[...document.querySelectorAll("div")].map(e=>[e.className,e.offsetHeight>0])</script>',
  '/quick':'<title>q</title><script>document.title=(window.shunnoProbe===true)?"yes":"no"</script>',
  '/pop':f'<title>pop</title><script>window.msgs=[];addEventListener("message",e=>msgs.push(e.data));window.auto=window.open("{U}/w?auto")===null</script><button id=b style="width:300px;height:80px" onclick="window.w=window.open(\'{U}/child\')">open</button>',
  '/child':'<title>child</title><script>window.hasOpener=!!opener;if(opener){opener.postMessage("hello from child","*")}setTimeout(()=>close(),3500)</script>child',
@@ -145,7 +154,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['the address while','keys, links and files','compare the published']
+ONLY=['new:','HTTPS only']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -176,6 +185,70 @@ if True:
         if glob.glob(APP+'/filters/engine-*'): break
         time.sleep(1)
     print('lists',bar.evaluate('[lastState.adblock_status,lastState.filters.user_count||lastState.filters.user_rules]'),i,'s')
+    def f():
+        sect('new: rules')
+        q=nav(b,bar,U+'/streams','/streams'); time.sleep(2); print('address rules',q.evaluate('r'),[h[0] for h in HITS if '/live/' in h[0]])
+        q=nav(b,bar,U+'/csp','/csp'); time.sleep(1.5); print('policy',q.evaluate('[got,window.realAd,window.inline]'),[h[0] for h in HITS if 'x.js' in h[0]])
+        q=nav(b,bar,U+'/w?nocsp','nocsp'); q.evaluate(f'(()=>{{const x=document.createElement("script");x.src="{V}/x.js?2";document.head.append(x)}})()'); time.sleep(1); print('no policy on another page of the site',q.evaluate('window.realAd'))
+        q=nav(b,bar,U+'/hides','/hides'); time.sleep(2); fr=page(b,'/adpage'); print('frame',fr and fr.evaluate('seen()')); shot('frame_hiding')
+    go(f)
+    def f():
+        sect('new: window from the taskbar')
+        urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe')
+        import ctypes.wintypes as wt; u32=ctypes.windll.user32
+        for exe in('old.exe','new.exe'):
+            for big in(False,True):
+                kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); os.path.exists(APP+'/running') and os.remove(APP+'/running'); key=f'k{exe[:3]}{int(big)}'; json.dump([dict(title='f',url=U+'/size?'+key)],open(APP+'/session.json','w')); subprocess.Popen([os.path.abspath(exe)]); time.sleep(13)
+                h=ctypes.c_void_p(int(open(APP+'/instance.hwnd').read()))
+                if big: u32.ShowWindow(h,3); time.sleep(3)
+                rep=lambda n0: [x[0].split('?')[1] for x in HITS[n0:] if '/report?'+key in x[0]]
+                n0=len(HITS); u32.ShowWindow(h,6); time.sleep(3); a=rep(n0); n0=len(HITS); u32.ShowWindow(h,9)
+                for k in range(4): time.sleep(.05); shot(f'restore_{key}_{k}')
+                time.sleep(2); print('  ',exe,'maximised' if big else 'normal','| sizes the page saw while minimised',a,'| and after',rep(n0),'| at the end maximised',bool(u32.IsZoomed(h)))
+    go(f)
+    def f():
+        sect('new: extensions')
+        CH='ddkjiahejlhfcafbddmgiahcphecmpfh'; ED='cimighlppcgcoapaliogpjjdehbnofhn'
+        reg=lambda: json.load(open(APP+'/extensions.json',encoding='utf8')) if os.path.exists(APP+'/extensions.json') else {}
+        brief=lambda: {k:dict(v=m['version'],dir=os.path.basename(m['path']),store=m.get('store'),sid=m.get('store_id'),checked=bool(m.get('checked')),next=m.get('next') and (m['next']['version'],m['next']['asks'])) for k,m in reg().items()}
+        X='lastState.extensions.map(e=>[e.id,e.version,e.enabled,e.next,e.asks])'
+        env=dict(os.environ,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=ARGS.replace(' --host','  --host'))
+        def run(exe,auto=False):
+            kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump(dict(BASE,auto_update=auto),open(APP+'/global_settings.json','w')); json.dump([dict(title='f',url=U+'/w?e')],open(APP+'/session.json','w'))
+            subprocess.Popen([os.path.abspath(exe)],env=dict(env,SHUNNO_LAB_ARGS=ARGS) if exe=='new.exe' else env); wait(); return bar_of()
+        def add(bar,u,t=60):
+            n=len(reg()); cmd(bar,'EXT_STORE:'+u)
+            for i in range(t):
+                time.sleep(1)
+                if len(reg())>n: break
+            time.sleep(2); print('   added',i,'s',brief(),'| note',bar.evaluate('document.getElementById("ext-notice").textContent'))
+        def older(perm=None):
+            r=reg()
+            for k,m in r.items():
+                f=os.path.join(m['path'],'manifest.json'); d=json.load(open(f,encoding='utf8')); d['version']='0.0.1'; m['version']='0.0.1'; m['checked']=0; m['next']=None
+                if perm: d['permissions']=[x for x in d.get('permissions',[]) if x!=perm]
+                json.dump(d,open(f,'w',encoding='utf8'))
+            json.dump(r,open(APP+'/extensions.json','w',encoding='utf8'))
+        def until(f,t=150):
+            for i in range(t):
+                time.sleep(1)
+                if f(): return i
+            return 'never'
+        try:
+            br=run('old.exe'); print(' published version'); add(br,'https://chromewebstore.google.com/detail/ubol/'+CH)
+        except Exception as e: print('   old',repr(e)[:200])
+        br=run('new.exe'); print(' this version, same extension',br.evaluate(X)); add(br,'https://microsoftedge.microsoft.com/addons/detail/ubol/'+ED)
+        print('   listed',br.evaluate(X),'store ids',br.evaluate('lastState.extensions.map(e=>e.store_id)'))
+        kill(); older(); br=run('new.exe',True); print(' made old',br.evaluate(X)); print('   found after',until(lambda: sum(bool(m.get('next')) for m in reg().values())==len(reg())),'s',brief()); br.evaluate('c=>toggleDrawer("extensions")',1); time.sleep(2); shot('ext_ready')
+        br=run('new.exe'); time.sleep(3); print(' next start',brief(),br.evaluate(X),'folders',sorted(os.listdir(APP+'/extensions')))
+        k=next(iter(reg())); cmd(br,f'EXT_OPEN:{k}|options'); time.sleep(4); print('   its page',[ (t['url'][:70],t['title'][:30]) for t in targets() if 'chrome-extension' in t['url']]); shot('ext_page')
+        kill(); older('declarativeNetRequest'); br=run('new.exe',True); print(' with a permission less: found after',until(lambda: any(m.get('next') for m in reg().values())),'s'); time.sleep(12); print('   ',brief()); br.evaluate('c=>toggleDrawer("extensions")',1); time.sleep(2); shot('ext_asks')
+        br=run('new.exe'); time.sleep(2); print(' next start, not allowed',brief())
+        for k in reg(): cmd(br,f'EXT_SET:{k}|update'); time.sleep(.5)
+        br=run('new.exe'); time.sleep(2); print(' allowed, next start',brief(),br.evaluate(X))
+        for k in list(reg()): cmd(br,f'EXT_SET:{k}|remove'); time.sleep(2)
+        print(' removed',brief(),'folders',os.listdir(APP+'/extensions'))
+    go(f)
     def f():
         sect('rules in page and frame, stand-ins, blocked frame')
         q=nav(b,bar,U+'/probe'); time.sleep(3); print('title',q.title(),'| frame',q.evaluate('got'),'| scripts',q.evaluate('ev'),'| real ad ran',q.evaluate('!!window.realAd'))
@@ -296,8 +369,12 @@ if True:
             try: t=x.evaluate('document.body.innerText.slice(0,60)')
             except Exception as e: t=str(e)[:60]
             print('   view',x.url[:40],repr(t))
-        w=next((x for x in g if 'no secure connection' in (x.evaluate('document.body?document.body.innerText:""') or '')),None)
-        if w: w.click('.ghost'); time.sleep(2.5); print('went on',bar.evaluate(A)); q=page(b,'/w?old'); print('the site sees',q and q.evaluate('[location.href,document.title,history.length]')); print('in the history',[(h['title'],h['url']) for h in json.load(open(APP+'/history.json',encoding='utf8'))][:3] if not time.sleep(6) else 0); shot('went_on'); cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A)); cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A))
+        find=lambda: next((x for x in allpages() if 'no secure connection' in (x.evaluate('document.body?document.body.innerText:""') or '')),None)
+        w=find(); print('history while the warning shows',w and w.evaluate('[history.length,location.href]'))
+        if w:
+            w.click('.primary'); time.sleep(2); print('Go back',bar.evaluate(A)); cmd(bar,'NAV:http://old.test/w?old#part-2'); time.sleep(6); w=find()
+            w.click('.ghost'); time.sleep(2.5); print('went on',bar.evaluate(A)); q=page(b,'/w?old'); print('the site sees',q and q.evaluate('[location.href,document.title,history.length]')); time.sleep(6); print('in the history',[(h['title'],h['url']) for h in json.load(open(APP+'/history.json',encoding='utf8'))][:3]); shot('went_on')
+            cmd(bar,'BACK'); time.sleep(2); print('back',bar.evaluate(A)); cmd(bar,'FORWARD'); time.sleep(2); print('forward',bar.evaluate(A))
     go(f)
     def f():
         sect('pages made by a page, a local file, a very long address')

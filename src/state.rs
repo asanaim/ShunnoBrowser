@@ -264,6 +264,8 @@ pub struct Place {
     blank: Blank,
     /// The address the next request of Shunno is a warning about.
     warn: Option<String>,
+    /// Shunno has drawn its warning about this address into the engine's error page.
+    over: Option<String>,
     /// A window that a page opened (window.open): that page can write in it while it is empty.
     pub of_page: bool,
     pub loading: bool,
@@ -339,6 +341,16 @@ impl Place {
         self.sent();
     }
 
+    /// Its warning about `address` covers the page on screen.
+    pub fn covers(&mut self, address: &str) {
+        self.over = Some(address.to_string());
+    }
+
+    /// Is the page on screen Shunno's warning?
+    pub fn is_warning(&self) -> bool {
+        self.over.is_some() || matches!(self.blank, Blank::Warning(_))
+    }
+
     /// A navigation starts. `by_user`: a click, or a request of Shunno (WebView2's IsUserInitiated).
     /// `stopped`: by Shunno, which asks for the secure address instead.
     pub fn starts(&mut self, id: u64, by_user: bool, stopped: bool) {
@@ -372,12 +384,14 @@ impl Place {
     /// A new document is on screen: by navigation `id`, or by the newest.
     pub fn arrives(&mut self, id: Option<u64>) {
         if self.latest.is_none() || id.is_some_and(|i| Some(i) != self.latest) {
+            self.over = None;
             self.blank = Blank::Page; // of an older navigation, just before what the user asked for
             return;
         }
         if self.arrived != self.latest {
             self.arrived = self.latest;
             (self.ahead, self.back) = (false, false);
+            self.over = None;
             self.blank = if self.own { self.warn.take().map_or(Blank::NewTab, Blank::Warning) } else { Blank::Page };
         }
     }
@@ -411,6 +425,9 @@ impl Place {
     pub fn address(&self, source: &str) -> Option<String> {
         if self.ahead {
             return None;
+        }
+        if let Some(a) = &self.over {
+            return Some(a.clone());
         }
         if !source.is_empty() && source != "about:blank" {
             return Some(source.to_string());

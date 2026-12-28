@@ -120,6 +120,11 @@ impl HttpsGuard {
         Decision::Upgrade(target)
     }
 
+    /// Is the secure address being tried in this tab? If that fails the warning comes.
+    pub fn is_trying(&self, tab_id: usize) -> bool {
+        self.in_flight_tabs.lock().is_ok_and(|t| t.contains_key(&tab_id))
+    }
+
     /// Called when a tab's navigation finishes. Returns the http URL to warn about when an upgraded
     /// navigation failed (connection refused, timeout, certificate error...).
     pub fn on_navigation_done(&self, tab_id: usize, success: bool, cancelled: bool) -> Option<String> {
@@ -168,6 +173,11 @@ fn html_escape(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
         .replace('\'', "&#39;")
+}
+
+/// The script that puts the page `html` in the place of the engine's error page.
+pub fn draw_over(html: &str) -> String {
+    format!("document.open();document.write({});document.close();", serde_json::json!(html))
 }
 
 /// Warning page shown when a site has no working https version.
