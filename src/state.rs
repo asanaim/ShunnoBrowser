@@ -10,7 +10,7 @@ pub const HISTORY_CAP: usize = 5000;
 /// The same page reported again within this time is the same visit.
 const SAME_VISIT_SECS: u64 = 1800;
 
-pub const APP_VERSION: &str = "v2.57.0";
+pub const APP_VERSION: &str = "v2.58.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -636,6 +636,12 @@ pub struct GlobalSettings {
     pub dns_custom: String,
     #[serde(default)]
     pub approved_script_hashes: Vec<String>,
+    /// Language pages are translated into: "system" or one of translate::LANGS.
+    #[serde(default = "default_theme_mode")]
+    pub translate_to: String,
+    /// The user knows that Google does the translating.
+    #[serde(default)]
+    pub translate_ok: bool,
     /// New Tab shortcuts: their own list, apart from bookmarks (as in Firefox and Brave). Missing
     /// in the file: the defaults; an empty list stays empty (the user removed them).
     #[serde(default = "default_shortcuts")]
@@ -700,6 +706,8 @@ impl Default for GlobalSettings {
             save_passwords: true,
             https_only: true,
             auto_update: true,
+            translate_to: default_theme_mode(),
+            translate_ok: false,
             strict_tracking: false,
             auto_archive_hours: 0,
             unload_after_mins: default_unload_mins(),
