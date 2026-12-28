@@ -3556,3 +3556,15 @@ fn no_page_opens_before_the_filter_lists_are_loaded() {
     assert!(src.contains("if on && !blocker::global().ready() {"));
     assert!(src.contains("renew_scriptlets("));
 }
+
+/// The engine gives a page's scriptlets in another order every time. Taken for new ones, they were
+/// removed and installed again just as the page began.
+#[test]
+fn scriptlets_in_another_order_are_the_same_scriptlets() {
+    let a = "head\ntry {\na(1)\n} catch (e) {}\ntry {\nb(2)\n} catch (e) {}\n";
+    let b = "head\ntry {\nb(2)\n} catch (e) {}\ntry {\na(1)\n} catch (e) {}\n";
+    assert_eq!(scriptlets::signature(a), scriptlets::signature(b));
+    assert_ne!(scriptlets::signature(a), scriptlets::signature(&a.replace("a(1)", "a(3)")));
+    assert_ne!(scriptlets::signature(a), scriptlets::signature("head\ntry {\na(1)\n} catch (e) {}\n"));
+    assert!(app_source().contains("let hash = scriptlets::signature(&code);"));
+}

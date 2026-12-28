@@ -264,7 +264,6 @@ pub(crate) fn renew_scriptlets<'a>(views: impl Iterator<Item = (usize, &'a WebVi
 /// or if the site has none. A page that comes before its scriptlets runs without them.
 #[cfg(windows)]
 pub(crate) fn with_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, tab_id: usize, url: &str, then: impl FnOnce() + 'static) {
-    use std::hash::{Hash, Hasher};
     use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
     static SEQ: AtomicUsize = AtomicUsize::new(1);
     let named = extract_host(url);
@@ -285,9 +284,7 @@ pub(crate) fn with_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win
         drop_scriptlets(core, tab_id, |h| h == host);
         return then();
     };
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    code.hash(&mut h);
-    let hash = h.finish();
+    let hash = scriptlets::signature(&code);
     let mut then: Option<Box<dyn FnOnce()>> = Some(Box::new(then));
     let there = SCRIPTLETS.with(|m| {
         let mut m = m.borrow_mut();
