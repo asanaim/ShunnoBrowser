@@ -3515,6 +3515,7 @@ fn a_page_is_translated_and_found_again() {
     let shown = "https://news--site-example-org.translate.goog/a%20b/?q=1&_x_tr_sl=auto&_x_tr_tl=en&x=%2F&_x_tr_hl=en#part";
     assert_eq!(original_of(shown).as_deref(), Some(page));
     assert_eq!(original_of("https://old-example-org.translate.goog/?_x_tr_sch=http&_x_tr_tl=en").as_deref(), Some("http://old.example.org/"));
+    assert_eq!(original_of("https://app-example-org.translate.goog/x?a&_x_tr_sch=http&_x_tr_port=8088&_x_tr_tl=en").as_deref(), Some("http://app.example.org:8088/x?a"));
     assert_eq!((original_of(page), page_url(shown, "en")), (None, None), "not twice");
     for own in ["shunno://newtab", "http://192.168.0.1/", "http://localhost:3000/", "file:///C:/a.html", "https://192-168-0-1.translate.goog/"] {
         assert_eq!((page_url(own, "en"), original_of(own)), (page_url(own, "en").filter(|_| own.contains("goog")), None), "{own}");

@@ -23,6 +23,7 @@ P={
  '/probe':f'<title>x</title><script>document.title="early "+(window.shunnoProbe===true);window.got=[];addEventListener("message",e=>got.push(e.data));</script><div class=labbox>Sponsored</div><div class=labbox>News</div><iframe name=f src="{V}/frame"></iframe><iframe name=blocked src="{V}/adframe" width=300 height=120></iframe><script>window.ev=[];for(const u of ["ad.js","plain.js"]){{const s=document.createElement("script");s.src="{V}/"+u;s.onload=()=>ev.push(u+" loaded");s.onerror=()=>ev.push(u+" error");document.head.append(s)}}</script>',
  '/frame':'<script>parent.postMessage("frame early "+(window.shunnoProbe===true),"*")</script>',
  '/adframe':'<h1>AN AD</h1>',
+ '/drag':'<title>drag</title><body style="margin:0"><div id=d style="height:400px;background:#a42;app-region:drag">drag me</div>',
  '/size':'<title>size</title><style>body{margin:0;background:#264}</style><script>const r=()=>fetch("/report?"+location.search.slice(1)+"_"+innerWidth+"x"+innerHeight);addEventListener("resize",r);r()</script><h1 style="color:#fff">a page as wide as the window',
  '/streams':'<title>streams</title><script>window.r=[];(async()=>{for(const u of ["/live/stream?x=1&ads=5&y=%20","/live/stream?x=2"]){const a=await fetch(u);r.push([a.status,a.url,(await a.text()).length])}const a=await fetch("/live/stream?ads=9&p=1",{method:"POST",body:"hello"});r.push(await a.json())})()</script>',
  '/csp':f'<!doctype html><html><head><title>csp</title><script>window.got=[];document.addEventListener("securitypolicyviolation",e=>got.push(e.violatedDirective+" "+e.blockedURI))</script><script src="{V}/x.js"></script><script src="/x.js?own"></script></head><body><script>window.inline=1</script></body></html>',
@@ -222,7 +223,10 @@ if True:
         for _ in range(40):
             if ask(bar): break
             time.sleep(.25)
-        shot('backup_saved'); print('told',ask(bar),'after',round(time.time()-t0,1),'s'); ok(bar); d=open(F,'rb').read(); print('file',len(d),d[:8],'secret readable',b'first-secret' in d or b'naim' in d)
+        shot('backup_saved'); print('told',ask(bar),'after',round(time.time()-t0,1),'s'); ok(bar)
+        if not os.path.exists(F):
+            got=[x for r in (os.path.expanduser('~'),'C:/labfiles','D:/a') for x in glob.glob(r+'/**/*.shunnobackup',recursive=True)]; print('kept as',got); shutil.move(got[0],F)
+        d=open(F,'rb').read(); print('file',len(d),d[:8],'secret readable',b'first-secret' in d or b'naim' in d)
         bar=fresh(wipe=('passwords.vault','bookmarks.json','global_settings.json','site_policies.json','permissions.json','filters/user.txt','scripts/mine.js')); time.sleep(2); print('a new PC',W(bar))
         cmd(bar,'BACKUP_OPEN'); print('dialog',pick('C:\\labfiles\\pw.csv')); time.sleep(1); print('another file:',ask(bar)); ok(bar)
         cmd(bar,'BACKUP_OPEN'); pick(F); time.sleep(1); print('asks',ask(bar)); shot('backup_ask'); bar.evaluate('document.getElementById("ask-f0").value="wrong password"'); ok(bar); time.sleep(2.5); print('wrong:',ask(bar),W(bar)['passwords'])
@@ -232,14 +236,26 @@ if True:
         bar=fresh(); time.sleep(2); print('SAME after a restart',{k:before[k]==W(bar)[k] for k in before})
     go(f)
     def f():
+        sect('new58: a page is no title bar')
+        import ctypes.wintypes as wt; u=ctypes.windll.user32
+        for exe in('old.exe','new.exe'):
+            if exe=='old.exe' and not os.path.exists(exe): urllib.request.urlretrieve('https://github.com/asanaim/ShunnoBrowser/releases/latest/download/ShunnoBrowser.exe','old.exe')
+            kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump([dict(title='f',url=U+'/drag')],open(APP+'/session.json','w')); subprocess.Popen([os.path.abspath(exe)],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS)); time.sleep(13)
+            h=ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())); r=lambda: (lambda q:(u.GetWindowRect(h,ctypes.byref(q)),(q.left,q.top,q.right,q.bottom))[1])(wt.RECT()); a=r(); x,y=a[0]+500,a[1]+250
+            u.SetCursorPos(x,y); time.sleep(.3); u.mouse_event(2,0,0,0,0)
+            for k in range(12): u.SetCursorPos(x+k*10,y+k*5); time.sleep(.04)
+            u.mouse_event(4,0,0,0,0); time.sleep(1); print('  ',exe,'before',a,'after a drag on the page',r(),'MOVED' if r()!=a else 'stays')
+        kill(); global bar; bar=fresh()
+    go(f)
+    def f():
         sect('new58: translation')
         global bar; bar=bar_of(); A='[lastState.active_url,lastState.tabs[lastState.active_tab].title,document.getElementById("menu-translate-t").textContent]'
         for lang,u in(('bn','https://example.com/'),('de','https://www.rust-lang.org/tools/install')):
             cmd(bar,'SET_TRANSLATE_TO:'+lang); nav(None,bar,u,u[8:]); time.sleep(1); cmd(bar,'TRANSLATE:ok'); time.sleep(9); print(lang,bar.evaluate(A)); q=next((x for x in allpages() if 'translate' in x.url and x.url.startswith('http')),None)
             for x in allpages():
-                if 'translat' in x.url: print('   ',x.url[:110],'|',repr((x.evaluate('document.body?document.body.innerText:""') or '')[:220]))
+                if '.goog' in x.url[:80]: print('   ',x.url[:110],'|',repr((x.evaluate('document.body?document.body.innerText:""') or '')[-260:]))
             shot('translate_'+lang); cmd(bar,'TRANSLATE'); time.sleep(5); print('   original again',bar.evaluate(A))
-        nav(None,bar,U+'/w?local'); cmd(bar,'TRANSLATE'); time.sleep(2); print('a page in the local network stays',bar.evaluate(A))
+        nav(None,bar,'http://127.0.0.1:8088/w?local','local'); cmd(bar,'TRANSLATE'); time.sleep(2); print('a page in the local network stays',bar.evaluate(A))
     go(f)
     def f():
         sect('new: rules')

@@ -68,7 +68,8 @@ pub fn original_of(url: &str) -> Option<String> {
     let host = coded.replace("--", "\u{1}").replace('-', ".").replace('\u{1}', "-");
     let pairs: Vec<(String, String)> = u.query_pairs().into_owned().collect();
     let http = pairs.iter().any(|(k, v)| k == "_x_tr_sch" && v == "http");
-    let mut to = Url::parse(&format!("{}://{host}/", if http { "http" } else { "https" })).ok()?;
+    let port = pairs.iter().find(|(k, _)| k == "_x_tr_port").and_then(|(_, v)| v.parse::<u16>().ok()).map(|p| format!(":{p}")).unwrap_or_default();
+    let mut to = Url::parse(&format!("{}://{host}{port}/", if http { "http" } else { "https" })).ok()?;
     to.set_path(u.path());
     // As they stand in the address: taken apart and put together again they could read differently.
     let own: Vec<&str> = u.query().unwrap_or("").split('&').filter(|p| !p.is_empty() && !p.starts_with("_x_tr_")).collect();

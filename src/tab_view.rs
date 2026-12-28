@@ -397,7 +397,7 @@ pub(crate) fn apply_site_settings(_webview: &WebView, _policy: &SitePolicy) {}
 #[cfg(windows)]
 pub(crate) fn apply_privacy_settings(webview: &WebView, save_passwords: bool, strict_tracking: bool) {
     use webview2_com::Microsoft::Web::WebView2::Win32::{
-        ICoreWebView2Profile3, ICoreWebView2Settings4, ICoreWebView2_13, COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED,
+        ICoreWebView2Profile3, ICoreWebView2Settings4, ICoreWebView2Settings9, ICoreWebView2_13, COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED,
         COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT,
     };
     use windows::core::Interface;
@@ -410,6 +410,11 @@ pub(crate) fn apply_privacy_settings(webview: &WebView, save_passwords: bool, st
                 // would double-prompt and keep a second, unmanageable store.
                 let _ = s4.SetIsPasswordAutosaveEnabled(false);
                 let _ = s4.SetIsGeneralAutofillEnabled(save_passwords);
+            }
+            // wry lets every page mark areas that act as the window's title bar. Only Shunno's own
+            // toolbar may: a site could move or maximise the window by a click on it.
+            if let Ok(s9) = settings.cast::<ICoreWebView2Settings9>() {
+                let _ = s9.SetIsNonClientRegionSupportEnabled(false);
             }
         }
         if let Ok(c13) = core.cast::<ICoreWebView2_13>() {
