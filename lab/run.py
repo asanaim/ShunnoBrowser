@@ -154,7 +154,7 @@ def shot(n): ImageGrab.grab().save(f'out/{n}.png')
 def log(): 
     try: return open(APP+'/crash.log',encoding='utf8').read().strip().split('\n')
     except Exception as e: return [repr(e)]
-ONLY=['rules in page','pop-ups','links behind','the address while','windows of a page']
+ONLY=['files sent']
 class Skip(Exception): pass
 def sect(n):
     if ONLY and not any(n.startswith(o) for o in ONLY): raise Skip()
@@ -735,6 +735,9 @@ if True:
                 if len(r[1])>=n: return r
                 time.sleep(.5)
             return r
+        for turn in range(20):
+            q,h=ask(); time.sleep(0 if turn%2 else 1.5); choose(h,A); r=seen(q,1); time.sleep(3); print('small file',turn,'at once' if turn%2 else 'after 1.5 s',bool(h),r,'three seconds later',q.evaluate('[got,sent]'))
+            if turn in(0,1) or not r[0]: shot(f'small{turn}')
         q,h=ask(); print('window there',bool(h)); choose(h,A); print('small file',seen(q,1),'right',sha(A)); shot('up1')
         q,h=ask(); choose(h,B); r=seen(q,2); print('300 MB',r,'right',sha(B)); print('still there',alive(),tabs(bar))
         q,h=ask(); time.sleep(1); ctypes.windll.user32.PostMessageW(ctypes.c_void_p(h),0x111,2,0); time.sleep(1.5); print('cancelled',q.evaluate('got.at(-1)'),alive())
