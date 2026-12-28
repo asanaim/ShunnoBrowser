@@ -240,7 +240,7 @@ pub(crate) fn watch_engine(_webview: &WebView, _whose: &'static str, _page_gone:
 pub(crate) fn lock_own_page(b: WebViewBuilder<'_>) -> WebViewBuilder<'_> {
     let b = b
         .with_navigation_handler(|url| url.starts_with("data:text/html") || url == "about:blank")
-        .with_new_window_req_handler(|_| false);
+        .with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny);
     #[cfg(windows)]
     let b = {
         use wry::WebViewBuilderExtWindows;
@@ -263,7 +263,7 @@ pub(crate) fn attach_native_webview2_hooks(
     };
     use webview2_com::{IsDocumentPlayingAudioChangedEventHandler, WebResourceRequestedEventHandler};
     use windows::core::{w, Interface, PCWSTR};
-    use windows::Win32::Foundation::BOOL;
+    use windows::core::BOOL;
     use windows::Win32::System::Com::IStream;
     use wry::WebViewExtWindows;
 
@@ -401,7 +401,7 @@ pub(crate) fn attach_native_webview2_hooks(
         let cl_controller = controller.clone();
         let cl_handler = ContentLoadingEventHandler::create(Box::new(move |sender, args| {
             page_base(&cl_controller, false);
-            let (mut id, mut failed) = (0u64, windows::Win32::Foundation::BOOL(0));
+            let (mut id, mut failed) = (0u64, windows::core::BOOL(0));
             if args.is_some_and(|a| a.NavigationId(&mut id).is_ok() && a.IsErrorPage(&mut failed).is_ok()) {
                 place(tab_id, |p| {
                     p.arrives(Some(id));
@@ -789,7 +789,7 @@ pub(crate) fn attach_native_webview2_hooks(
             use webview2_com::{ExecuteScriptCompletedHandler, NavigationCompletedEventHandler};
             let nav_handler = NavigationCompletedEventHandler::create(Box::new(move |sender, args| {
                 let (Some(sender), Some(args)) = (sender, args) else { return Ok(()) };
-                let mut ok = windows::Win32::Foundation::BOOL(1);
+                let mut ok = windows::core::BOOL(1);
                 let mut status = COREWEBVIEW2_WEB_ERROR_STATUS::default();
                 let _ = args.IsSuccess(&mut ok);
                 if ok.as_bool() || args.WebErrorStatus(&mut status).is_err() {
@@ -953,7 +953,7 @@ pub(crate) fn attach_native_webview2_hooks(
                             } else if st == COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED {
                                 let mut reason = Default::default();
                                 let _ = dl_op.InterruptReason(&mut reason);
-                                let mut can_resume = windows::Win32::Foundation::BOOL::default();
+                                let mut can_resume = windows::core::BOOL::default();
                                 let _ = dl_op.CanResume(&mut can_resume);
                                 if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
                                     // Pause() reports itself as an interruption; it is not a failure.
@@ -1013,7 +1013,7 @@ pub(crate) fn attach_native_webview2_hooks(
                 let mut added_link_uri = String::new();
 
                 // Selected text: "Search <engine> for “…”" at the top of the menu.
-                let mut has_sel = windows::Win32::Foundation::BOOL::default();
+                let mut has_sel = windows::core::BOOL::default();
                 let _ = target.HasSelection(&mut has_sel);
                 if has_sel.as_bool() {
                     let mut sel_ptr = windows::core::PWSTR::null();
@@ -1054,7 +1054,7 @@ pub(crate) fn attach_native_webview2_hooks(
                     }
                 }
 
-                let mut has_link = windows::Win32::Foundation::BOOL::default();
+                let mut has_link = windows::core::BOOL::default();
                 let _ = target.HasLinkUri(&mut has_link);
                 if has_link.as_bool() {
                     let mut link_ptr = windows::core::PWSTR::null();
@@ -1118,7 +1118,7 @@ pub(crate) fn attach_native_webview2_hooks(
                     }
                 }
 
-                let mut has_src = windows::Win32::Foundation::BOOL::default();
+                let mut has_src = windows::core::BOOL::default();
                 let _ = target.HasSourceUri(&mut has_src);
                 if has_src.as_bool() {
                     let mut src_ptr = windows::core::PWSTR::null();
@@ -1195,7 +1195,7 @@ pub(crate) fn create_tab_webview(
     let title_proxy = proxy.clone();
     let nav_proxy = proxy.clone();
 
-    let mut builder = WebViewBuilder::new_as_child(window)
+    let mut builder = WebViewBuilder::new_with_web_context(web_context)
         // Painted in the theme colour until the page draws (no white flash on new tabs in dark mode),
         // and hidden until layout_webviews places it.
         .with_background_color(page_background(global.full_dark_mode))
@@ -1207,6 +1207,7 @@ pub(crate) fn create_tab_webview(
     {
         use wry::WebViewBuilderExtWindows;
         builder = builder
+            .with_browser_extensions_enabled(true)
             .with_additional_browser_args(state::browser_args(global.force_dark_pages))
             .with_theme(page_theme(global.full_dark_mode));
     }
@@ -1215,7 +1216,6 @@ pub(crate) fn create_tab_webview(
         builder = builder.with_user_agent(MOBILE_UA);
     }
     let wv = builder
-        .with_web_context(web_context)
         .with_bounds(Rect {
             position: LogicalPosition::new(0.0, CHROME_BAR_HEIGHT).into(),
             size: LogicalSize::new(size.width.max(1.0), content_h).into(),
@@ -1246,7 +1246,7 @@ pub(crate) fn create_tab_webview(
             MAIN_NAV.with(|m| m.borrow_mut().insert(tab_id, target));
             true
         })
-        .build()?;
+        .build_as_child(window)?;
 
     // A tab that was unloaded gets a new view, which counts its navigations from the beginning.
     PLACES.with(|p| p.borrow_mut().insert(tab_id, state::Place::default()));

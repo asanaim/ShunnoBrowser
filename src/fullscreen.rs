@@ -42,7 +42,7 @@ pub(crate) fn snap_window_to_fraction(window: &Window, x_f: i32, y_f: i32, w_f: 
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows::Win32::UI::WindowsAndMessaging::{SetWindowPos, ShowWindow, SWP_NOZORDER, SW_RESTORE};
 
-    let hwnd = HWND(window.hwnd() as isize);
+    let hwnd = HWND(window.hwnd() as isize as *mut _);
     unsafe {
         let _ = ShowWindow(hwnd, SW_RESTORE);
         let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
@@ -58,7 +58,7 @@ pub(crate) fn snap_window_to_fraction(window: &Window, x_f: i32, y_f: i32, w_f: 
             let ny = work.top + (total_h * y_f) / 1000;
             let nw = (total_w * w_f) / 1000;
             let nh = (total_h * h_f) / 1000;
-            let _ = SetWindowPos(hwnd, HWND(0), nx, ny, nw, nh, SWP_NOZORDER);
+            let _ = SetWindowPos(hwnd, Some(HWND::default()), nx, ny, nw, nh, SWP_NOZORDER);
         }
     }
 }
@@ -85,7 +85,7 @@ pub(crate) fn apply_native_fullscreen(window: &Window, enable: bool) {
         SWP_NOOWNERZORDER, WINDOWPLACEMENT,
     };
 
-    let hwnd = HWND(window.hwnd() as isize);
+    let hwnd = HWND(window.hwnd() as isize as *mut _);
 
     unsafe {
         if enable {
@@ -95,10 +95,10 @@ pub(crate) fn apply_native_fullscreen(window: &Window, enable: bool) {
             };
             // Per window: several windows can be full screen and each restores its own placement.
             // fullscreen_motion() may have saved it already, before the window grew.
-            let have = is_fullscreen_hwnd(hwnd.0);
+            let have = is_fullscreen_hwnd(hwnd.0 as isize);
             if !have && GetWindowPlacement(hwnd, &mut wp).is_ok() {
                 let mut g = FULLSCREEN_WP.lock().unwrap_or_else(|e| e.into_inner());
-                g.push((hwnd.0, wp));
+                g.push((hwnd.0 as isize, wp));
             }
             let hmon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
             let mut mi = MONITORINFO {
@@ -109,7 +109,7 @@ pub(crate) fn apply_native_fullscreen(window: &Window, enable: bool) {
                 let m = mi.rcMonitor;
                 let _ = SetWindowPos(
                     hwnd,
-                    HWND_TOP,
+                    Some(HWND_TOP),
                     m.left,
                     m.top,
                     m.right - m.left,
@@ -120,14 +120,14 @@ pub(crate) fn apply_native_fullscreen(window: &Window, enable: bool) {
         } else {
             let saved = {
                 let mut g = FULLSCREEN_WP.lock().unwrap_or_else(|e| e.into_inner());
-                let at = g.iter().position(|(h, _)| *h == hwnd.0);
+                let at = g.iter().position(|(h, _)| *h == hwnd.0 as isize);
                 at.map(|i| g.remove(i).1)
             };
             if let Some(wp) = saved {
                 let _ = SetWindowPlacement(hwnd, &wp);
                 let _ = SetWindowPos(
                     hwnd,
-                    HWND(0),
+                    Some(HWND::default()),
                     0,
                     0,
                     0,
@@ -150,17 +150,18 @@ pub(crate) fn apply_native_fullscreen(window: &Window, enable: bool) {
 #[cfg(windows)]
 pub(crate) fn fullscreen_motion(window: &Window, enable: bool) -> Option<(windows::Win32::Foundation::RECT, windows::Win32::Foundation::RECT)> {
     use tao::platform::windows::WindowExtWindows;
-    use windows::Win32::Foundation::{BOOL, HWND, RECT};
+    use windows::core::BOOL;
+    use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
     use windows::Win32::UI::WindowsAndMessaging::{
         GetWindowPlacement, GetWindowRect, SystemParametersInfoW, SPI_GETCLIENTAREAANIMATION, SW_SHOWMAXIMIZED,
         SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, WINDOWPLACEMENT,
     };
-    let hwnd = HWND(window.hwnd() as isize);
+    let hwnd = HWND(window.hwnd() as isize as *mut _);
     unsafe {
         let mut wp = WINDOWPLACEMENT { length: std::mem::size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
-        if enable && !is_fullscreen_hwnd(hwnd.0) && GetWindowPlacement(hwnd, &mut wp).is_ok() {
-            FULLSCREEN_WP.lock().unwrap_or_else(|e| e.into_inner()).push((hwnd.0, wp));
+        if enable && !is_fullscreen_hwnd(hwnd.0 as isize) && GetWindowPlacement(hwnd, &mut wp).is_ok() {
+            FULLSCREEN_WP.lock().unwrap_or_else(|e| e.into_inner()).push((hwnd.0 as isize, wp));
         }
         let mut anim = BOOL(1);
         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut anim as *mut BOOL as *mut core::ffi::c_void), SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0));
@@ -176,7 +177,7 @@ pub(crate) fn fullscreen_motion(window: &Window, enable: bool) -> Option<(window
         let to = if enable {
             mi.rcMonitor
         } else {
-            let saved = FULLSCREEN_WP.lock().ok()?.iter().find(|(h, _)| *h == hwnd.0).map(|(_, w)| *w)?;
+            let saved = FULLSCREEN_WP.lock().ok()?.iter().find(|(h, _)| *h == hwnd.0 as isize).map(|(_, w)| *w)?;
             if saved.showCmd == SW_SHOWMAXIMIZED.0 as u32 {
                 mi.rcWork
             } else {
@@ -201,7 +202,7 @@ pub(crate) fn fullscreen_frame(window: &Window, from: windows::Win32::Foundation
     let lerp = |a: i32, b: i32| (a as f64 + (b - a) as f64 * e).round() as i32;
     let (l, tp, r, b) = (lerp(from.left, to.left), lerp(from.top, to.top), lerp(from.right, to.right), lerp(from.bottom, to.bottom));
     unsafe {
-        let _ = SetWindowPos(HWND(window.hwnd() as isize), HWND_TOP, l, tp, r - l, b - tp, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+        let _ = SetWindowPos(HWND(window.hwnd() as isize as *mut _), Some(HWND_TOP), l, tp, r - l, b - tp, SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 }
 

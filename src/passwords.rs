@@ -319,7 +319,7 @@ fn dpapi_with(data: &[u8], protect: bool, entropy_bytes: &[u8]) -> Result<Vec<u8
         };
         r.map_err(|e| e.to_string())?;
         let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
-        let _ = LocalFree(HLOCAL(out.pbData as *mut core::ffi::c_void));
+        let _ = LocalFree(Some(HLOCAL(out.pbData as *mut core::ffi::c_void)));
         Ok(v)
     }
 }
@@ -452,20 +452,20 @@ pub enum HelloResult {
 #[cfg(windows)]
 pub fn verify_user(hwnd: isize, message: &str) -> HelloResult {
     use windows::core::{factory, HSTRING};
-    use windows::Foundation::IAsyncOperation;
+    use windows_future::IAsyncOperation;
     use windows::Security::Credentials::UI::{UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability};
     use windows::Win32::Foundation::HWND;
     use windows::Win32::System::WinRT::{IUserConsentVerifierInterop, RoInitialize, RoUninitialize, RO_INIT_MULTITHREADED};
     // This runs on a worker thread: give it a WinRT apartment for the duration of the call.
     let inited = unsafe { RoInitialize(RO_INIT_MULTITHREADED) }.is_ok();
-    let availability = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.get());
+    let availability = UserConsentVerifier::CheckAvailabilityAsync().and_then(|op| op.join());
     let result = match availability {
         Ok(UserConsentVerifierAvailability::Available) => {
             let run = || -> windows::core::Result<UserConsentVerificationResult> {
                 let interop = factory::<UserConsentVerifier, IUserConsentVerifierInterop>()?;
                 let op: IAsyncOperation<UserConsentVerificationResult> =
-                    unsafe { interop.RequestVerificationForWindowAsync(HWND(hwnd), &HSTRING::from(message))? };
-                op.get()
+                    unsafe { interop.RequestVerificationForWindowAsync(HWND(hwnd as *mut _), &HSTRING::from(message))? };
+                op.join()
             };
             match run() {
                 Ok(UserConsentVerificationResult::Verified) => HelloResult::Verified,
@@ -504,21 +504,21 @@ pub fn set_clipboard(text: &str) -> bool {
         let Ok(h) = GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) else { return false };
         let p = GlobalLock(h) as *mut u8;
         if p.is_null() {
-            let _ = GlobalFree(h);
+            let _ = GlobalFree(Some(h));
             return false;
         }
         std::ptr::copy_nonoverlapping(bytes.as_ptr(), p, bytes.len());
         let _ = GlobalUnlock(h);
-        if SetClipboardData(format, HANDLE(h.0 as isize)).is_ok() {
+        if SetClipboardData(format, Some(HANDLE(h.0))).is_ok() {
             true
         } else {
-            let _ = GlobalFree(h);
+            let _ = GlobalFree(Some(h));
             false
         }
     }
     let wide: Vec<u8> = text.encode_utf16().chain(Some(0)).flat_map(|u| u.to_le_bytes()).collect();
     unsafe {
-        if OpenClipboard(HWND(0)).is_err() {
+        if OpenClipboard(Some(HWND::default())).is_err() {
             return false;
         }
         let _ = EmptyClipboard();
@@ -565,7 +565,7 @@ pub fn pick_csv(hwnd: isize) -> Option<std::path::PathBuf> {
         ];
         let _ = dlg.SetFileTypes(&filters);
         let _ = dlg.SetTitle(w!("Import passwords from a CSV export"));
-        dlg.Show(HWND(hwnd)).ok()?;
+        dlg.Show(Some(HWND(hwnd as *mut _))).ok()?;
         let item = dlg.GetResult().ok()?;
         let p = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let s = p.to_string().ok();
