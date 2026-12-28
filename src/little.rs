@@ -90,8 +90,8 @@ pub fn send_to_profile(profile: &str, payload: &str) -> bool {
         return false;
     };
     unsafe {
-        let target = HWND(hwnd);
-        if !IsWindow(target).as_bool() {
+        let target = HWND(hwnd as *mut _);
+        if !IsWindow(Some(target)).as_bool() {
             return false;
         }
         // Window handles are reused: only talk to a window that belongs to a Shunno process
@@ -273,7 +273,7 @@ pub fn register_hotkey(hwnd: isize) -> bool {
         return true;
     }
     // Only one process can own Ctrl+Alt+N; the others retry, so it survives that window closing.
-    let ok = unsafe { RegisterHotKey(HWND(hwnd), HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x4E).is_ok() };
+    let ok = unsafe { RegisterHotKey(Some(HWND(hwnd as *mut _)), HOTKEY_ID, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 0x4E).is_ok() };
     HOTKEY_HELD.store(ok, std::sync::atomic::Ordering::Relaxed);
     ok
 }
