@@ -127,6 +127,16 @@ impl Store {
             }
         }
     }
+    /// Takes over the answers of `from` (a backup) for sites that have none here.
+    pub fn add(&mut self, from: Store) {
+        for (origin, kinds) in from.sites {
+            for (kind, d) in kinds {
+                if self.get(&origin, &kind).is_none() {
+                    self.set(&origin, &kind, d);
+                }
+            }
+        }
+    }
     pub fn entries(&self) -> Vec<Entry> {
         let mut v = Vec::new();
         for (origin, m) in &self.sites {
