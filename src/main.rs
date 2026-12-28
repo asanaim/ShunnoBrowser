@@ -498,6 +498,9 @@ fn ext_install(wv: &WebView, proxy: EventLoopProxy<AppEvent>, dir: std::path::Pa
                 let new_path = meta.path.clone();
                 // Re-adding an installed extension: the previous copy is no longer used.
                 if let Some(old) = reg.insert(id, meta) {
+                    if let Some(n) = old.next {
+                        extensions::delete_copy(&n.path);
+                    }
                     if old.path != new_path {
                         extensions::delete_copy(&old.path);
                     }
@@ -551,6 +554,9 @@ fn ext_change(wv: &WebView, proxy: EventLoopProxy<AppEvent>, id: String, action:
                             if r.is_ok() {
                                 let mut reg = extensions::load_registry();
                                 if let Some(m) = reg.remove(&id2) {
+                                    if let Some(n) = &m.next {
+                                        extensions::delete_copy(&n.path);
+                                    }
                                     extensions::delete_copy(&m.path);
                                     let _ = p3.send_event(AppEvent::ExtensionNotice(format!("Removed {}.", m.name)));
                                 }
@@ -630,6 +636,8 @@ enum AppEvent {
     ExtensionNotice(String),
     /// A web store extension was downloaded and unpacked: install it (UI thread).
     ExtStoreReady(Result<(std::path::PathBuf, extensions::Meta), String>),
+    /// An extension's store was asked at this time, and had this newer version.
+    ExtensionChecked(String, u64, Option<extensions::Next>),
     /// Session restore: open another window with these tabs.
     RestoreWindow(Vec<SavedTab>),
     /// A message of the page script: (tab, address of the page that sent it, text).
@@ -666,7 +674,10 @@ enum AppEvent {
     /// HTTPS-Only: load this (upgraded) URL in the tab.
     NavigateTab(usize, String),
     /// HTTPS-Only: show the "not secure" warning for this http URL.
-    HttpsInterstitial(usize, String),
+    /// Warn about this http address. True: over the engine's error page.
+    HttpsInterstitial(usize, String, bool),
+    /// "Continue" on that warning.
+    LeaveWarning(usize, String),
     /// A top-level navigation finished: (tab, success, cancelled).
     NavigationDone(usize, bool, bool),
     DownloadWithCookies {
@@ -848,7 +859,8 @@ fn event_tab_id(e: &AppEvent) -> Option<usize> {
     match e {
         AppEvent::ContentIpc(t, _, _)
         | AppEvent::NavigateTab(t, _)
-        | AppEvent::HttpsInterstitial(t, _)
+        | AppEvent::HttpsInterstitial(t, _, _)
+        | AppEvent::LeaveWarning(t, _)
         | AppEvent::NewWindowBlockedOrOpened(t, _)
         | AppEvent::NativeStreamCaptured(t, _, _, _)
         | AppEvent::StreamSizeResolved(t, _)
@@ -1801,6 +1813,45 @@ fn start_download(
     }
 }
 
+/// An extension from its store: downloaded, its signature checked, unpacked.
+async fn fetch_extension(engine: &NativeDownloadEngine, store: extensions::Store, id: String, crx_url: String, keyed: bool) -> Result<(std::path::PathBuf, extensions::Meta), String> {
+    let bytes = engine.fetch_store_package(&crx_url, 200 * 1024 * 1024).await?;
+    // Unpacking off the async workers.
+    tokio::task::spawn_blocking(move || extensions::unpack_store(&bytes, store, &id, keyed)).await.map_err(|e| e.to_string())?
+}
+
+/// Looks once a day for newer versions of the extensions from a store. One is only put aside here:
+/// it takes its place at the next start (`extensions::apply_updates`).
+async fn update_extensions(engine: &NativeDownloadEngine, proxy: &EventLoopProxy<AppEvent>) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let ver = DESKTOP_UA.get().and_then(|ua| extensions::chrome_version_from_ua(ua)).unwrap_or_else(|| "131.0.0.0".into());
+    for (own_id, m) in extensions::load_registry().into_iter().filter(|(_, m)| extensions::update_is_due(m, now)) {
+        let Some((stores, id)) = extensions::store_of(&m) else { continue };
+        let (mut answered, mut next) = (false, None);
+        for store in stores {
+            let Ok(xml) = engine.fetch_store_package(&extensions::update_query(store, &id, &m.version, &ver), 256 * 1024).await else { continue };
+            answered = true;
+            let Some(v) = extensions::offered_version(&String::from_utf8_lossy(&xml), &id) else { continue };
+            if !extensions::newer(&v, &m.version) || m.next.as_ref().is_some_and(|n| !extensions::newer(&v, &n.version)) {
+                break;
+            }
+            match fetch_extension(engine, store, id.clone(), extensions::store_crx_url(store, &id, &ver), own_id == id).await {
+                // The package itself is signed, the answer is not: only its own version counts.
+                Ok((_, new)) if extensions::newer(&new.version, &m.version) => {
+                    let asks = extensions::asks_for(std::path::Path::new(&m.path), std::path::Path::new(&new.path));
+                    next = Some(extensions::Next { version: new.version, path: new.path, asks });
+                }
+                Ok((_, same)) => extensions::delete_copy(&same.path),
+                Err(_) => answered = false,
+            }
+            break;
+        }
+        if answered {
+            let _ = proxy.send_event(AppEvent::ExtensionChecked(own_id, now, next));
+        }
+    }
+}
+
 async fn check_for_updates() {
     let client = reqwest::Client::builder()
         .user_agent(format!("ShunnoBrowser/{}", APP_VERSION))
@@ -1816,6 +1867,7 @@ fn update_kind_label() -> (&'static str, String) {
         updater::UpdateState::UpToDate => ("uptodate", "Up to date".to_string()),
         updater::UpdateState::Available { version, reason } => ("available", format!("v{} available ({})", version, reason)),
         updater::UpdateState::Ready { version } => ("ready", format!("v{} installed, restart to use it", version)),
+        updater::UpdateState::Silent(days) => ("silent", format!("No update information for {days} days. Something may be holding it back: look at the release page.")),
         updater::UpdateState::Failed(e) => ("failed", format!("Update check failed: {}", e)),
     }
 }
@@ -2690,6 +2742,7 @@ fn attach_native_webview2_hooks(
             }));
             let mut fs_token = Default::default();
             let _ = core.add_FrameNavigationStarting(&fs_handler, &mut fs_token);
+            hide_in_frames(&core, tab_id);
         }
         {
             use webview2_com::Microsoft::Web::WebView2::Win32::{
@@ -2765,8 +2818,15 @@ fn attach_native_webview2_hooks(
                         verdict = blocker::global().verdict(&uri, source, req_type, &method);
                     }
                 }
+                if let blocker::Verdict::Rewrite(to) = &verdict {
+                    // The engine sends the request to the new address; the page does not notice.
+                    if let Ok(req) = args.Request() {
+                        let _ = req.SetUri(&windows::core::HSTRING::from(to.as_str()));
+                    }
+                    return Ok(());
+                }
                 let (mime, body): (String, Vec<u8>) = match verdict {
-                    blocker::Verdict::Allow => {
+                    blocker::Verdict::Allow | blocker::Verdict::Rewrite(_) => {
                         if req_type == "subdocument" && !is_main_document {
                             hold_frame(&args, tab_id, &uri);
                         }
@@ -2933,7 +2993,7 @@ fn attach_native_webview2_hooks(
                     || status == COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE
                     || status == COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT
                     || status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET;
-                if offline {
+                if offline && !https_guard::global().is_trying(tab_id) {
                     let js = windows::core::HSTRING::from(OFFLINE_PAGE_JS);
                     let done = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
                     let _ = sender.ExecuteScript(&js, &done);
@@ -3348,12 +3408,16 @@ fn create_tab_webview(
         })
         .with_navigation_handler(move |nav_url| {
             match https_guard::global().decide(tab_id, &nav_url) {
-                https_guard::Decision::Upgrade(to) | https_guard::Decision::Continue(to) => {
+                https_guard::Decision::Upgrade(to) => {
                     let _ = nav_proxy.send_event(AppEvent::NavigateTab(tab_id, to));
                     return false;
                 }
+                https_guard::Decision::Continue(to) => {
+                    let _ = nav_proxy.send_event(AppEvent::LeaveWarning(tab_id, to));
+                    return false;
+                }
                 https_guard::Decision::Interstitial(insecure) => {
-                    let _ = nav_proxy.send_event(AppEvent::HttpsInterstitial(tab_id, insecure));
+                    let _ = nav_proxy.send_event(AppEvent::HttpsInterstitial(tab_id, insecure, false));
                     return false;
                 }
                 https_guard::Decision::Allow => {}
@@ -3531,6 +3595,92 @@ fn drop_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWe
     }
 }
 
+const FRAME_HIDE_JS: &str = include_str!("../assets/js/frame_hide.js");
+
+/// The lists' hiding rules in the frames of a tab's pages: when a frame's document begins, when it is
+/// read, and when everything in it is there.
+#[cfg(windows)]
+fn hide_in_frames(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, tab_id: usize) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::{ICoreWebView2Frame, ICoreWebView2Frame2, ICoreWebView2_4};
+    use webview2_com::*;
+    use windows::core::{Interface, HSTRING};
+    fn run(frame: &ICoreWebView2Frame2, call: String, then: impl FnOnce(String) + 'static) {
+        let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+            then(answer);
+            Ok(())
+        }));
+        let _ = unsafe { frame.ExecuteScript(&HSTRING::from(format!("({}).{call}", FRAME_HIDE_JS.trim())), &done) };
+    }
+    fn hide(frame: &ICoreWebView2Frame2, css: &str) {
+        let rules: Vec<&str> = css.lines().filter(|l| !l.is_empty()).collect();
+        if !rules.is_empty() {
+            run(frame, format!("hide({})", serde_json::json!(rules)), |_| {});
+        }
+    }
+    let Ok(core4) = core.cast::<ICoreWebView2_4>() else { return };
+    let made = FrameCreatedEventHandler::create(Box::new(move |_, args| {
+        let Some(Ok(frame)) = args.map(|a| unsafe { a.Frame() }) else { return Ok(()) };
+        let Ok(frame) = frame.cast::<ICoreWebView2Frame2>() else { return Ok(()) };
+        // The address of the frame's document; empty where nothing is to be hidden.
+        let url = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+        let mut token = Default::default();
+        let u = url.clone();
+        let starts = FrameNavigationStartingEventHandler::create(Box::new(move |_, args| {
+            let mut p = windows::core::PWSTR::null();
+            if args.is_some_and(|a| unsafe { a.Uri(&mut p) }.is_ok()) {
+                let to = take_pwstr(p);
+                let on = to.starts_with("http") && TAB_NET_POLICY.with(|m| m.borrow().get(&tab_id).is_some_and(|p| p.0));
+                *u.borrow_mut() = if on && !scriptlets::is_youtube(&extract_host(&to)) { to } else { String::new() };
+            }
+            Ok(())
+        }));
+        let u = url.clone();
+        let begins = FrameContentLoadingEventHandler::create(Box::new(move |frame: Option<ICoreWebView2Frame>, _| {
+            let url = u.borrow().clone();
+            if let Some(Ok(frame)) = frame.filter(|_| !url.is_empty()).map(|f| f.cast::<ICoreWebView2Frame2>()) {
+                hide(&frame, &blocker::global().cosmetic(&url, &[], &[], true).css);
+            }
+            Ok(())
+        }));
+        // `again`: the document is complete, only what is new since then matters.
+        let by_name = |again: bool| {
+            let u = url.clone();
+            move |frame: Option<ICoreWebView2Frame>| {
+                let url = u.borrow().clone();
+                let Some(Ok(frame)) = frame.filter(|_| !url.is_empty()).map(|f| f.cast::<ICoreWebView2Frame2>()) else { return };
+                let own = blocker::global().cosmetic(&url, &[], &[], !again);
+                hide(&frame, &own.css);
+                if own.generic {
+                    let f2 = frame.clone();
+                    run(&frame, "names()".into(), move |answer| {
+                        if let Ok((classes, ids)) = serde_json::from_str::<(Vec<String>, Vec<String>)>(&answer) {
+                            hide(&f2, &blocker::global().cosmetic(&url, &classes, &ids, false).css);
+                        }
+                    });
+                }
+            }
+        };
+        let (read, all) = (by_name(false), by_name(true));
+        let read = FrameDOMContentLoadedEventHandler::create(Box::new(move |frame, _| {
+            read(frame);
+            Ok(())
+        }));
+        let all = FrameNavigationCompletedEventHandler::create(Box::new(move |frame, _| {
+            all(frame);
+            Ok(())
+        }));
+        unsafe {
+            let _ = frame.add_NavigationStarting(&starts, &mut token);
+            let _ = frame.add_ContentLoading(&begins, &mut token);
+            let _ = frame.add_DOMContentLoaded(&read, &mut token);
+            let _ = frame.add_NavigationCompleted(&all, &mut token);
+        }
+        Ok(())
+    }));
+    let mut token = Default::default();
+    let _ = unsafe { core4.add_FrameCreated(&made, &mut token) };
+}
+
 /// Runs `then` when the scriptlets of the site of `url` are in place in the tab: at once if they are,
 /// or if the site has none. A page that comes before its scriptlets runs without them.
 #[cfg(windows)]
@@ -3542,7 +3692,12 @@ fn with_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWe
     let host = scriptlets::leads_to(&named);
     let on = url.starts_with("http") && state::site_policy_for(host).adblock;
     let site = if host == named { url.to_string() } else { format!("https://{host}/") };
-    let code = if on { scriptlets::page_script(host, &blocker::global().scriptlets_for(&site)) } else { None };
+    let code = if on {
+        let policy = scriptlets::list_policy(&site, &blocker::global().policies_for(&site));
+        scriptlets::page_script(host, &blocker::global().scriptlets_for(&site), &policy)
+    } else {
+        None
+    };
     let Some(code) = code else {
         drop_scriptlets(core, tab_id, |h| h == host);
         return then();
@@ -3638,6 +3793,34 @@ fn open_page(wv: &WebView, tab_id: usize, url: &str) {
 }
 #[cfg(not(windows))]
 fn open_page(wv: &WebView, _tab_id: usize, url: &str) {
+    let _ = wv.load_url(url);
+}
+
+/// The view of a tab, of Little Shunno (`little`, if it is that) or of Peek.
+fn with_view(tabs: &[BrowserTab], little: Option<&WebView>, tab_id: usize, f: impl FnOnce(&WebView)) {
+    if let Some(wv) = little.or(tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.webview.get())) {
+        return f(wv);
+    }
+    PEEK.with(|p| {
+        if let Some(p) = p.borrow().as_ref().filter(|p| p.id == tab_id) {
+            f(&p.webview);
+        }
+    });
+}
+
+/// Opens `url` in the place of the page on screen, which leaves the tab's history.
+#[cfg(windows)]
+fn replace_page(wv: &WebView, tab_id: usize, url: &str) {
+    use wry::WebViewExtWindows;
+    let Ok(core) = (unsafe { wv.controller().CoreWebView2() }) else { return };
+    let (core2, js) = (core.clone(), format!("location.replace({})", serde_json::json!(url)));
+    with_scriptlets(&core, tab_id, url, move || {
+        let done = webview2_com::ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+        let _ = unsafe { core2.ExecuteScript(&windows::core::HSTRING::from(js), &done) };
+    });
+}
+#[cfg(not(windows))]
+fn replace_page(wv: &WebView, _tab_id: usize, url: &str) {
     let _ = wv.load_url(url);
 }
 
@@ -4639,6 +4822,11 @@ fn layout_webviews(
     palette_open: bool,
     is_fs: bool,
 ) {
+    // Windows makes a minimised window tiny, and says so (Resized). The pages keep their size: laid
+    // out anew they would be in a small box in the corner when it comes back. That is Resized again.
+    if window.is_minimized() {
+        return;
+    }
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
     // The real window size, never a larger one: a floor here pushed the toolbar view past the
     // window edge (controls cut off, right edge unreachable). The window's own minimum is
@@ -4916,6 +5104,14 @@ fn main() -> wry::Result<()> {
     let _ = fs::create_dir_all(&wv2_data_dir);
     let at_once = crashlog::begin(&BrowserStorage::app_data_dir());
     std::env::set_var("WEBVIEW2_USER_DATA_FOLDER", &wv2_data_dir);
+    // Extension updates that wait, while nothing uses their folders yet.
+    {
+        let mut reg = extensions::load_registry();
+        if reg.values().any(|m| m.next.is_some()) {
+            extensions::apply_updates(&mut reg);
+            extensions::save_registry(&reg);
+        }
+    }
     let mut web_context = WebContext::new(Some(wv2_data_dir.clone()));
 
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -5145,6 +5341,9 @@ fn main() -> wry::Result<()> {
         let _ = l.bar.evaluate_script(&format!("window.__perm && window.__perm({js});"));
     }
     fn layout_little(l: &Little) {
+        if l.window.is_minimized() {
+            return; // as in layout_webviews
+        }
         let size = l.window.inner_size().to_logical::<f64>(l.window.scale_factor());
         let full = l.full.get();
         let bar_h = if full.on && !full.bar { 0.0 } else { LITTLE_BAR_H };
@@ -5217,6 +5416,17 @@ fn main() -> wry::Result<()> {
                 check_for_updates().await;
                 let _ = px.send_event(AppEvent::RefreshChrome);
                 tokio::time::sleep(Duration::from_secs(24 * 3600)).await;
+            }
+        });
+    }
+
+    if global_settings.auto_update {
+        let (px, eng) = (proxy.clone(), engine.clone());
+        rt_handle.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+            loop {
+                update_extensions(&eng, &px).await;
+                tokio::time::sleep(Duration::from_secs(3600)).await;
             }
         });
     }
@@ -5620,7 +5830,7 @@ fn main() -> wry::Result<()> {
                 match pos {
                     Some((x, y)) => wb = wb.with_position(tao::dpi::PhysicalPosition::new(x, y)),
                     None => {
-                        if let Ok(p) = window.outer_position() {
+                        if let Some(p) = window.outer_position().ok().filter(|_| !window.is_minimized()) {
                             wb = wb.with_position(tao::dpi::PhysicalPosition::new(p.x + 36, p.y + 36));
                         }
                     }
@@ -7072,6 +7282,24 @@ fn main() -> wry::Result<()> {
                 }
             }
 
+            Event::UserEvent(AppEvent::ExtensionChecked(id, when, next)) => {
+                let mut reg = extensions::load_registry();
+                match (reg.get_mut(&id), next) {
+                    (Some(m), next) => {
+                        m.checked = when;
+                        if let Some(old) = next.and_then(|n| m.next.replace(n)) {
+                            extensions::delete_copy(&old.path);
+                        }
+                    }
+                    // Removed in the meantime.
+                    (None, Some(n)) => extensions::delete_copy(&n.path),
+                    (None, None) => {}
+                }
+                extensions::save_registry(&reg);
+                ext_refresh(&chrome_wv, proxy.clone());
+                return;
+            }
+
             Event::UserEvent(AppEvent::ExtensionNotice(text)) => {
                 EXT_NOTICE.with(|n| *n.borrow_mut() = Some(text));
                 let _ = proxy.send_event(AppEvent::RefreshChrome);
@@ -7116,45 +7344,45 @@ fn main() -> wry::Result<()> {
 
             Event::UserEvent(AppEvent::NavigateTab(tab_id, target)) => {
                 // Peek and Little Shunno use the same HTTPS-Only handler as tabs.
-                if let Some(wv) = tabs.iter().find(|t| t.id == tab_id).and_then(|t| t.webview.get()) {
-                    open_page(wv, tab_id, &target);
-                } else if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
-                    open_page(&l.content, tab_id, &target);
-                } else {
-                    PEEK.with(|p| {
-                        if let Some(p) = p.borrow().as_ref().filter(|p| p.id == tab_id) {
-                            open_page(&p.webview, tab_id, &target);
-                        }
-                    });
-                }
+                with_view(&tabs, little.as_ref().filter(|l| l.id == tab_id).map(|l| &l.content), tab_id, |wv| open_page(wv, tab_id, &target));
+            }
+
+            Event::UserEvent(AppEvent::LeaveWarning(tab_id, target)) => {
+                with_view(&tabs, little.as_ref().filter(|l| l.id == tab_id).map(|l| &l.content), tab_id, |wv| {
+                    if place(tab_id, |p| p.is_warning()) {
+                        replace_page(wv, tab_id, &target);
+                    } else {
+                        open_page(wv, tab_id, &target);
+                    }
+                });
             }
 
             Event::UserEvent(AppEvent::NavigationDone(tab_id, success, cancelled)) => {
                 if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
                     remove_wake_script(tab);
                 }
-                if let Some(insecure) = https_guard::global().on_navigation_done(tab_id, success, cancelled) {
-                    let _ = proxy.send_event(AppEvent::HttpsInterstitial(tab_id, insecure));
+                // A site that answers over HTTPS, if only "not found", has a secure connection.
+                let failed = !success && place(tab_id, |p| p.failed);
+                if let Some(insecure) = https_guard::global().on_navigation_done(tab_id, !failed, cancelled) {
+                    let _ = proxy.send_event(AppEvent::HttpsInterstitial(tab_id, insecure, true));
                 }
             }
 
-            Event::UserEvent(AppEvent::HttpsInterstitial(tab_id, insecure)) => {
+            // `over`: the engine's error page is on screen. The warning is drawn into that, so that it
+            // is not one more page in the tab's history.
+            Event::UserEvent(AppEvent::HttpsInterstitial(tab_id, insecure, over)) => {
                 if let Some(allow) = https_guard::global().issue_allow_link(&insecure) {
                     let html = https_guard::interstitial_html(&insecure, &allow);
-                    place(tab_id, |p| p.warn(&insecure));
-                    if let Some(tab) = tabs.iter().find(|t| t.id == tab_id) {
-                        if let Some(wv) = tab.webview.get() {
+                    with_view(&tabs, little.as_ref().filter(|l| l.id == tab_id).map(|l| &l.content), tab_id, |wv| {
+                        if over {
+                            place(tab_id, |p| p.covers(&insecure));
+                            let _ = wv.evaluate_script(&https_guard::draw_over(&html));
+                            let _ = proxy.send_event(AppEvent::TabUrlChanged(tab_id, insecure.clone()));
+                        } else {
+                            place(tab_id, |p| p.warn(&insecure));
                             show_html_in_tab(wv, &html);
                         }
-                    } else if let Some(l) = little.as_ref().filter(|l| l.id == tab_id) {
-                        show_html_in_tab(&l.content, &html);
-                    } else {
-                        PEEK.with(|p| {
-                            if let Some(p) = p.borrow().as_ref().filter(|p| p.id == tab_id) {
-                                show_html_in_tab(&p.webview, &html);
-                            }
-                        });
-                    }
+                    });
                 }
             }
 
@@ -8692,31 +8920,7 @@ fn main() -> wry::Result<()> {
                         let p = proxy.clone();
                         let _ = proxy.send_event(AppEvent::ExtensionNotice("Downloading the extension from the store…".into()));
                         rt_handle.spawn(async move {
-                            let res = async {
-                                let bytes = eng.fetch_store_package(&crx_url, 200 * 1024 * 1024).await?;
-                                // Disk work and unpacking off the async workers; a folder of its own per
-                                // install, so two clicks on "Add" never share (or delete) one file.
-                                tokio::task::spawn_blocking(move || -> Result<(std::path::PathBuf, extensions::Meta), String> {
-                                    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-                                    let tmp = extensions::root_dir().join(format!(".download-{stamp}"));
-                                    fs::create_dir_all(&tmp).map_err(|e| format!("Could not save the package: {e}"))?;
-                                    let file = tmp.join(format!("{id}.crx"));
-                                    let saved = fs::write(&file, &bytes).map_err(|e| format!("Could not save the package: {e}"));
-                                    let dir = saved.and_then(|_| extensions::unpack_archive(&file));
-                                    let _ = fs::remove_dir_all(&tmp);
-                                    let dir = dir?;
-                                    match extensions::read_manifest(&dir) {
-                                        Ok(m) => Ok((dir, m)),
-                                        Err(e) => {
-                                            extensions::delete_copy(&dir.to_string_lossy());
-                                            Err(e)
-                                        }
-                                    }
-                                })
-                                .await
-                                .map_err(|e| e.to_string())?
-                            }
-                            .await;
+                            let res = fetch_extension(&eng, store, id, crx_url, true).await;
                             let _ = p.send_event(AppEvent::ExtStoreReady(res));
                         });
                     }
@@ -8745,12 +8949,24 @@ fn main() -> wry::Result<()> {
                         }
                     }
                 } else if let Some(arg) = cmd.strip_prefix("EXT_SET:") {
-                    // EXT_SET:<id>|enable|disable|remove
+                    // EXT_SET:<id>|enable|disable|remove|update
                     if let Some((id, a)) = arg.split_once('|') {
                         let action: Option<&'static str> = match a {
                             "enable" => Some("enable"),
                             "disable" => Some("disable"),
                             "remove" => Some("remove"),
+                            "update" => {
+                                // The user allows what the waiting version asks for.
+                                let mut reg = extensions::load_registry();
+                                if let Some(m) = reg.get_mut(id) {
+                                    if let Some(n) = m.next.as_mut() {
+                                        n.asks.clear();
+                                    }
+                                }
+                                extensions::save_registry(&reg);
+                                ext_refresh(&chrome_wv, proxy.clone());
+                                None
+                            }
                             _ => None,
                         };
                         if let Some(action) = action {

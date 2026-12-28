@@ -474,14 +474,33 @@ pub fn leads_to(host: &str) -> &str {
     }
 }
 
-pub fn page_script(host: &str, injected: &str) -> Option<String> {
-    if injected.trim().is_empty() || host.is_empty() {
+/// A page or an embedded video of YouTube.
+pub fn is_youtube(host: &str) -> bool {
+    ["youtube.com", "youtube-nocookie.com"].iter().any(|y| host.strip_suffix(y).is_some_and(|sub| sub.is_empty() || sub.ends_with('.')))
+}
+
+/// The script that puts `policies` (`$csp` rules) in force on the page `url`; empty without any.
+pub fn list_policy(url: &str, policies: &[String]) -> String {
+    let url = url.split('#').next().unwrap_or("");
+    let (Ok(url), Ok(list)) = (serde_json::to_string(url), serde_json::to_string(policies)) else { return String::new() };
+    if policies.is_empty() {
+        return String::new();
+    }
+    include_str!("../assets/js/list_policy.js").replace("__URL__", &url).replace("__POLICIES__", &list)
+}
+
+/// `policy`: what `list_policy` gave.
+pub fn page_script(host: &str, injected: &str, policy: &str) -> Option<String> {
+    if host.is_empty() || (injected.trim().is_empty() && policy.is_empty()) {
         return None;
     }
     let host_js = serde_json::to_string(host).ok()?;
+    if injected.trim().is_empty() {
+        return Some(PAGE_WRAP.replacen("__HOST__", &host_js, 1).replacen("__CODE__", policy, 1));
+    }
     // Only over uBlock Origin's own implementation, whose helpers it uses.
     let faster = if injected.contains("function replaceFetchResponseFn(") && injected.contains("function trustedReplaceFetchResponse(") { STREAM_REPLACE_JS } else { "" };
     let (head, tail) = PAGE_WRAP.split_once("__CODE__")?;
-    Some(format!("{}{SCRIPTLET_GLOBALS}\n{injected}\n{faster}{tail}", head.replace("__HOST__", &host_js)))
+    Some(format!("{}{policy}{SCRIPTLET_GLOBALS}\n{injected}\n{faster}{tail}", head.replace("__HOST__", &host_js)))
 }
 

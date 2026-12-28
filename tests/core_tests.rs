@@ -276,7 +276,7 @@ fn test_adblock_engine_network_and_cosmetic() {
     assert!(!check("https://tracker.example/t.js", "https://tracker.example/", "script"), "first-party allowed");
     assert!(!check("https://tracker.example/consent.js", "https://site.example/", "script"), "exception honoured");
 
-    let engine = blocker::Engines { fpp: engine, rest: blocker::build_engine(&[]).0 };
+    let engine = blocker::Engines { fpp: engine, rest: blocker::build_engine(&[]).0, disguised: Default::default() };
     let generic = engine.cosmetic("https://other.example/", &["adsbygoogle".into(), "article".into()], &[], true).css;
     assert!(generic.contains(".adsbygoogle{display:none !important}"));
     assert!(!generic.contains(".article"));
@@ -729,14 +729,6 @@ fn extensions_crx_manifest_and_urls() {
     crx3.extend([0u8; 5]);
     crx3.extend(b"PK\x03\x04rest");
     assert_eq!(crx_zip_offset(&crx3), Ok(17));
-    // CRX2: magic, version 2, key length, signature length, key, signature, zip.
-    let mut crx2 = b"Cr24".to_vec();
-    crx2.extend(2u32.to_le_bytes());
-    crx2.extend(2u32.to_le_bytes());
-    crx2.extend(3u32.to_le_bytes());
-    crx2.extend([1u8; 5]);
-    crx2.extend(b"PK\x03\x04");
-    assert_eq!(crx_zip_offset(&crx2), Ok(21));
     assert_eq!(crx_zip_offset(b"PK\x03\x04zip"), Ok(0));
     assert!(crx_zip_offset(b"MZ\x90\x00 not an extension").is_err());
     let mut bad = b"Cr24".to_vec();
@@ -1091,7 +1083,7 @@ fn my_filters_are_cleaned_validated_and_compiled() {
     let (engine, _) = blocker::build_engine(&[blocker::clean_user_text(text)]);
     let req = adblock::request::Request::new("https://ads.example/x.js", "https://site.example/", "script", "GET").unwrap();
     assert!(engine.check_network_request(&req).should_block());
-    let engine = blocker::Engines { fpp: engine, rest: blocker::build_engine(&[]).0 };
+    let engine = blocker::Engines { fpp: engine, rest: blocker::build_engine(&[]).0, disguised: Default::default() };
     assert!(engine.cosmetic("https://news.example/a", &[], &[], true).css.contains(".promo{display:none !important}"));
 }
 
@@ -1171,8 +1163,8 @@ fn extension_locale_must_be_one_plain_name() {
 fn extension_installs_do_not_block_the_window_or_share_a_file() {
     let main = include_str!("../src/main.rs");
     assert!(main.contains("rt_handle.spawn_blocking(move ||"), "local install runs off the window's thread");
-    assert!(main.contains("tokio::task::spawn_blocking(move || -> Result<(std::path::PathBuf, extensions::Meta), String>"), "store install unpacks off the async workers");
-    assert!(main.contains(".download-{stamp}"), "each store install has a folder of its own");
+    assert!(main.contains("tokio::task::spawn_blocking(move || extensions::unpack_store("), "store install unpacks off the async workers");
+    assert!(!main.contains(".download-"), "a store package is unpacked from memory: no file two installs could share");
     assert!(!main.contains("format!(\"{id}.crx\"));\n                                let _ = fs::create_dir_all"), "no shared fixed .crx file in the extensions folder");
     assert!(main.contains("url.starts_with(\"chrome-extension://\")"), "extension pages get no page script (IPC token)");
     assert!(main.contains("pending_picks.remove(&tab_id);\n"), "a picker does not outlive the page");
@@ -1522,7 +1514,7 @@ fn encrypted_dns_settings_are_written_safely() {
 #[test]
 fn scriptlets_get_the_globals_ublock_expects() {
     // v2.49.6 and v2.49.7: `scriptletGlobals` was missing, so request-blocking scriptlets threw.
-    let p = scriptlets::page_script("example.com", "x();").unwrap();
+    let p = scriptlets::page_script("example.com", "x();", "").unwrap();
     assert!(p.find("const scriptletGlobals").unwrap() < p.find("x();").unwrap());
 }
 
@@ -1615,7 +1607,7 @@ example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
     assert!(blocker::scriptlet_code_for(&engine, "https://unrelated.net/").is_empty());
     // Wrapped per site (tests/page/run.py runs the wrapper). Frames get the rules of their own site:
     // a video embedded in another page needs YouTube's.
-    let page = scriptlets::page_script("example.com", &code).unwrap();
+    let page = scriptlets::page_script("example.com", &code, "").unwrap();
     assert!(page.contains("\"example.com\"") && !page.contains("__HOST__") && !page.contains("__CODE__"));
     let main = include_str!("../src/main.rs");
     assert!(main.contains("add_FrameNavigationStarting("));
@@ -1631,7 +1623,7 @@ example.com##+js(trusted-set-cookie, a, b)\nother.org##+js(set, x, true)";
     // A short address is only the way to the site.
     assert_eq!(scriptlets::leads_to("youtu.be"), "www.youtube.com");
     assert_eq!(scriptlets::leads_to("example.com"), "example.com");
-    assert!(scriptlets::page_script("example.com", "  ").is_none());
+    assert!(scriptlets::page_script("example.com", "  ", "").is_none());
     for n in ["set.js", "aopr.js", "acis.js", "nostif.js", "nano-stb.js", "rmnt.js", "jpfr.js", "aeld.js", "nowoif.js"] {
         assert!(scriptlets::names().contains(&n), "{n}");
     }
@@ -1714,9 +1706,12 @@ fn https_only_is_per_tab_and_reaches_peek_and_little() {
     assert!(matches!(g.decide(2, "http://same.example.com/"), Decision::Upgrade(_)));
     let main = include_str!("../src/main.rs");
     let nav = main.split("Event::UserEvent(AppEvent::NavigateTab(tab_id, target)) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::NavigationDone").next().unwrap();
-    assert!(nav.contains("little.as_ref().filter(|l| l.id == tab_id)") && nav.contains("PEEK.with("));
-    let inter = main.split("Event::UserEvent(AppEvent::HttpsInterstitial(tab_id, insecure)) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::DownloadIntercepted").next().unwrap();
-    assert!(inter.contains("show_html_in_tab(&l.content, &html)") && inter.contains("show_html_in_tab(&p.webview, &html)"));
+    let inter = main.split("Event::UserEvent(AppEvent::HttpsInterstitial(tab_id, insecure, over)) => {").nth(1).unwrap().split("Event::UserEvent(AppEvent::DownloadIntercepted").next().unwrap();
+    for part in [nav, inter] {
+        assert!(part.contains("with_view(&tabs, little.as_ref().filter(|l| l.id == tab_id).map(|l| &l.content), tab_id"));
+    }
+    let find = main.split("fn with_view(").nth(1).unwrap().split("\n}\n").next().unwrap();
+    assert!(find.contains("little.or(tabs.iter()") && find.contains("PEEK.with("));
 }
 
 /// SQLite WAL checksum, written independently of the importer for the test.
@@ -2224,12 +2219,12 @@ fn deeply_nested_messages_from_a_page_are_refused_not_fatal() {
 fn plain_text_fetch_rules_are_replaced_while_streaming() {
     let js = include_str!("../assets/js/stream_replace.js");
     let ubo = "function replaceFetchResponseFn(){}\nfunction trustedReplaceFetchResponse(...a){replaceFetchResponseFn(true,...a)}\ntrustedReplaceFetchResponse('\"adSlots\"','\"no_ads\"','player?')";
-    let p = scriptlets::page_script("www.youtube.com", ubo).unwrap();
+    let p = scriptlets::page_script("www.youtube.com", ubo, "").unwrap();
     // After uBlock's declaration: the later one of the same name is the one that runs.
     assert!(p.rfind("function trustedReplaceFetchResponse(").unwrap() > p.find("replaceFetchResponseFn(true,...a)").unwrap());
     assert!(p.contains("new TransformStream(") && js.contains("return replaceFetchResponseFn(true, ...args);"));
     // Without uBlock's helpers it is left out.
-    assert!(!scriptlets::page_script("example.com", "x();").unwrap().contains("TransformStream"));
+    assert!(!scriptlets::page_script("example.com", "x();", "").unwrap().contains("TransformStream"));
 }
 
 #[test]
@@ -3024,6 +3019,14 @@ fn an_empty_page_is_a_new_tab_a_warning_or_what_another_page_writes_there() {
     assert_eq!(w.shown, "http://old.example/");
     w.arrives(5, "https://old.example/"); // the engine's error page
     w.ends(5);
+    w.p.covers("http://old.example/"); // Shunno draws its warning into that page
+    w.tell();
+    assert_eq!(w.shown, "http://old.example/");
+    w.starts(60, false); // "Continue" there replaces it
+    assert_eq!(w.shown, "http://old.example/");
+    w.arrives(60, "http://old.example/home");
+    assert_eq!(w.shown, "http://old.example/home");
+    // The secure address led back to the http one: there is no such page, the warning is one.
     w.p.warn("http://old.example/");
     w.starts(6, true);
     w.arrives(6, "about:blank");
@@ -3218,4 +3221,201 @@ fn a_new_page_does_not_change_the_zoom_of_a_site() {
     let main = include_str!("../src/main.rs");
     let start = main.split("let ns_handler = NavigationStartingEventHandler::create(").nth(1).unwrap().split("add_NavigationStarting(").next().unwrap();
     assert!(start.contains("ns_controller.ZoomFactor(&mut zoom)") && start.contains("ns_controller.SetZoomFactor(zoom)"));
+}
+
+// ---------------------------------------------------------------- v2.57.0
+
+/// tests/fixtures/signed.crx: signed with an RSA key (its id) and an ECDSA key made for this test.
+#[test]
+fn extension_packages_are_checked_as_in_chromium() {
+    use extensions::{check_crx, Proof, Store};
+    #[cfg(windows)]
+    let verify: extensions::Verify = extensions::verify_signature;
+    #[cfg(not(windows))]
+    let verify: extensions::Verify = |kind, key, digest, sig| {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static N: AtomicUsize = AtomicUsize::new(0);
+        let d = std::env::temp_dir().join(format!("shunno-crx-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+        std::fs::create_dir_all(&d).unwrap();
+        for (n, b) in [("key", key), ("digest", &digest[..]), ("sig", sig)] {
+            std::fs::write(d.join(n), b).unwrap();
+        }
+        let mut c = std::process::Command::new("openssl");
+        c.current_dir(&d).args(["pkeyutl", "-verify", "-pubin", "-keyform", "DER", "-inkey", "key", "-in", "digest", "-sigfile", "sig"]);
+        if kind == Proof::Rsa {
+            c.args(["-pkeyopt", "digest:sha256"]);
+        }
+        let ok = c.output().unwrap().status.success();
+        let _ = std::fs::remove_dir_all(&d);
+        ok
+    };
+    let good = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/signed.crx")).unwrap();
+    let s = check_crx(&good, None, verify).unwrap();
+    assert_eq!((s.id.len(), extensions::id_of_key(&s.key)), (32, s.id.clone()));
+    assert!(check_crx(&good, Some(Store::Edge), verify).is_ok());
+    assert!(check_crx(&good, Some(Store::Chrome), verify).unwrap_err().contains("Chrome Web Store"), "not signed by the store");
+    let off = extensions::crx_zip_offset(&good).unwrap();
+    for at in [20, off - 3, off + 40, good.len() - 1] {
+        let mut bad = good.clone();
+        bad[at] ^= 1;
+        assert!(check_crx(&bad, None, verify).is_err(), "byte {at} changed");
+    }
+    // No proof left at all, and only a proof by another key.
+    let mut none = b"Cr24\x03\0\0\0".to_vec();
+    none.extend(24u32.to_le_bytes());
+    none.extend([0x82, 0xf1, 0x04, 18, 0x0a, 16]);
+    none.extend([7u8; 18]);
+    none.extend(&good[off..]);
+    assert!(check_crx(&none, None, verify).is_err());
+    assert!(check_crx(&good[off..], None, verify).is_err(), "a plain archive is not a signed package");
+    assert!(extensions::crx_zip_offset(b"Cr24\x02\0\0\0\x01\0\0\0\x01\0\0\0xxPK\x03\x04").unwrap_err().contains("old kind"));
+}
+
+#[test]
+fn ecdsa_signatures_are_read_strictly() {
+    let mut der = vec![0x30, 0x45, 0x02, 0x21, 0x00];
+    der.extend([0x9a; 32]);
+    der.extend([0x02, 0x20]);
+    der.extend([0x11; 32]);
+    let raw = extensions::ecdsa_raw(&der).unwrap();
+    assert_eq!((raw[0], raw[31], raw[32]), (0x9a, 0x9a, 0x11));
+    assert_eq!(extensions::ecdsa_raw(&[0x30, 0x06, 0x02, 1, 5, 0x02, 1, 6]).map(|r| (r[31], r[63], r[0])), Some((5, 6, 0)));
+    for bad in [&der[..40], &[0x30, 0x03, 0x02, 0x05, 1], &[][..], &[0x30, 0x80, 0, 0]] {
+        assert_eq!(extensions::ecdsa_raw(bad), None);
+    }
+}
+
+#[test]
+fn extensions_ask_their_store_for_updates() {
+    use extensions::{newer, offered_version, store_of, update_is_due, Meta, Store};
+    let id = "ddkjiahejlhfcafbddmgiahcphecmpfh";
+    let xml = |s: &str| format!("<?xml version=\"1.0\"?><gupdate protocol=\"2.0\"><daystart elapsed_days=\"1\"/><app appid=\"{id}\" status=\"ok\"><updatecheck {s}/></app></gupdate>");
+    assert_eq!(offered_version(&xml("codebase=\"https://x/y.crx\" prodversionmin=\"9.9\" size=\"1\" status=\"ok\" version=\"2026.1.2\""), id).as_deref(), Some("2026.1.2"));
+    assert_eq!(offered_version(&xml("version=\"3.1\" status=\"ok\""), id).as_deref(), Some("3.1"));
+    assert_eq!(offered_version(&xml("status=\"noupdate\""), id), None);
+    assert_eq!(offered_version(&xml("status=\"ok\" version=\"1.2<x\""), id), None);
+    assert_eq!(offered_version(&xml("status=\"ok\" version=\"1.2\""), "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"), None);
+    assert!(newer("1.10", "1.9") && newer("1.2.0.1", "1.2") && !newer("1.2.0", "1.2") && !newer("1.1", "1.2"));
+    assert_eq!(store_of(&Meta { store: Some(Store::Edge), store_id: id.into(), ..Meta::default() }), Some((vec![Store::Edge], id.into())));
+    // Installed by an older version: only the folder has the id.
+    let old = Meta { path: format!("C:\\x\\extensions\\{id}-2"), ..Meta::default() };
+    assert_eq!(store_of(&old), Some((vec![Store::Chrome, Store::Edge], id.into())));
+    let own = Meta { path: "C:\\x\\extensions\\my-own".into(), ..Meta::default() };
+    assert!(store_of(&own).is_none() && !update_is_due(&own, 1_000_000));
+    assert!(update_is_due(&old, 1_000_000) && !update_is_due(&Meta { checked: 990_000, ..old }, 1_000_000));
+}
+
+#[test]
+fn an_extension_update_takes_the_place_of_the_old_copy() {
+    use extensions::{apply_updates, asks_for, write_key, Meta, Next};
+    let root = std::env::temp_dir().join(format!("shunno-ext-{}", std::process::id()));
+    let make = |name: &str, manifest: &str| {
+        let d = root.join(name);
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("manifest.json"), manifest).unwrap();
+        d
+    };
+    let old = make("abc", r#"{"name":"E","version":"1.0","permissions":["storage"],"host_permissions":["https://a.example/*"]}"#);
+    let new = make("abc-2", r#"{"name":"E","version":"2.0","permissions":["storage","alarms"],"host_permissions":["https://a.example/*"]}"#);
+    assert!(asks_for(&old, &new).is_empty(), "nothing Chrome would warn about");
+    let more = make("more", r#"{"name":"E","version":"3.0","permissions":["history","https://b.example/*"],"content_scripts":[{"matches":["https://c.example/*"]}]}"#);
+    assert_eq!(asks_for(&old, &more), ["history", "https://b.example/*", "https://c.example/*"]);
+    let everywhere = make("all", r#"{"name":"E","version":"1.0","permissions":["<all_urls>"]}"#);
+    assert_eq!(asks_for(&everywhere, &more), ["history"], "it could already work on every site");
+    let meta = |next: Option<Next>| std::collections::BTreeMap::from([("id".to_string(), Meta { name: "E".into(), version: "1.0".into(), path: old.to_string_lossy().into(), store_id: "s".into(), checked: 7, next, ..Meta::default() })]);
+    let next = |d: &std::path::Path, v: &str, asks: &[&str]| Some(Next { version: v.into(), path: d.to_string_lossy().into(), asks: asks.iter().map(|s| s.to_string()).collect() });
+    let mut reg = meta(next(&more, "3.0", &["history"]));
+    assert_eq!((apply_updates(&mut reg), reg["id"].version.as_str(), reg["id"].next.is_some()), (0, "1.0", true), "waits for the user");
+    let mut reg = meta(next(&new, "2.0", &[]));
+    assert_eq!(apply_updates(&mut reg), 1);
+    let m = &reg["id"];
+    assert_eq!((m.version.as_str(), m.path.as_str(), m.store_id.as_str(), m.checked, m.next.is_none()), ("2.0", old.to_string_lossy().as_ref(), "s", 7, true));
+    assert!(!new.exists() && std::fs::read_to_string(old.join("manifest.json")).unwrap().contains("2.0"));
+    // Its files are gone: the version in use stays.
+    let mut reg = meta(next(&new, "2.0", &[]));
+    assert_eq!((apply_updates(&mut reg), old.join("manifest.json").exists(), reg["id"].next.is_none()), (0, true, true));
+    write_key(&old, Some(b"key")).unwrap();
+    assert!(std::fs::read_to_string(old.join("manifest.json")).unwrap().contains("\"key\": \"a2V5\""));
+    write_key(&old, None).unwrap();
+    assert!(!std::fs::read_to_string(old.join("manifest.json")).unwrap().contains("a2V5"));
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn a_minimised_window_keeps_its_layout() {
+    // Windows makes a minimised window tiny. Pages laid out for that size show up small in the corner
+    // when it comes back.
+    let main = include_str!("../src/main.rs");
+    for f in ["fn layout_webviews(", "fn layout_little("] {
+        let body = main.split(f).nth(1).unwrap();
+        let (guard, size) = (body.find("is_minimized()").unwrap(), body.find("inner_size()").unwrap());
+        assert!(guard < size, "{f}");
+    }
+}
+
+#[test]
+fn address_rules_of_the_first_party_list_are_applied() {
+    use blocker::{Engines, Verdict};
+    let rules = "||tv.example/live/$xhr,removeparam=ads,domain=news.example\n||bad.example^$removeparam=x\n||bad.example/ad^";
+    let (e, _) = Engines::build(&[("||else.example/$removeparam=ads".into(), true)], &[(rules.into(), true)]);
+    let check = |url: &str, kind: &str| e.check(&adblock::request::Request::new(url, "https://news.example/", kind, "GET").unwrap());
+    assert_eq!(check("https://tv.example/live/a.m3u8?q=1&ads=2&z=%20", "xmlhttprequest"), Verdict::Rewrite("https://tv.example/live/a.m3u8?q=1&z=%20".into()));
+    assert_eq!(check("https://tv.example/live/a.m3u8?q=1", "xmlhttprequest"), Verdict::Allow);
+    assert_eq!(check("https://tv.example/live/a.m3u8?ads=2", "image"), Verdict::Allow);
+    assert_eq!(check("https://bad.example/ad?x=1", "script"), Verdict::Block, "blocked is blocked");
+    assert_eq!(check("https://else.example/?ads=1", "xmlhttprequest"), Verdict::Allow, "only that list, as in Brave");
+}
+
+#[test]
+fn page_policies_of_the_lists_reach_their_page_only() {
+    let (e, _) = blocker::Engines::build(&[("||site.example^$csp=worker-src 'none'\n||site.example/a$csp=script-src 'self' *.cdn.example\n||box.example^$csp=sandbox allow-scripts".into(), true)], &[]);
+    let mut got = e.policies("https://site.example/a?b=1#c");
+    got.sort();
+    assert_eq!(got, ["script-src 'self' *.cdn.example", "worker-src 'none'"]);
+    assert_eq!(e.policies("https://site.example/x"), ["worker-src 'none'"]);
+    assert!(e.policies("https://other.example/").is_empty());
+    assert!(e.policies("https://box.example/").is_empty(), "sandbox does nothing in a page");
+    let js = scriptlets::list_policy("https://site.example/a?b=1#c", &got);
+    assert!(js.contains("!== \"https://site.example/a?b=1\"") && js.contains("[\"script-src 'self' *.cdn.example\",\"worker-src 'none'\"]") && !js.contains("__"));
+    assert_eq!(scriptlets::list_policy("https://site.example/", &[]), "");
+    let page = scriptlets::page_script("site.example", "", &js).unwrap();
+    assert!(page.contains("Content-Security-Policy") && !page.contains("scriptletGlobals"));
+}
+
+#[test]
+fn disguised_trackers_are_found_on_their_own_site_only() {
+    use blocker::{Engines, HostSet, Verdict};
+    let mut text = "! Title: test\n".to_string();
+    (0..50).for_each(|i| text.push_str(&format!("||x{i}.other.example^\n")));
+    text.push_str("||metrics.shop.example^\n||shop2.example^\nnot a host rule\n");
+    let set = HostSet::parse(&text);
+    assert_eq!(set.len(), 52);
+    assert!(set.has("metrics.shop.example") && set.has("a.metrics.shop.example") && !set.has("shop.example") && !set.has("trics.shop.example"));
+    let (mut e, _) = Engines::build(&[("@@||metrics.shop.example/needed^".into(), true)], &[]);
+    let check = |e: &Engines, url: &str, page: &str, kind: &str| e.check(&adblock::request::Request::new(url, page, kind, "GET").unwrap());
+    assert_eq!(check(&e, "https://metrics.shop.example/b", "https://www.shop.example/", "script"), Verdict::Allow);
+    e.disguised = set;
+    assert_eq!(check(&e, "https://metrics.shop.example/b", "https://www.shop.example/", "script"), Verdict::Block);
+    assert_eq!(check(&e, "https://metrics.shop.example/needed", "https://www.shop.example/", "script"), Verdict::Allow, "excepted by a list");
+    assert_eq!(check(&e, "https://metrics.shop.example/b", "https://metrics.shop.example/", "script"), Verdict::Allow, "the page itself is there");
+    assert_eq!(check(&e, "https://metrics.shop.example/b", "https://else.example/", "script"), Verdict::Allow, "another site's page");
+    let l = blocker::CATALOG.iter().find(|l| l.id == blocker::DISGUISED).unwrap();
+    assert!(!l.default_on && l.group == "Privacy", "Brave does this only in its Aggressive mode");
+}
+
+#[test]
+fn missing_update_information_is_noticed() {
+    use updater::unheard_days;
+    let day = 86_400;
+    assert_eq!(unheard_days(100 * day, 113 * day), None);
+    assert_eq!(unheard_days(100 * day, 115 * day), Some(15));
+    assert_eq!(unheard_days(0, 115 * day), None, "nothing known yet");
+    assert_eq!(unheard_days(200 * day, 115 * day), None, "the clock was changed");
+}
+
+#[test]
+fn youtube_frames_are_told_apart() {
+    for (host, yes) in [("www.youtube.com", true), ("youtube.com", true), ("www.youtube-nocookie.com", true), ("notyoutube.com", false), ("youtube.com.evil.example", false), ("", false)] {
+        assert_eq!(scriptlets::is_youtube(host), yes, "{host}");
+    }
 }
