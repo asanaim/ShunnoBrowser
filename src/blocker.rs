@@ -305,6 +305,10 @@ pub struct Blocker {
     refreshing: std::sync::atomic::AtomicUsize,
     /// After an update in which something failed: Unix seconds before which none is tried again.
     retry_at: std::sync::atomic::AtomicU64,
+    /// Pages may open: the lists on disk are loaded, or took too long.
+    gate_open: std::sync::atomic::AtomicBool,
+    /// One more with every engine put in use.
+    generation: std::sync::atomic::AtomicU64,
 }
 
 /// Every read, change and write of settings.json goes through here, so two changes at once cannot
@@ -881,34 +885,57 @@ impl Blocker {
     /// Loads the cached engine from disk (fast, no network). Call off the UI thread. A cache built
     /// from other lists or other user rules is recompiled from the lists on disk when they are all
     /// there; otherwise the next refresh downloads what is missing.
-    pub fn load_cache(&self) {
+    /// True: the engine now in use is of other lists or rules than the ones chosen, and can be built
+    /// anew from what is on disk (`rebuild`). That takes seconds, and pages wait for this function.
+    pub fn load_cache(&self) -> bool {
         let settings = load_settings();
         let user = user_rules_text();
         let key_now = build_key(&settings, &user);
         let key_file = fs::read_to_string(filters_dir().join(KEY_FILE)).ok();
         let key_ok = key_file.as_deref().map(str::trim) == Some(key_now.as_str());
         let can_rebuild = self.missing_lists(&settings).is_empty();
-        if !key_ok && can_rebuild {
-            if let Err(e) = self.rebuild() {
-                self.set_status(format!("Built-in list in use: {}", e));
-            }
-            return;
-        }
-        // Up to date, or out of date with a list still to download: the cached engine is used until
-        // the download (is_stale is true then) recompiles.
-        if let Ok(bytes) = fs::read(cache_path()) {
+        let nothing_chosen = settings.effective().is_empty() && rule_lines(&user).next().is_none();
+        if let Ok(bytes) = fs::read(cache_path()).and_then(|b| if nothing_chosen { Err(std::io::ErrorKind::NotFound.into()) } else { Ok(b) }) {
             if let Some(mut engine) = unwrap_cache(&bytes).and_then(Engines::deserialize) {
                 engine.use_resources(&current_resources());
                 engine.disguised = stored_disguised(&settings);
-                if let Ok(mut slot) = self.engine.write() {
-                    *slot = Some(Arc::new(engine));
-                }
+                self.put(Some(engine));
                 self.set_status(self.summary(&settings, None));
-                return;
+                return !key_ok && can_rebuild;
             }
             let _ = fs::remove_file(cache_path());
         }
-        self.set_status("Built-in list (downloading filter lists)".to_string());
+        if can_rebuild {
+            if let Err(e) = self.rebuild() {
+                self.set_status(format!("Built-in list in use: {}", e));
+            }
+        } else {
+            self.set_status("Built-in list (downloading filter lists)".to_string());
+        }
+        false
+    }
+
+    /// Puts an engine in use for every page that opens from now on.
+    pub fn put(&self, engine: Option<Engines>) {
+        if let Ok(mut slot) = self.engine.write() {
+            *slot = engine.map(Arc::new);
+        }
+        self.generation.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Changes when other rules are in use: open tabs then get the new ones for their next page.
+    pub fn generation(&self) -> u64 {
+        self.generation.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    /// Whether pages may open. One that came before the lists are loaded would run without their
+    /// rules, and a site like YouTube then stays that way: it never loads its page again.
+    pub fn ready(&self) -> bool {
+        self.gate_open.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
+    pub fn open_gate(&self) {
+        self.gate_open.store(true, std::sync::atomic::Ordering::SeqCst);
     }
 
     fn missing_lists(&self, settings: &FilterSettings) -> Vec<&'static ListInfo> {
@@ -969,9 +996,7 @@ impl Blocker {
         }
         if fpp.is_empty() && rest.is_empty() && disguised.len() == 0 {
             // Nothing chosen: block nothing beyond the small built-in matcher.
-            if let Ok(mut slot) = self.engine.write() {
-                *slot = None;
-            }
+            self.put(None);
             let _ = fs::remove_file(cache_path());
             let _ = fs::remove_file(filters_dir().join(KEY_FILE));
             self.set_status("No filter lists chosen (built-in list in use)".to_string());
@@ -987,9 +1012,7 @@ impl Blocker {
         engine.use_resources(&current_resources());
         let rules = rules + disguised.len();
         engine.disguised = disguised;
-        if let Ok(mut slot) = self.engine.write() {
-            *slot = Some(Arc::new(engine));
-        }
+        self.put(Some(engine));
         self.set_status(self.summary(&settings, Some(rules)));
         remove_unused_files(&settings);
         Ok(rules)

@@ -1,4 +1,4 @@
-# Shunno Browser: architecture (`v2.59.0`)
+# Shunno Browser: architecture (`v2.59.1`)
 
 ## 1. Process and window model
 - **Window and event loop (`tao`):** a native Win32 window with two kinds of child web views (`wry`, Edge WebView2): the toolbar (`chrome_wv`) and one per loaded tab (`BrowserTab.webview`). One thread owns them all; whatever takes time runs on `tokio` workers and comes back as an `AppEvent`.
@@ -17,7 +17,7 @@
 - WebView2 missing or not starting: a Windows message says what to do.
 
 ## 3. How a page is opened
-1. `open_page`, or a new tab's `Then::Open` / `Then::Become`, asks `with_scriptlets` to put the filter lists' scriptlets for the site in the tab. That takes WebView2 5 to 80 ms; the page is opened when it is done. A link to another site announces it when the mouse button goes down (`PREPARE:`).
+1. `open_page`, or a new tab's `Then::Open` / `Then::Become`, asks `with_scriptlets` to put the filter lists' scriptlets for the site in the tab. That takes WebView2 5 to 80 ms; the page is opened when it is done. At the start both wait for the filter lists (`Blocker::ready`, at most 5 s), which are loaded on a thread of their own before the window is made. A link to another site announces it when the mouse button goes down (`PREPARE:`).
 2. `NavigationStarting`: HTTPS only, the site's settings (`SitePolicy`), which requests are looked at (`NetFilters`), scriptlets of the last site out.
 3. `WebResourceRequested`: `Blocker::verdict` lets a request go, blocks it, answers with the stand-in the rule names, or sends it to a cleaned address (`$removeparam`). A frame's request waits for its site's scriptlets (`hold_frame`).
 4. At document start `content_guard.js` asks for the page's hiding rules (`COSMETIC:`) and gets a style sheet, plus the rules a style sheet cannot express. Frames get their hiding rules from the host (`hide_in_frames`, `frame_hide.js`). `$csp` rules travel with the site's scriptlets (`list_policy.js`).

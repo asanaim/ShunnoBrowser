@@ -466,6 +466,17 @@ const STREAM_REPLACE_JS: &str = include_str!("../assets/js/stream_replace.js");
 /// site's rules) and the empty frames they make, which have the origin of the page that made them.
 const PAGE_WRAP: &str = include_str!("../assets/js/scriptlet_page.js");
 
+/// Tells whether two scripts of a page hold the same scriptlets, in whatever order: the engine keeps
+/// them in a set and gives them in another order every time.
+pub fn signature(code: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut lines: Vec<&str> = code.lines().collect();
+    lines.sort_unstable();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    lines.hash(&mut h);
+    h.finish()
+}
+
 /// The site a page of `host` will be on: short addresses of YouTube only lead there.
 pub fn leads_to(host: &str) -> &str {
     match host {

@@ -1,3 +1,9 @@
+## v2.59.1
+
+### Fixed
+- YouTube showed ads when its tab was one of those opened again at the start: the page came before the filter lists were loaded and then stayed without their rules, for every video until it was opened anew. Pages now wait for the lists, which are loaded first of all, beside the window. That takes about a tenth of a second and does not delay the start.
+- The rules of a site were taken out and put in again at every page, although nothing had changed. After an update of the lists, open tabs get the new rules at once.
+
 ## v2.59.0
 
 ### Changed
