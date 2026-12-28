@@ -64,7 +64,7 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 
 ## Privacy
 
-Shunno sends no usage data. It contacts GitHub for updates and scriptlets, the filter list publishers for lists, and the publishers of FFmpeg and yt-dlp when those are first needed. WebView2 is a Microsoft component with its own [privacy statement](https://www.microsoft.com/privacy/privacystatement). Data is stored in `%LOCALAPPDATA%\ShunnoBrowser`; delete that folder to remove everything.
+Shunno sends no usage data. It contacts GitHub for updates and scriptlets, the filter list publishers for lists, and the publishers of FFmpeg and yt-dlp when those are first needed. If you added extensions from the Chrome Web Store or Edge Add-ons, it asks that store for newer versions once a day. Translation sends the page address or the selected text to Google, only when you ask for it. WebView2 is a Microsoft component with its own [privacy statement](https://www.microsoft.com/privacy/privacystatement). Data is stored in `%LOCALAPPDATA%\ShunnoBrowser`; delete that folder to remove everything.
 
 ## Build from source
 
