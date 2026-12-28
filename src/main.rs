@@ -455,6 +455,8 @@ fn main() -> wry::Result<()> {
     if little::hand_off_to_running_instance(start_url.as_deref()) {
         return Ok(());
     }
+    // Before anything slow, and beside it: no page opens until the filter lists are loaded.
+    let lists = std::thread::spawn(|| blocker::global().load_cache());
 
     // Store WebView2 user profile cleanly inside %LOCALAPPDATA%\ShunnoBrowser\WebView2
     // so ShunnoBrowser.exe stays 100% standalone with zero folder beside the executable.
@@ -794,7 +796,17 @@ fn main() -> wry::Result<()> {
     {
         let px = proxy.clone();
         rt_handle.spawn(async move {
-            let _ = tokio::task::spawn_blocking(|| blocker::global().load_cache()).await;
+            let mut loading = tokio::task::spawn_blocking(move || lists.join().unwrap_or(false));
+            let in_time = tokio::time::timeout(LISTS_WAIT, &mut loading).await;
+            blocker::global().open_gate();
+            let _ = px.send_event(AppEvent::RefreshChrome);
+            let outdated = match in_time {
+                Ok(r) => r,
+                Err(_) => loading.await,
+            };
+            if outdated.unwrap_or(false) {
+                let _ = tokio::task::spawn_blocking(|| blocker::global().rebuild()).await;
+            }
             let _ = px.send_event(AppEvent::RefreshChrome);
             loop {
                 if let Some(what) = blocker::global().due() {
@@ -1933,6 +1945,12 @@ fn main() -> wry::Result<()> {
             }
 
             Event::UserEvent(AppEvent::RefreshChrome) => {
+                #[cfg(windows)]
+                {
+                    open_waiting_pages();
+                    let views = tabs.iter().chain(parked.iter().flat_map(|p| p.tabs.iter())).filter_map(|t| Some((t.id, t.webview.get()?)));
+                    renew_scriptlets(views);
+                }
                 let active_now = engine
                     .tasks
                     .lock()

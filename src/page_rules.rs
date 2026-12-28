@@ -220,16 +220,59 @@ pub(crate) fn hide_in_frames(core: &webview2_com::Microsoft::Web::WebView2::Win3
     let _ = unsafe { core4.add_FrameCreated(&made, &mut token) };
 }
 
+#[cfg(windows)]
+type WaitingPage = (webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, usize, String, Box<dyn FnOnce()>);
+
+#[cfg(windows)]
+thread_local! {
+    /// Pages asked for before the filter lists were loaded (the tabs of last time).
+    static WAITING_PAGES: std::cell::RefCell<Vec<WaitingPage>> = const { std::cell::RefCell::new(Vec::new()) };
+    static RENEWED_FOR: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Pages wait no longer than this for the filter lists.
+pub(crate) const LISTS_WAIT: Duration = Duration::from_secs(5);
+
+/// The filter lists are loaded: opens what waited for them.
+#[cfg(windows)]
+pub(crate) fn open_waiting_pages() {
+    if blocker::global().ready() {
+        let waiting = WAITING_PAGES.with(|w| std::mem::take(&mut *w.borrow_mut()));
+        waiting.into_iter().for_each(|(core, tab_id, url, then)| with_scriptlets(&core, tab_id, &url, then));
+    }
+}
+
+/// Other rules are in use since the last call: the open tabs get those of the site they are on now.
+/// Asked for only when a page is loaded again, they came a moment after it had begun.
+#[cfg(windows)]
+pub(crate) fn renew_scriptlets<'a>(views: impl Iterator<Item = (usize, &'a WebView)>) {
+    use wry::WebViewExtWindows;
+    let now = blocker::global().generation();
+    if !blocker::global().ready() || RENEWED_FOR.with(|r| r.replace(now)) == now {
+        return;
+    }
+    for (tab_id, view) in views {
+        let Ok(core) = (unsafe { view.controller().CoreWebView2() }) else { continue };
+        let mut p = windows::core::PWSTR::null();
+        if unsafe { core.Source(&mut p) }.is_ok() {
+            with_scriptlets(&core, tab_id, &webview2_com::take_pwstr(p), || {});
+        }
+    }
+}
+
 /// Runs `then` when the scriptlets of the site of `url` are in place in the tab: at once if they are,
 /// or if the site has none. A page that comes before its scriptlets runs without them.
 #[cfg(windows)]
 pub(crate) fn with_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, tab_id: usize, url: &str, then: impl FnOnce() + 'static) {
-    use std::hash::{Hash, Hasher};
     use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
     static SEQ: AtomicUsize = AtomicUsize::new(1);
     let named = extract_host(url);
     let host = scriptlets::leads_to(&named);
     let on = url.starts_with("http") && state::site_policy_for(host).adblock;
+    if on && !blocker::global().ready() {
+        WAITING_PAGES.with(|w| w.borrow_mut().push((core.clone(), tab_id, url.to_string(), Box::new(then))));
+        return;
+    }
     let site = if host == named { url.to_string() } else { format!("https://{host}/") };
     let code = if on {
         let policy = scriptlets::list_policy(&site, &blocker::global().policies_for(&site));
@@ -241,9 +284,7 @@ pub(crate) fn with_scriptlets(core: &webview2_com::Microsoft::Web::WebView2::Win
         drop_scriptlets(core, tab_id, |h| h == host);
         return then();
     };
-    let mut h = std::collections::hash_map::DefaultHasher::new();
-    code.hash(&mut h);
-    let hash = h.finish();
+    let hash = scriptlets::signature(&code);
     let mut then: Option<Box<dyn FnOnce()>> = Some(Box::new(then));
     let there = SCRIPTLETS.with(|m| {
         let mut m = m.borrow_mut();

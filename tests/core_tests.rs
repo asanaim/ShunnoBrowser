@@ -3535,3 +3535,36 @@ fn the_toolbar_offers_the_languages_shunno_knows() {
         assert!(list.contains(&format!("['{code}', '{name}']")), "{code}");
     }
 }
+
+/// A page opened at the start (the tabs of last time) used to come before the filter lists were
+/// loaded, and then ran without any of their rules until it was opened anew: ads on YouTube.
+#[test]
+fn no_page_opens_before_the_filter_lists_are_loaded() {
+    let b = blocker::Blocker::default();
+    assert!(!b.ready() && b.generation() == 0, "nothing is loaded yet");
+    let list = "www.youtube.com##+js(set-constant, ytInitialPlayerResponse.adPlacements, undefined)".to_string();
+    let (engine, _) = blocker::Engines::build(&[(list, true)], &[]);
+    b.put(Some(engine));
+    assert_eq!(b.generation(), 1, "open tabs learn that there are other rules");
+    assert!(!b.ready(), "the gate opens once, by itself, when loading has ended or takes too long");
+    b.open_gate();
+    assert!(b.ready());
+    let src = app_source();
+    let at = |s: &str| src.find(s).unwrap_or_else(|| panic!("{s}"));
+    // Loading begins before the window and the web engine do, and a page asked for earlier waits.
+    assert!(at("std::thread::spawn(|| blocker::global().load_cache())") < at("EventLoopBuilder::<AppEvent>::with_user_event()"));
+    assert!(src.contains("if on && !blocker::global().ready() {"));
+    assert!(src.contains("renew_scriptlets("));
+}
+
+/// The engine gives a page's scriptlets in another order every time. Taken for new ones, they were
+/// removed and installed again just as the page began.
+#[test]
+fn scriptlets_in_another_order_are_the_same_scriptlets() {
+    let a = "head\ntry {\na(1)\n} catch (e) {}\ntry {\nb(2)\n} catch (e) {}\n";
+    let b = "head\ntry {\nb(2)\n} catch (e) {}\ntry {\na(1)\n} catch (e) {}\n";
+    assert_eq!(scriptlets::signature(a), scriptlets::signature(b));
+    assert_ne!(scriptlets::signature(a), scriptlets::signature(&a.replace("a(1)", "a(3)")));
+    assert_ne!(scriptlets::signature(a), scriptlets::signature("head\ntry {\na(1)\n} catch (e) {}\n"));
+    assert!(app_source().contains("let hash = scriptlets::signature(&code);"));
+}
