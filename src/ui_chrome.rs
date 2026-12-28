@@ -2499,7 +2499,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   }
   function runUpdate() {
     const k = (lastState && lastState.update_kind) || '';
-    send(k === 'ready' ? 'RESTART_FOR_UPDATE' : k === 'available' ? 'OPEN_RELEASES' : 'CHECK_UPDATES');
+    send(k === 'ready' ? 'RESTART_FOR_UPDATE' : k === 'available' || k === 'silent' ? 'OPEN_RELEASES' : 'CHECK_UPDATES');
   }
 
   function closeDrawer() {
@@ -3719,7 +3719,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
         <div class="tx">
           <div class="nm" title="${escapeHtml(e.name)}">${escapeHtml(e.name)}${e.version ? ` <span class="ds" style="display:inline">${escapeHtml(e.version)}</span>` : ''}</div>
           ${e.description ? `<div class="ds" title="${escapeHtml(e.description)}">${escapeHtml(e.description)}</div>` : ''}
+          ${e.next ? `<div class="ds" style="white-space:normal">${e.asks.length
+              ? `Version ${escapeHtml(e.next)} also asks for: ${escapeHtml(e.asks.slice(0, 8).join(', '))}${e.asks.length > 8 ? ' and more' : ''}.`
+              : `Version ${escapeHtml(e.next)} is ready and is used from the next start.`}</div>` : ''}
           <div class="acts">
+            ${e.next && e.asks.length ? `<button onclick="send('EXT_SET:${encodeAttr(e.id)}|update')">Allow and Update</button>` : ''}
             ${e.popup && e.enabled ? `<button onclick="send('EXT_OPEN:${encodeAttr(e.id)}|popup')">Open</button>` : ''}
             ${e.options && e.enabled ? `<button onclick="send('EXT_OPEN:${encodeAttr(e.id)}|options')">Settings</button>` : ''}
             <button class="rm" onclick="extRemove('${encodeAttr(e.id)}')">Remove</button>
@@ -3746,7 +3750,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
   function storeAdd() {
     const url = document.getElementById('store-add').dataset.url;
     if (!url) return;
-    const installed = (lastState.extensions || []).some(e => e.id === storeExtension(url));
+    const installed = (lastState.extensions || []).some(e => e.id === storeExtension(url) || e.store_id === storeExtension(url));
     if (installed) { askNotice('Already added', 'This extension is already in Shunno. Manage it from the Extensions panel.'); return; }
     askConfirm('Add this extension to Shunno?', 'Shunno downloads it from the store and installs it. It can read and change the sites it lists in its permissions.', 'Add Extension', false)
       .then(ok => { if (ok) send('EXT_STORE:' + url); });
@@ -3925,14 +3929,14 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     document.getElementById('version-badge').textContent = state.version || '';
     {
       const k = state.update_kind || '';
-      const due = k === 'ready' || k === 'available';
+      const due = k === 'ready' || k === 'available' || k === 'silent';
       const upBtn = document.getElementById('btn-update');
-      upBtn.textContent = k === 'ready' ? 'Restart to Update' : k === 'available' ? 'Get Update' : 'Check Now';
+      upBtn.textContent = k === 'ready' ? 'Restart to Update' : k === 'available' ? 'Get Update' : k === 'silent' ? 'Release Page' : 'Check Now';
       upBtn.className = due ? 'sb pri' : 'sb';
       upBtn.onclick = runUpdate;
       document.getElementById('update-label').textContent = state.update_label || (k === 'uptodate' ? 'Up to date' : k === 'failed' ? 'The last check failed' : '');
       document.getElementById('menu-update').style.display = due ? '' : 'none';
-      document.getElementById('menu-update-t').textContent = k === 'ready' ? 'Restart to Update' : 'Update Available';
+      document.getElementById('menu-update-t').textContent = k === 'ready' ? 'Restart to Update' : k === 'silent' ? 'No News About Updates' : 'Update Available';
     }
     document.body.classList.toggle('fullscreen', !!state.is_fullscreen);
     if (!state.is_fullscreen) document.getElementById('fs-note').classList.remove('on');

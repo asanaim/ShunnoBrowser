@@ -1,4 +1,4 @@
-# Shunno Browser: architecture (`v2.56.0`)
+# Shunno Browser: architecture (`v2.57.0`)
 
 ## 1. Process and window model
 - **Window and event loop (`tao`):** a native Win32 window with two kinds of child web views (`wry`, Edge WebView2): the toolbar (`chrome_wv`) and one per loaded tab (`BrowserTab.webview`). One thread owns them all; whatever takes time runs on `tokio` workers and comes back as an `AppEvent`.
@@ -19,8 +19,8 @@
 ## 3. How a page is opened
 1. `open_page`, or a new tab's `Then::Open` / `Then::Become`, asks `with_scriptlets` to put the filter lists' scriptlets for the site in the tab. That takes WebView2 5 to 80 ms; the page is opened when it is done. A link to another site announces it when the mouse button goes down (`PREPARE:`).
 2. `NavigationStarting`: HTTPS only, the site's settings (`SitePolicy`), which requests are looked at (`NetFilters`), scriptlets of the last site out.
-3. `WebResourceRequested`: `Blocker::verdict` lets a request go, blocks it, or answers with the stand-in the rule names. A frame's request waits for its site's scriptlets (`hold_frame`).
-4. At document start `content_guard.js` asks for the page's hiding rules (`COSMETIC:`) and gets a style sheet, plus the rules a style sheet cannot express.
+3. `WebResourceRequested`: `Blocker::verdict` lets a request go, blocks it, answers with the stand-in the rule names, or sends it to a cleaned address (`$removeparam`). A frame's request waits for its site's scriptlets (`hold_frame`).
+4. At document start `content_guard.js` asks for the page's hiding rules (`COSMETIC:`) and gets a style sheet, plus the rules a style sheet cannot express. Frames get their hiding rules from the host (`hide_in_frames`, `frame_hide.js`). `$csp` rules travel with the site's scriptlets (`list_policy.js`).
 5. `NewWindowRequested`: `permissions::popup_rule` decides; an allowed window becomes a tab and stays connected to its opener (`SetNewWindow`).
 
 The address a tab shows is `state::Place`, fed by `NavigationStarting`, `SourceChanged`, `ContentLoading` and `NavigationCompleted`. Messages of the page script arrive through `listen_to_page`, not through `wry`, whose handler ends the program on addresses such as `blob:` and `file:///`.
@@ -29,10 +29,10 @@ The address a tab shows is `state::Place`, fed by `NavigationStarting`, `SourceC
 - `src/main.rs`: event loop, tabs, windows, WebView2 events, the two message routers (toolbar, pages).
 - `src/state.rs`: settings, site policies, bookmarks, history, session, profiles; JSON in `%LOCALAPPDATA%\ShunnoBrowser\`, written through a temporary file.
 - `src/sanitizer.rs`: what typed text means (address or search, public suffix list), tracking parameters, AMP, which addresses are public.
-- `src/blocker.rs`: Brave's `adblock` engine, two of them as in Brave (lists with first party protection, all others). List catalog and conditions (`!#if`), downloads (compressed, only what changed; YouTube's lists every 8 hours, all daily), cache of the compiled engines with a build key.
+- `src/blocker.rs`: Brave's `adblock` engine, two of them as in Brave (lists with first party protection, all others). List catalog and conditions (`!#if`), downloads (compressed, only what changed; YouTube's lists every 8 hours, all daily), cache of the compiled engines with a build key. Disguised trackers are a set of hashes beside the engines (`HostSet`).
 - `src/scriptlets.rs`: the wrapper around a site's scriptlets and Shunno's own small set, used until the published resources are there.
 - `src/downloader.rs`: segmented HTTP downloads, HLS and DASH through FFmpeg, yt-dlp, queue, helper tools.
-- `src/passwords.rs`, `src/permissions.rs`, `src/https_guard.rs`, `src/secure_dns.rs`, `src/extensions.rs`, `src/importer.rs`, `src/updater.rs`, `src/userscripts.rs`, `src/little.rs` (Little Shunno, one instance per profile, default browser).
+- `src/passwords.rs`, `src/permissions.rs`, `src/https_guard.rs`, `src/secure_dns.rs`, `src/extensions.rs` (packages, their signatures, updates that take their place at the next start), `src/importer.rs`, `src/updater.rs`, `src/userscripts.rs`, `src/little.rs` (Little Shunno, one instance per profile, default browser).
 - `src/ui_chrome.rs`: the toolbar page, one HTML document. `src/bin/sign_update.rs`: signer used by CI.
 - `assets/js/content_guard.js`: the page script (hiding rules, download button, password menu, find, element picker, Peek). `scriptlet_page.js`, `stream_replace.js`, `reader.js`, `tab_*.js`, `offline_page.js`: see their first lines.
 

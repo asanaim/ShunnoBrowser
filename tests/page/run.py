@@ -453,6 +453,26 @@ def rules_by_text_by_ancestor_and_with_an_action_are_applied(b):
 
 
 @test
+def page_policies_of_the_lists_are_in_force_from_the_head_on(b):
+    """`$csp` rules (assets/js/list_policy.js), on their page only."""
+    js = open(os.path.join(ROOT, "assets", "js", "list_policy.js"), encoding="utf8").read()
+    js = js.replace("__URL__", '"https://site.example/a?b=1"').replace("__POLICIES__", json.dumps(["script-src 'self' 'unsafe-inline'", "worker-src 'none'"]))
+    p = b.new_page()
+    p.add_init_script(js)
+    html = """<!doctype html><html><head><title>x</title><script>window.got=[];document.addEventListener('securitypolicyviolation',e=>got.push(e.effectiveDirective))</script>
+<script src="https://other.example/x.js"></script></head><body><script>window.inline=1;try{new Worker('/w.js')}catch(e){}</script></body></html>"""
+    p.route("**/*", lambda r: r.fulfill(body="window.other=1", content_type="text/javascript") if r.request.url.endswith(".js") else r.fulfill(body=html, content_type="text/html"))
+    p.goto("https://site.example/a?b=1")
+    p.wait_for_timeout(200)
+    got = p.evaluate("[!!window.other, window.inline, got.sort(), document.querySelectorAll('meta').length]")
+    assert got == [False, 1, ["script-src-elem", "worker-src"], 0], got
+    p.goto("https://site.example/a?b=2")
+    p.wait_for_timeout(200)
+    assert p.evaluate("[window.other, got]") == [1, []]
+    p.close()
+
+
+@test
 def scriptlets_run_in_every_frame_of_their_site(b):
     """An embedded player gets its own site's scriptlets, and an empty frame has the origin of its page:
     without them there, a page could fetch untouched functions from it."""
@@ -802,7 +822,7 @@ def nothing_a_site_names_runs_in_the_toolbar(b):
             "filters": {"lists": [{"id": bad, "name": bad, "group": bad, "on": True, "have": False, "included_in": bad}], "auto_update": True, "interval_days": 4, "user_rules": 1,
                         "user_count": 1, "status": bad, "notice": bad, "busy": False},
             "passwords": [{"id": 1, "origin": bad, "username": bad}], "permissions": [{"origin": bad, "kind": bad, "label": bad, "icon": bad, "decision": "allow"}],
-            "extensions": [{"id": bad, "name": bad, "enabled": True, "version": bad, "description": bad, "icon": bad, "popup": True, "options": True}],
+            "extensions": [{"id": bad, "name": bad, "enabled": True, "version": bad, "description": bad, "icon": bad, "popup": True, "options": True, "next": bad, "asks": [bad]}],
             "tab_groups": [{"id": 1, "name": bad, "color": bad, "collapsed": False}], "other_windows": [{"key": 2, "title": bad}],
             "import_sources": [{"browser": bad, "profile": bad, "has_bookmarks": True, "has_history": True}], "adblock_status": bad, "menu_note": bad, "update_label": bad,
             "update_kind": "available", "ffmpeg_status": bad, "ytdlp_status": bad, "pw_status": bad, "pw_csv_pending": True, "import_status": bad, "ext_notice": bad,

@@ -1,6 +1,6 @@
 # Shunno Browser: security and privacy
 
-State: v2.56.0. What is protected, how, and what is not.
+State: v2.57.0. What is protected, how, and what is not.
 
 ## Reporting a problem
 
@@ -59,7 +59,8 @@ The page's world is the page's: a script of the site can change any function the
 ## User scripts and extensions
 
 * User scripts run only after the user has approved the SHA-256 of their text.
-* Extensions are unpacked with size limits into Shunno's folder. Those from the store come over TLS from Google's servers; the signature of a local `.crx` is not checked, and **extensions are not updated by themselves**: remove and add them again for a newer version.
+* Extensions are unpacked with size limits into Shunno's folder. Every `.crx` is checked as Chromium does it (CRX3): all signatures in it must be right, and one must be by the key its id is made from. A package from the Chrome Web Store must carry the store's own signature and the id that was asked for. Packages of the old kind (version 2) are refused. A `.zip` or a folder has no signature; it is your own choice.
+* Extensions from a store are looked up there once a day. A newer version is checked in the same way and takes its place at the next start. If it asks for more than the one in use, it waits until you allow that in the Extensions panel. Extensions added from a file or folder are not updated.
 
 ## What stays on the PC
 
@@ -68,11 +69,11 @@ The page's world is the page's: a script of the site can change any function the
 ## Known limits
 
 * The EXE is not code signed; SmartScreen warns about new downloads of it.
-* The engine is WebView2: its security depends on Microsoft's updates, and Shunno cannot do what it offers no interface for. Not possible or not done: CNAME uncloaking, `$replace`, `$csp` and `$removeparam` rules, hiding rules inside frames.
+* The engine is WebView2: its security depends on Microsoft's updates, and Shunno cannot do what it offers no interface for. Not done: `$replace` rules (Brave does not support them either). `$csp` rules are put into the page's head, where the directive `sandbox` has no effect. In frames inside frames, and for rules by text or ancestor in any frame, nothing is hidden. Trackers behind a name of the site itself (CNAME) are known from a list only, which is off by default.
 * A program running as the same Windows user can read everything above.
-* An attacker who can withhold the update manifest can keep a copy from learning about an update.
+* An attacker who can withhold the update manifest can keep a copy from learning about an update. After 14 days without one Shunno says so.
 * One maintainer; no independent audit.
 
 ## Dependencies
 
-`cargo audit` on 27 December 2026: no known vulnerability in the 386 crates of `Cargo.lock`, about 200 of which are in the EXE or its build on Windows. Of its seven notes one concerns the EXE: `instant` (through `tao`) is no longer maintained. The others (`fxhash`, `proc-macro-error`, `glib`, `field-offset`, `rand` 0.7, the X11 part of `tao`) are not used on Windows.
+`cargo audit` on 28 December 2026: no known vulnerability in the 386 crates of `Cargo.lock`, about 200 of which are in the EXE or its build on Windows. Of its seven notes one concerns the EXE: `instant` (through `tao`) is no longer maintained. The others (`fxhash`, `proc-macro-error`, `glib`, `field-offset`, `rand` 0.7, the X11 part of `tao`) are not used on Windows.

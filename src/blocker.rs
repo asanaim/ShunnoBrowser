@@ -92,6 +92,7 @@ pub const CATALOG: &[ListInfo] = &[
     ListInfo { id: "peter-lowe", name: "Peter Lowe\u{2019}s Ad and tracking server list", group: "Ads", urls: &["https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext"], default_on: false, trusted: false, fpp: false },
     ListInfo { id: "easyprivacy", name: "EasyPrivacy", group: "Privacy", urls: &["https://easylist.to/easylist/easyprivacy.txt"], default_on: false, trusted: false, fpp: true },
     ListInfo { id: "ubo-privacy", name: "uBlock filters: Privacy", group: "Privacy", urls: &["https://ublockorigin.github.io/uAssets/filters/privacy.txt"], default_on: false, trusted: true, fpp: true },
+    ListInfo { id: DISGUISED, name: "AdGuard: trackers disguised as part of the site", group: "Privacy", urls: &["https://raw.githubusercontent.com/AdguardTeam/cname-trackers/master/data/combined_disguised_trackers.txt"], default_on: false, trusted: false, fpp: false },
     ListInfo { id: "ubo-badware", name: "uBlock filters: Badware risks", group: "Security", urls: &["https://ublockorigin.github.io/uAssets/filters/badware.txt"], default_on: false, trusted: true, fpp: true },
     ListInfo { id: "cookies", name: "EasyList Cookie List", group: "Annoyances", urls: &["https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"], default_on: false, trusted: false, fpp: false },
     ListInfo { id: "social", name: "Fanboy\u{2019}s Social Blocking List", group: "Annoyances", urls: &["https://easylist.to/easylist/fanboy-social.txt"], default_on: false, trusted: false, fpp: false },
@@ -568,6 +569,46 @@ pub enum Verdict {
     Block,
     /// Blocked, with a stand-in (type, content) that keeps the site working.
     Replace(String, Vec<u8>),
+    /// Goes to this address instead (`$removeparam`).
+    Rewrite(String),
+}
+
+/// The list of trackers that hide behind a name of the page's own site (a CNAME record).
+pub const DISGUISED: &str = "adguard-cname";
+
+/// Host names, kept as sorted hashes: 300 000 of them take 2.4 MB.
+#[derive(Default)]
+pub struct HostSet(Vec<u64>);
+
+impl HostSet {
+    fn hash(host: &str) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        host.hash(&mut h);
+        h.finish()
+    }
+    /// From the lines `||host^` of a list.
+    pub fn parse(text: &str) -> HostSet {
+        let mut v: Vec<u64> = text.lines().filter_map(|l| l.trim().strip_prefix("||")?.strip_suffix('^')).filter(|h| !h.is_empty() && !h.contains(['/', '*', '^'])).map(HostSet::hash).collect();
+        v.sort_unstable();
+        v.dedup();
+        v.shrink_to_fit();
+        HostSet(v)
+    }
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+    /// `host` or a domain above it is in the list.
+    pub fn has(&self, host: &str) -> bool {
+        let mut rest = Some(host);
+        while let Some(h) = rest.filter(|h| h.contains('.')) {
+            if self.0.binary_search(&HostSet::hash(h)).is_ok() {
+                return true;
+            }
+            rest = h.split_once('.').map(|(_, up)| up);
+        }
+        false
+    }
 }
 
 /// `data:<type>;base64,<content>`, as adblock-rust gives a stand-in.
@@ -584,13 +625,14 @@ pub struct Engines {
     pub fpp: Engine,
     /// Every other list and "My filters".
     pub rest: Engine,
+    pub disguised: HostSet,
 }
 
 impl Engines {
     pub fn build(fpp: &[(String, bool)], rest: &[(String, bool)]) -> (Engines, usize) {
         let (a, n1) = build_one(fpp);
         let (b, n2) = build_one(rest);
-        (Engines { fpp: a, rest: b }, n1 + n2)
+        (Engines { fpp: a, rest: b, disguised: HostSet::default() }, n1 + n2)
     }
     /// Cache body: 8 byte little endian length of the first engine, then both engines.
     pub fn serialize(&self) -> Vec<u8> {
@@ -608,7 +650,7 @@ impl Engines {
         let b = body.get(8 + n..)?;
         let mut fpp = Engine::default();
         let mut rest = Engine::default();
-        (fpp.deserialize(a).is_ok() && rest.deserialize(b).is_ok()).then_some(Engines { fpp, rest })
+        (fpp.deserialize(a).is_ok() && rest.deserialize(b).is_ok()).then_some(Engines { fpp, rest, disguised: HostSet::default() })
     }
     pub fn use_resources(&mut self, res: &[adblock::resources::Resource]) {
         self.fpp.use_resources(res.iter().cloned());
@@ -617,21 +659,33 @@ impl Engines {
     /// Both engines together, as in Brave (AdBlockEngineWrapper::ShouldStartRequest). In its Standard
     /// mode the `fpp` lists do not block what comes from the page's own site. An exception counts
     /// for both, whichever has it, unless a rule is marked `$important`.
+    ///
+    /// Address rules count from the `rest` lists only: Brave has them in its first party list alone,
+    /// for the video streams of some TV stations.
     pub fn check(&self, req: &Request) -> Verdict {
         let a = self.fpp.check_network_request_subset(req, false, true);
         let (matched, excepted) = (req.is_third_party && a.filter.is_some(), a.exception.is_some());
         let mut redirect = a.redirect.filter(|_| req.is_third_party);
         let mut blocked = req.is_third_party && a.important;
+        let mut rewritten = None;
         if !blocked {
             let b = self.rest.check_network_request_subset(req, matched || excepted, !excepted);
             let hit = matched || (b.filter.is_some() && !excepted);
             blocked = b.important || (hit && !excepted && b.exception.is_none());
             redirect = b.redirect.or(redirect);
+            rewritten = b.rewritten_url;
+            blocked |= !excepted && b.exception.is_none() && !req.is_third_party && req.hostname_hashes != req.source_hostname_hashes && self.disguised.len() > 0 && self.disguised.has(&req.hostname);
         }
         if !blocked {
-            return Verdict::Allow;
+            return rewritten.map_or(Verdict::Allow, Verdict::Rewrite);
         }
         redirect.and_then(|r| stand_in(&r)).unwrap_or(Verdict::Block)
+    }
+    /// Policies (`$csp`) for the page `url`. One that only says "sandbox" has no effect from within a page.
+    pub fn policies(&self, url: &str) -> Vec<String> {
+        let Ok(req) = Request::new(url, url, "document", "GET") else { return Vec::new() };
+        let all = [&self.fpp, &self.rest].into_iter().filter_map(|e| e.get_csp_directives(&req));
+        all.flat_map(|d| d.split(',').map(|p| p.trim().to_string()).collect::<Vec<_>>()).filter(|p| !p.is_empty() && !p.starts_with("sandbox")).collect()
     }
     pub fn scriptlets(&self, page_url: &str) -> String {
         let mut code = scriptlet_code_for(&self.fpp, page_url);
@@ -845,6 +899,7 @@ impl Blocker {
         if let Ok(bytes) = fs::read(cache_path()) {
             if let Some(mut engine) = unwrap_cache(&bytes).and_then(Engines::deserialize) {
                 engine.use_resources(&current_resources());
+                engine.disguised = stored_disguised(&settings);
                 if let Ok(mut slot) = self.engine.write() {
                     *slot = Some(Arc::new(engine));
                 }
@@ -903,7 +958,8 @@ impl Blocker {
         }
         let mut fpp: Vec<(String, bool)> = Vec::new();
         let mut rest: Vec<(String, bool)> = Vec::new();
-        for l in CATALOG.iter().filter(|l| settings.effective().contains(&l.id)) {
+        let disguised = stored_disguised(&settings);
+        for l in CATALOG.iter().filter(|l| l.id != DISGUISED && settings.effective().contains(&l.id)) {
             if let Ok(t) = fs::read_to_string(list_path(l.id)) {
                 if l.fpp { fpp.push((t, l.trusted)) } else { rest.push((t, l.trusted)) }
             }
@@ -911,7 +967,7 @@ impl Blocker {
         if rule_lines(&user).next().is_some() {
             rest.push((user.clone(), false));
         }
-        if fpp.is_empty() && rest.is_empty() {
+        if fpp.is_empty() && rest.is_empty() && disguised.len() == 0 {
             // Nothing chosen: block nothing beyond the small built-in matcher.
             if let Ok(mut slot) = self.engine.write() {
                 *slot = None;
@@ -929,6 +985,8 @@ impl Blocker {
         // Swap in the compact deserialized form: much smaller than the freshly built engine.
         let mut engine = Engines::deserialize(&bytes).unwrap_or(engine);
         engine.use_resources(&current_resources());
+        let rules = rules + disguised.len();
+        engine.disguised = disguised;
         if let Ok(mut slot) = self.engine.write() {
             *slot = Some(Arc::new(engine));
         }
@@ -1108,6 +1166,11 @@ impl Blocker {
         }
     }
 
+    /// The page's `$csp` rules.
+    pub fn policies_for(&self, page_url: &str) -> Vec<String> {
+        self.engine().map(|e| e.policies(page_url)).unwrap_or_default()
+    }
+
     /// Script for the page's `##+js(...)` rules (empty when none apply or no lists are loaded).
     pub fn scriptlets_for(&self, page_url: &str) -> String {
         match self.engine() {
@@ -1122,6 +1185,13 @@ impl Blocker {
             .map(|e| e.cosmetic(page_url, classes, ids, first))
             .unwrap_or(Cosmetic { css: String::new(), generic: true, actions: Vec::new() })
     }
+}
+
+/// The disguised trackers, if that list is on. Not part of the engine: as rules they would cost
+/// some 30 MB of memory, and they only count on their own site.
+fn stored_disguised(settings: &FilterSettings) -> HostSet {
+    let on = settings.effective().contains(&DISGUISED);
+    fs::read_to_string(list_path(DISGUISED)).ok().filter(|_| on).map(|t| HostSet::parse(&t)).unwrap_or_default()
 }
 
 /// Deletes list texts that are no longer used and engine caches of earlier versions (tens of MB

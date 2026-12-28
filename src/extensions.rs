@@ -1,6 +1,7 @@
 //! Browser extensions (WebView2 `AddBrowserExtension`).
 //!
-//! WebView2 installs unpacked extensions only: no Chrome Web Store. Shunno copies every extension
+//! WebView2 installs unpacked extensions only and does not update them. Shunno fetches packages from
+//! the stores, checks their signatures, and looks for newer versions itself. It copies every extension
 //! it adds into its own folder (`<profile>/extensions/<slug>`), so the original can be deleted and
 //! a `.crx` or `.zip` can be added as well. WebView2 keeps the installed list in the profile; this
 //! module adds what the toolbar shows (version, icon, popup and options pages) from manifest.json.
@@ -31,6 +32,26 @@ pub struct Meta {
     /// Small icon as a data: URL (PNG, at most 48 KB).
     #[serde(default)]
     pub icon: Option<String>,
+    /// The store it came from and its id there: where updates are looked for.
+    #[serde(default)]
+    pub store: Option<Store>,
+    #[serde(default)]
+    pub store_id: String,
+    /// Unix seconds of the last look for an update.
+    #[serde(default)]
+    pub checked: u64,
+    /// A newer version, unpacked, that takes the place of this one at the next start.
+    #[serde(default)]
+    pub next: Option<Next>,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+pub struct Next {
+    pub version: String,
+    pub path: String,
+    /// What it wants to do that the version in use cannot. It waits until the user has allowed that.
+    #[serde(default)]
+    pub asks: Vec<String>,
 }
 
 /// One row of the Extensions panel.
@@ -38,12 +59,16 @@ pub struct Meta {
 pub struct Entry {
     pub id: String,
     pub name: String,
+    pub store_id: String,
     pub enabled: bool,
     pub version: String,
     pub description: String,
     pub icon: Option<String>,
     pub popup: bool,
     pub options: bool,
+    /// The version that waits, and what it asks for in addition.
+    pub next: String,
+    pub asks: Vec<String>,
 }
 
 pub fn root_dir() -> PathBuf {
@@ -91,6 +116,7 @@ pub fn entries(installed: &[(String, String, bool)], reg: &BTreeMap<String, Meta
             let m = reg.get(id).cloned().unwrap_or_default();
             Entry {
                 id: id.clone(),
+                store_id: store_of(&m).map(|s| s.1).unwrap_or_default(),
                 name: if m.name.is_empty() { name.clone() } else { m.name },
                 enabled: *enabled,
                 version: m.version,
@@ -98,6 +124,8 @@ pub fn entries(installed: &[(String, String, bool)], reg: &BTreeMap<String, Meta
                 icon: m.icon,
                 popup: m.popup.is_some(),
                 options: m.options.is_some(),
+                next: m.next.as_ref().map(|n| n.version.clone()).unwrap_or_default(),
+                asks: m.next.map(|n| n.asks).unwrap_or_default(),
             }
         })
         .collect();
@@ -189,6 +217,7 @@ pub fn read_manifest(dir: &Path) -> Result<Meta, String> {
         popup,
         options,
         icon,
+        ..Meta::default()
     })
 }
 
@@ -269,7 +298,7 @@ pub fn crx_zip_offset(b: &[u8]) -> Result<usize, String> {
     }
     let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]) as usize;
     let off = match u(4) {
-        2 => 16usize.checked_add(u(8)).and_then(|x| x.checked_add(u(12))),
+        2 => return Err("This .crx is of the old kind (version 2), which Chrome does not accept any more either.".into()),
         3 => 12usize.checked_add(u(8)),
         v => return Err(format!("Unsupported .crx version {v}.")),
     }
@@ -280,7 +309,329 @@ pub fn crx_zip_offset(b: &[u8]) -> Result<usize, String> {
     Ok(off)
 }
 
-/// Unpack a .crx or .zip into a new folder under the extensions folder.
+// ------------------------------------------------------------------ signatures of packages
+
+/// The two kinds of proof in a .crx file.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Proof {
+    /// RSA, PKCS #1 v1.5, SHA-256.
+    Rsa,
+    /// ECDSA P-256, SHA-256, signature in DER.
+    Ecdsa,
+}
+
+/// Checks one signature: kind, public key (SubjectPublicKeyInfo), SHA-256 of the message, signature.
+pub type Verify = fn(Proof, &[u8], &[u8; 32], &[u8]) -> bool;
+
+/// SHA-256 of the key the Chrome Web Store signs every package with (Chromium, crx_verifier.cc).
+const CHROME_STORE_KEY: &str = "61f7f2a6bfcf74cd0bc1fe2497cc9b04254c658f79f2145392867ea8366367cf";
+
+/// Who signed a package: its id and the key that id is made from.
+#[derive(Debug, PartialEq)]
+pub struct Signed {
+    pub id: String,
+    pub key: Vec<u8>,
+}
+
+/// The length-delimited fields of a protocol buffer message; None if it is damaged.
+fn fields(mut b: &[u8]) -> Option<Vec<(u64, &[u8])>> {
+    fn varint(b: &mut &[u8]) -> Option<u64> {
+        let mut v = 0u64;
+        for i in 0..10 {
+            let (&x, rest) = b.split_first()?;
+            *b = rest;
+            v |= ((x & 0x7f) as u64).checked_shl(7 * i)?;
+            if x < 0x80 {
+                return Some(v);
+            }
+        }
+        None
+    }
+    let mut out = Vec::new();
+    while !b.is_empty() {
+        let tag = varint(&mut b)?;
+        match tag & 7 {
+            0 => drop(varint(&mut b)?),
+            2 => {
+                let n = usize::try_from(varint(&mut b)?).ok()?;
+                out.push((tag >> 3, b.get(..n)?));
+                b = &b[n..];
+            }
+            _ => return None,
+        }
+    }
+    Some(out)
+}
+
+/// An extension's id: the first 16 bytes of the key's SHA-256, in the letters a to p.
+pub fn id_of_key(key: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    letters(&Sha256::digest(key)[..16])
+}
+
+fn letters(b: &[u8]) -> String {
+    b.iter().flat_map(|x| [x >> 4, x & 15]).map(|n| (b'a' + n) as char).collect()
+}
+
+/// Checks a .crx as Chromium does: every signature in it must be right, and one must be by the key
+/// its id is made from. `store`: the store it comes from; the Chrome Web Store signs as well.
+pub fn check_crx(b: &[u8], store: Option<Store>, verify: Verify) -> Result<Signed, String> {
+    use sha2::{Digest, Sha256};
+    const BAD: &str = "The signature of this extension package is not valid. It was damaged or changed.";
+    let off = crx_zip_offset(b)?;
+    if off == 0 {
+        return Err("This package is not signed.".into());
+    }
+    let head = fields(&b[12..off]).ok_or(BAD)?;
+    let data = head.iter().find(|(n, _)| *n == 10_000).ok_or(BAD)?.1;
+    let id = fields(data).ok_or(BAD)?.iter().find(|(n, v)| *n == 1 && v.len() == 16).map(|(_, v)| letters(v)).ok_or(BAD)?;
+    let mut h = Sha256::new();
+    h.update(b"CRX3 SignedData\0");
+    h.update((data.len() as u32).to_le_bytes());
+    h.update(data);
+    h.update(&b[off..]);
+    let digest: [u8; 32] = h.finalize().into();
+    let (mut own, mut by_store) = (None, false);
+    for (n, p) in head.iter().filter(|(n, _)| *n == 2 || *n == 3) {
+        let p = fields(p).ok_or(BAD)?;
+        let part = |k: u64| p.iter().find(|(n, _)| *n == k).map(|(_, v)| *v).ok_or(BAD);
+        let (key, sig) = (part(1)?, part(2)?);
+        if !verify(if *n == 2 { Proof::Rsa } else { Proof::Ecdsa }, key, &digest, sig) {
+            return Err(BAD.into());
+        }
+        by_store |= hex::encode(Sha256::digest(key)) == CHROME_STORE_KEY;
+        if id_of_key(key) == id {
+            own = Some(key.to_vec());
+        }
+    }
+    let key = own.ok_or(BAD)?;
+    if store == Some(Store::Chrome) && !by_store {
+        return Err("This package does not carry the signature of the Chrome Web Store.".into());
+    }
+    Ok(Signed { id, key })
+}
+
+/// r and s of an ECDSA signature in DER, 32 bytes each, as Windows takes them.
+pub fn ecdsa_raw(der: &[u8]) -> Option<[u8; 64]> {
+    let body = der.strip_prefix(&[0x30])?;
+    let (&n, body) = body.split_first()?;
+    if n as usize != body.len() || n >= 0x80 {
+        return None;
+    }
+    let mut out = [0u8; 64];
+    let mut rest = body;
+    for half in out.chunks_mut(32) {
+        let (&n, r) = rest.strip_prefix(&[0x02])?.split_first()?;
+        let v = r.get(..n as usize)?;
+        rest = &r[n as usize..];
+        let v = &v[v.iter().position(|x| *x != 0).unwrap_or(v.len())..];
+        half.get_mut(32usize.checked_sub(v.len())?..)?.copy_from_slice(v);
+    }
+    rest.is_empty().then_some(out)
+}
+
+/// With Windows' own cryptography.
+#[cfg(windows)]
+pub fn verify_signature(kind: Proof, key: &[u8], digest: &[u8; 32], sig: &[u8]) -> bool {
+    use windows::core::w;
+    use windows::Win32::Security::Cryptography::*;
+    let raw;
+    let sig = match kind {
+        Proof::Rsa => sig,
+        Proof::Ecdsa => match ecdsa_raw(sig) {
+            Some(r) => {
+                raw = r;
+                &raw[..]
+            }
+            None => return false,
+        },
+    };
+    unsafe {
+        let mut n = 0u32;
+        // 8 byte aligned: the answer is a structure that points into itself.
+        if CryptDecodeObjectEx(X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO, key, 0, None, None, &mut n).is_err() {
+            return false;
+        }
+        let mut buf = vec![0u64; (n as usize).div_ceil(8)];
+        if CryptDecodeObjectEx(X509_ASN_ENCODING, X509_PUBLIC_KEY_INFO, key, 0, None, Some(buf.as_mut_ptr().cast()), &mut n).is_err() {
+            return false;
+        }
+        let info = &*buf.as_ptr().cast::<CERT_PUBLIC_KEY_INFO>();
+        let is_rsa = info.Algorithm.pszObjId.to_string().is_ok_and(|o| o == "1.2.840.113549.1.1.1");
+        if is_rsa != (kind == Proof::Rsa) {
+            return false;
+        }
+        let mut h = BCRYPT_KEY_HANDLE::default();
+        if CryptImportPublicKeyInfoEx2(X509_ASN_ENCODING, info, CRYPT_IMPORT_PUBLIC_KEY_FLAGS(0), None, &mut h).is_err() {
+            return false;
+        }
+        let pad = BCRYPT_PKCS1_PADDING_INFO { pszAlgId: w!("SHA256") };
+        let (pad, flags) = if is_rsa { (Some(&pad as *const _ as *const core::ffi::c_void), BCRYPT_PAD_PKCS1) } else { (None, BCRYPT_FLAGS(0)) };
+        let ok = BCryptVerifySignature(h, pad, digest, sig, flags).is_ok();
+        let _ = BCryptDestroyKey(h);
+        ok
+    }
+}
+#[cfg(not(windows))]
+pub fn verify_signature(_: Proof, _: &[u8], _: &[u8; 32], _: &[u8]) -> bool {
+    false
+}
+
+/// Gives an unpacked extension the key its store id is made from, so that WebView2 runs it under that
+/// id wherever the folder is. Without one (`None`) the id comes from the folder's path.
+pub fn write_key(dir: &Path, key: Option<&[u8]>) -> Result<(), String> {
+    let file = dir.join("manifest.json");
+    let text = fs::read_to_string(&file).map_err(|e| e.to_string())?;
+    let mut m: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
+    let o = m.as_object_mut().ok_or("manifest.json is not an object.")?;
+    match key {
+        Some(k) => drop(o.insert("key".into(), base64(k).into())),
+        None => drop(o.remove("key")),
+    }
+    fs::write(&file, serde_json::to_string_pretty(&m).map_err(|e| e.to_string())?).map_err(|e| e.to_string())
+}
+
+// ------------------------------------------------------------------ updates
+
+const CHECK_EVERY: u64 = 86_400;
+
+/// The store and id to ask about an installed extension. Versions before 2.57 only named the folder
+/// after the id; such an id belongs to one of the two stores.
+pub fn store_of(m: &Meta) -> Option<(Vec<Store>, String)> {
+    if is_extension_id(&m.store_id) {
+        return Some((m.store.map_or(vec![Store::Chrome, Store::Edge], |s| vec![s]), m.store_id.clone()));
+    }
+    let id = m.path.split(['/', '\\']).rev().find_map(|p| Some(p.split('-').next()?).filter(|p| is_extension_id(p)))?;
+    Some((vec![Store::Chrome, Store::Edge], id.to_string()))
+}
+
+pub fn update_is_due(m: &Meta, now: u64) -> bool {
+    store_of(m).is_some() && (m.checked > now || now - m.checked >= CHECK_EVERY)
+}
+
+/// Asks the store whether there is a version after `version`.
+pub fn update_query(store: Store, id: &str, version: &str, chrome_version: &str) -> String {
+    let base = match store {
+        Store::Chrome => format!("https://clients2.google.com/service/update2/crx?response=updatecheck&prodversion={chrome_version}&acceptformat=crx3"),
+        Store::Edge => format!("https://edge.microsoft.com/extensionwebstorebase/v1/crx?response=updatecheck&prodversion={chrome_version}&acceptformat=crx3"),
+    };
+    let version: String = version.chars().filter(|c| c.is_ascii_digit() || *c == '.').collect();
+    format!("{base}&x=id%3D{id}%26v%3D{version}%26uc")
+}
+
+/// The version the store's answer (XML) offers for `id`; None when there is none.
+pub fn offered_version(xml: &str, id: &str) -> Option<String> {
+    let app = xml.split("<app ").skip(1).find(|a| a.split('>').next().is_some_and(|t| t.contains(&format!("appid=\"{id}\""))))?;
+    let app = app.split("</app>").next()?;
+    let tag = app.split("<updatecheck ").nth(1)?.split('>').next()?;
+    let attr = |k: &str| tag.split(&format!("{k}=\"")).nth(1).and_then(|v| v.split('"').next());
+    if attr("status") != Some("ok") {
+        return None;
+    }
+    // " version=": there is a "prodversionmin", too.
+    let v = format!(" {tag}").split(" version=\"").nth(1)?.split('"').next()?.to_string();
+    (!v.is_empty() && v.bytes().all(|b| b.is_ascii_digit() || b == b'.')).then_some(v)
+}
+
+/// Up to four numbers, as Chrome compares versions.
+pub fn newer(candidate: &str, current: &str) -> bool {
+    let p = |v: &str| {
+        let mut n = [0u64; 4];
+        v.split('.').take(4).enumerate().for_each(|(i, x)| n[i] = x.parse().unwrap_or(0));
+        n
+    };
+    p(candidate) > p(current)
+}
+
+/// Permissions Chrome does not warn about.
+const QUIET: &[&str] = &[
+    "activeTab", "alarms", "contextMenus", "cookies", "declarativeContent", "declarativeNetRequestFeedback", "declarativeNetRequestWithHostAccess", "fontSettings",
+    "gcm", "identity", "idle", "menus", "offscreen", "power", "scripting", "sidePanel", "storage", "unlimitedStorage", "webRequest", "webRequestBlocking", "webRequestAuthProvider",
+];
+
+/// What an extension may do: its permissions and the sites it works on.
+fn wants(dir: &Path) -> (Vec<String>, Vec<String>) {
+    let m: serde_json::Value = fs::read_to_string(dir.join("manifest.json")).ok().and_then(|t| serde_json::from_str(t.trim_start_matches('\u{feff}')).ok()).unwrap_or_default();
+    let list = |v: Option<&serde_json::Value>| -> Vec<String> { v.and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default() };
+    let mut hosts = list(m.get("host_permissions"));
+    for c in m.get("content_scripts").and_then(|c| c.as_array()).into_iter().flatten() {
+        hosts.extend(list(c.get("matches")));
+    }
+    let (sites, perms): (Vec<String>, Vec<String>) = list(m.get("permissions")).into_iter().partition(|p| p.contains("://") || p == "<all_urls>");
+    hosts.extend(sites);
+    (perms, hosts)
+}
+
+/// What the extension in `new` asks for beyond the one in `old`.
+pub fn asks_for(old: &Path, new: &Path) -> Vec<String> {
+    let ((p0, h0), (p1, h1)) = (wants(old), wants(new));
+    let all = |h: &[String]| h.iter().any(|x| x == "<all_urls>" || x == "*://*/*") || (h.iter().any(|x| x == "https://*/*") && h.iter().any(|x| x == "http://*/*"));
+    let mut out: Vec<String> = p1.into_iter().filter(|p| !p0.contains(p) && !QUIET.contains(&p.as_str())).collect();
+    if !all(&h0) {
+        out.extend(h1.into_iter().filter(|h| !h0.contains(h)));
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Puts the folder `new` where `current` is. On failure everything is as before.
+pub fn replace_copy(current: &Path, new: &Path) -> std::io::Result<()> {
+    let aside = current.with_file_name(format!(".old-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&aside);
+    fs::rename(current, &aside)?;
+    if let Err(e) = fs::rename(new, current) {
+        let _ = fs::rename(&aside, current);
+        return Err(e);
+    }
+    let _ = fs::remove_dir_all(&aside);
+    Ok(())
+}
+
+/// At the start, before the web engine reads the extensions: the versions that wait take their places.
+pub fn apply_updates(reg: &mut BTreeMap<String, Meta>) -> usize {
+    let mut n = 0;
+    for m in reg.values_mut() {
+        let Some(next) = m.next.clone().filter(|n| n.asks.is_empty()) else { continue };
+        let (current, new) = (PathBuf::from(&m.path), PathBuf::from(&next.path));
+        let ready = read_manifest(&new).is_ok_and(|x| x.version == next.version);
+        if !ready {
+            delete_copy(&next.path);
+        }
+        if ready && replace_copy(&current, &new).is_err() {
+            continue; // still in use: at the next start
+        }
+        m.next = None;
+        if let (true, Ok(fresh)) = (ready, read_manifest(&current)) {
+            *m = Meta { store: m.store, store_id: std::mem::take(&mut m.store_id), checked: m.checked, ..fresh };
+            n += 1;
+        }
+    }
+    n
+}
+
+/// Checks and unpacks a store package. `keyed`: it runs under its store id. (Installed before v2.57
+/// it has another one, which its settings belong to, and an update must keep that.)
+pub fn unpack_store(bytes: &[u8], store: Store, id: &str, keyed: bool) -> Result<(PathBuf, Meta), String> {
+    let signed = check_crx(bytes, Some(store), verify_signature)?;
+    if signed.id != id {
+        return Err("The store sent the package of another extension.".into());
+    }
+    let dir = unpack_bytes(bytes, id)?;
+    let done = (|| {
+        write_key(&dir, keyed.then_some(&signed.key[..]))?;
+        read_manifest(&dir)
+    })();
+    match done {
+        Ok(m) => Ok((dir, Meta { store: Some(store), store_id: id.to_string(), ..m })),
+        Err(e) => {
+            delete_copy(&dir.to_string_lossy());
+            Err(e)
+        }
+    }
+}
+
+/// Unpack a .crx (its signature must be right) or .zip into a new folder under the extensions folder.
 pub fn unpack_archive(file: &Path) -> Result<PathBuf, String> {
     const FILE_LIMIT: u64 = 200 * 1024 * 1024;
     let mut bytes = Vec::new();
@@ -291,10 +642,16 @@ pub fn unpack_archive(file: &Path) -> Result<PathBuf, String> {
     if bytes.len() as u64 > FILE_LIMIT {
         return Err("The extension file is larger than 200 MB.".into());
     }
-    let off = crx_zip_offset(&bytes)?;
+    if crx_zip_offset(&bytes)? > 0 {
+        check_crx(&bytes, None, verify_signature)?;
+    }
+    unpack_bytes(&bytes, &file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
+}
+
+fn unpack_bytes(bytes: &[u8], name: &str) -> Result<PathBuf, String> {
+    let off = crx_zip_offset(bytes)?;
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes[off..])).map_err(|e| format!("The archive could not be opened: {e}"))?;
-    let stem = file.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let dest = fresh_dir(&stem);
+    let dest = fresh_dir(name);
     const LIMIT: u64 = 500 * 1024 * 1024;
     let extract = |zip: &mut zip::ZipArchive<std::io::Cursor<&[u8]>>| -> Result<(), String> {
         let mut total: u64 = 0;
@@ -343,7 +700,8 @@ pub fn unpack_archive(file: &Path) -> Result<PathBuf, String> {
 
 /// Web stores whose extensions WebView2 can run (Chromium extensions): the Chrome Web Store (which
 /// Brave also uses) and Microsoft Edge Add-ons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Store {
     Chrome,
     Edge,

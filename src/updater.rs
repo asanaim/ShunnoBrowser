@@ -37,6 +37,8 @@ pub enum UpdateState {
     /// New EXE is in place; restart to run it.
     Ready { version: String },
     Failed(String),
+    /// No valid update information for so many days.
+    Silent(u64),
 }
 
 #[derive(Debug, serde::Deserialize)]
@@ -86,6 +88,27 @@ pub fn global() -> &'static Updater {
     U.get_or_init(|| Updater { state: Mutex::new(UpdateState::Idle) })
 }
 
+/// How long the release page may stay silent before the user is told. Whoever can hold back the
+/// update information cannot fake it (it is signed), but could keep a copy old without a word.
+const SILENCE: u64 = 14 * 86_400;
+
+/// Days since update information last arrived, when these are too many.
+pub fn unheard_days(last: u64, now: u64) -> Option<u64> {
+    (last > 0 && now >= last && now - last >= SILENCE).then(|| (now - last) / 86_400)
+}
+
+/// Remembers when update information arrived (`heard`), or else how long there has been none.
+fn note_check(heard: bool) -> Option<u64> {
+    let file = crate::state::BrowserStorage::shared_data_dir().join("update-heard");
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let last = fs::read_to_string(&file).ok().and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+    if heard || last == 0 || last > now {
+        let _ = crate::state::write_atomic(&file, now.to_string().as_bytes());
+        return None;
+    }
+    unheard_days(last, now)
+}
+
 fn current_exe() -> Option<PathBuf> {
     std::env::current_exe().ok().and_then(|p| fs::canonicalize(&p).ok().or(Some(p)))
 }
@@ -117,7 +140,14 @@ impl Updater {
             return;
         }
         match self.check_inner(client).await {
-            Ok(s) | Err(s) => self.set(s),
+            Ok(s) => {
+                note_check(true);
+                self.set(s);
+            }
+            Err(s) => self.set(match note_check(false) {
+                Some(days) => UpdateState::Silent(days),
+                None => s,
+            }),
         }
     }
 

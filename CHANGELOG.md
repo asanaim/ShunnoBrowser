@@ -1,3 +1,17 @@
+## v2.57.0
+
+### Fixed
+- After bringing Shunno back from the taskbar the page stood in a small box in the corner for a moment. A minimised window keeps its layout now.
+- The warning before a site without encryption is no longer a page of its own in the tab's history: Back leads straight to the page before it, also after "Continue".
+- A site that has a secure connection but answers "not found" no longer gets that warning.
+
+### Added
+- Extensions from the Chrome Web Store and Edge Add-ons are kept up to date: looked up once a day, in use from the next start. If a new version asks for more permissions, it waits for you in the Extensions panel.
+- The signature of every extension package is checked, as in Chrome.
+- Content blocker: hiding rules work in frames, address rules clean the video streams of some TV stations, and page policies (`$csp`) are applied.
+- An optional list against trackers that are disguised as part of the site (Settings, Content Blocker, Privacy).
+- If no update information arrives for 14 days, Shunno says so.
+
 ## v2.56.0
 
 ### Fixed

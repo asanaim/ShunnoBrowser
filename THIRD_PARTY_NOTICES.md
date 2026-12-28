@@ -15,7 +15,7 @@ Not in the EXE, fetched when needed:
 - Microsoft Edge WebView2 Runtime (Microsoft Software License Terms), provided by Windows.
 - FFmpeg essentials build from gyan.dev (GPL). Downloaded and run as a separate program.
 - yt-dlp from github.com/yt-dlp/yt-dlp (Unlicense). Downloaded and run as a separate program.
-- Filter lists you switch on in Settings, Content Blocker (EasyList, EasyPrivacy, the Fanboy and IndianList lists: GPLv3 / CC BY-SA 3.0; uBlock filters and Brave's lists: GPLv3, MPL-2.0; Peter Lowe's list), downloaded from their publishers. Used as data.
+- Filter lists you switch on in Settings, Content Blocker (EasyList, EasyPrivacy, the Fanboy and IndianList lists: GPLv3 / CC BY-SA 3.0; uBlock filters and Brave's lists: GPLv3, MPL-2.0; Peter Lowe's list; AdGuard's list of disguised trackers: MIT), downloaded from their publishers. Used as data.
 - `adblock-resources.json`, published with the release: uBlock Origin's scriptlets and replacement files (Raymond Hill and contributors, GPL-3.0, https://github.com/gorhill/uBlock) and Brave's (MPL-2.0, https://github.com/brave/adblock-resources), as source text. `scripts/build_adblock_resources.mjs` puts the file together from the commits named in `.github/workflows/main.yml`. It is a separate file under those licenses, not part of the EXE. Until it is downloaded, a small set of Shunno's own scriptlets is used.
 
 ## Inter (latin subset)
