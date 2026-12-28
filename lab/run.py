@@ -14,7 +14,7 @@ bench.test##body:style(outline: 3px solid rgb(1, 2, 3) !important)
 ||player.test^*/adframe$subdocument
 ||player.test^*/data.json$xhr,redirect=noopjson
 ||bench.test^*/stream$xhr,removeparam=ads
-||bench.test/csp$csp=script-src 'self' 'unsafe-inline'
+||bench.test^*/csp$csp=script-src 'self' 'unsafe-inline'
 player.test##.frame-ad
 ##.generic-ad
 '''
@@ -213,9 +213,13 @@ if True:
         brief=lambda: {k:dict(v=m['version'],dir=os.path.basename(m['path']),store=m.get('store'),sid=m.get('store_id'),checked=bool(m.get('checked')),next=m.get('next') and (m['next']['version'],m['next']['asks'])) for k,m in reg().items()}
         X='lastState.extensions.map(e=>[e.id,e.version,e.enabled,e.next,e.asks])'
         env=dict(os.environ,WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=ARGS.replace(' --host','  --host'))
-        def run(exe,auto=False):
-            kill(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump(dict(BASE,auto_update=auto),open(APP+'/global_settings.json','w')); json.dump([dict(title='f',url=U+'/w?e')],open(APP+'/session.json','w'))
-            subprocess.Popen([os.path.abspath(exe)],env=dict(env,SHUNNO_LAB_ARGS=ARGS) if exe=='new.exe' else env); wait(); return bar_of()
+        def quit():
+            try: ctypes.windll.user32.PostMessageW(ctypes.c_void_p(int(open(APP+'/instance.hwnd').read())),0x10,0,0); time.sleep(6)
+            except Exception as e: print('quit',e)
+            kill()
+        def run(exe,auto=False,env2={}):
+            quit(); subprocess.run(['taskkill','/F','/T','/IM','old.exe'],capture_output=True); time.sleep(3); os.path.exists(APP+'/running') and os.remove(APP+'/running'); json.dump(dict(BASE,auto_update=auto),open(APP+'/global_settings.json','w')); json.dump([dict(title='f',url=U+'/w?e')],open(APP+'/session.json','w'))
+            subprocess.Popen([os.path.abspath(exe)],env=dict(os.environ,SHUNNO_LAB_ARGS=ARGS,**env2)); wait(); return bar_of()
         def add(bar,u,t=60):
             n=len(reg()); cmd(bar,'EXT_STORE:'+u)
             for i in range(t):
@@ -234,15 +238,15 @@ if True:
                 time.sleep(1)
                 if f(): return i
             return 'never'
-        try:
-            br=run('old.exe'); print(' published version'); add(br,'https://chromewebstore.google.com/detail/ubol/'+CH)
-        except Exception as e: print('   old',repr(e)[:200])
-        br=run('new.exe'); print(' this version, same extension',br.evaluate(X)); add(br,'https://microsoftedge.microsoft.com/addons/detail/ubol/'+ED)
-        print('   listed',br.evaluate(X),'store ids',br.evaluate('lastState.extensions.map(e=>e.store_id)'))
-        kill(); older(); br=run('new.exe',True); print(' made old',br.evaluate(X)); print('   found after',until(lambda: sum(bool(m.get('next')) for m in reg().values())==len(reg())),'s',brief()); br.evaluate('c=>toggleDrawer("extensions")',1); time.sleep(2); shot('ext_ready')
+        br=run('new.exe',False,dict(SHUNNO_LAB_UNKEYED='1')); print(' installed as before this version (no key)'); add(br,'https://chromewebstore.google.com/detail/ubol/'+CH); quit(); r=reg()
+        for m in r.values(): m['store']=None; m['store_id']=''
+        json.dump(r,open(APP+'/extensions.json','w',encoding='utf8')); br=run('new.exe'); time.sleep(3); print('   after a restart',br.evaluate(X),'store id known',br.evaluate('lastState.extensions.map(e=>e.store_id)'))
+        add(br,'https://microsoftedge.microsoft.com/addons/detail/ubol/'+ED)
+        br=run('new.exe'); time.sleep(3); print('   listed after a restart',br.evaluate(X))
+        quit(); older(); br=run('new.exe',True); print(' made old',br.evaluate(X)); print('   found after',until(lambda: sum(bool(m.get('next')) for m in reg().values())==len(reg())),'s',brief()); br.evaluate('c=>toggleDrawer("extensions")',1); time.sleep(2); shot('ext_ready')
         br=run('new.exe'); time.sleep(3); print(' next start',brief(),br.evaluate(X),'folders',sorted(os.listdir(APP+'/extensions')))
         k=next(iter(reg())); cmd(br,f'EXT_OPEN:{k}|options'); time.sleep(4); print('   its page',[ (t['url'][:70],t['title'][:30]) for t in targets() if 'chrome-extension' in t['url']]); shot('ext_page')
-        kill(); older('declarativeNetRequest'); br=run('new.exe',True); print(' with a permission less: found after',until(lambda: any(m.get('next') for m in reg().values())),'s'); time.sleep(12); print('   ',brief()); br.evaluate('c=>toggleDrawer("extensions")',1); time.sleep(2); shot('ext_asks')
+        quit(); older('declarativeNetRequest'); br=run('new.exe',True); print(' with a permission less: found after',until(lambda: any(m.get('next') for m in reg().values())),'s'); time.sleep(12); print('   ',brief()); br.evaluate('c=>toggleDrawer("extensions")',1); time.sleep(2); shot('ext_asks')
         br=run('new.exe'); time.sleep(2); print(' next start, not allowed',brief())
         for k in reg(): cmd(br,f'EXT_SET:{k}|update'); time.sleep(.5)
         br=run('new.exe'); time.sleep(2); print(' allowed, next start',brief(),br.evaluate(X))
@@ -361,6 +365,7 @@ if True:
     def f():
         sect('HTTPS only')
         A='[lastState.active_url.slice(0,70),lastState.loading,lastState.insecure,lastState.tabs[lastState.active_tab].title]'
+        if not bar.evaluate('lastState.global.https_only'): cmd(bar,'TOGGLE_GLOBAL:https_only'); time.sleep(1)
         print('port 80',P80,'on',bar.evaluate('lastState.global.https_only')); nav(b,bar,U+'/w?before'); time.sleep(1)
         cmd(bar,'NAV:http://old.test/w?old#part-2'); 
         for w in(.3,1,3,4): time.sleep(w); print('  ',w,bar.evaluate(A))
@@ -369,7 +374,10 @@ if True:
             try: t=x.evaluate('document.body.innerText.slice(0,60)')
             except Exception as e: t=str(e)[:60]
             print('   view',x.url[:40],repr(t))
-        find=lambda: next((x for x in allpages() if 'no secure connection' in (x.evaluate('document.body?document.body.innerText:""') or '')),None)
+        def tx(x):
+            try: return x.evaluate('document.body?document.body.innerText:""') or ''
+            except Exception: return ''
+        find=lambda: next((x for x in allpages() if 'no secure connection' in tx(x)),None)
         w=find(); print('history while the warning shows',w and w.evaluate('[history.length,location.href]'))
         if w:
             w.click('.primary'); time.sleep(2); print('Go back',bar.evaluate(A)); cmd(bar,'NAV:http://old.test/w?old#part-2'); time.sleep(6); w=find()
