@@ -1289,8 +1289,8 @@ fn many_tabs_do_not_cost_window_calls_on_every_layout() {
     let m = app_source();
     assert!(m.contains("static TAB_APPLIED"), "per tab view state is remembered");
     assert!(m.contains("A hidden tab is only hidden, once"));
-    assert!(m.contains("SetWindowRgn(HWND(host), all, false)"), "no forced repaint of the exposed area");
-    assert!(!m.contains("InvalidateRect(HWND(main_hwnd), None, false)"), "no whole window repaint on region change");
+    assert!(m.contains("SetWindowRgn(HWND(host as *mut _), Some(all), false)"), "no forced repaint of the exposed area");
+    assert!(!m.contains("InvalidateRect(Some(HWND(main_hwnd as *mut _)), None, false)"), "no whole window repaint on region change");
 }
 
 #[test]
@@ -1945,7 +1945,7 @@ fn vertical_tabs_rail_is_placed_by_the_window_and_persisted() {
     assert!(main.contains("placements.push((active_idx, web_x, web_w));"));
     // The toolbar view's region includes the rail (and the widened rail while hovered).
     assert!(main.contains("let rail = b.rail_w.max(b.rail_over);"));
-    assert!(main.contains("CombineRgn(all, all, strip, RGN_OR);"));
+    assert!(main.contains("CombineRgn(Some(all), Some(all), Some(strip), RGN_OR);"));
     // UI: the same tab elements move into the rail and back; menu entries to switch.
     assert!(ui.contains("vtMove(document.getElementById('tabs-container'), document.getElementById('vt-scroll'), document.getElementById('vt-foot'));"));
     assert!(ui.contains("'Show Tabs at the Top' : 'Show Tabs to the Side'"));
@@ -2671,7 +2671,7 @@ fn nothing_replaces_the_toolbar_page() {
     let little = include_str!("../src/little.rs");
     assert_eq!(main.matches(".with_html(").count(), main.matches("= lock_own_page(").count(), "every page of Shunno's own");
     let lock = main.split("fn lock_own_page(").nth(1).unwrap().split("\n}\n").next().unwrap();
-    assert!(lock.contains("with_navigation_handler(") && lock.contains("with_new_window_req_handler(|_| false)") && lock.contains("with_browser_accelerator_keys(false)"));
+    assert!(lock.contains("with_navigation_handler(") && lock.contains("with_new_window_req_handler(|_, _| wry::NewWindowResponse::Deny)") && lock.contains("with_browser_accelerator_keys(false)"));
     let ui = include_str!("../src/ui_chrome.rs");
     for page in [ui, little] {
         let csp = page.split("http-equiv=\"Content-Security-Policy\" content=\"").nth(1).expect("a policy").split('"').next().unwrap();

@@ -2,6 +2,14 @@
 
 use super::*;
 
+/// A window without Windows' own frame. It gets no room for a system shadow either: Shunno draws its
+/// own (window_shape.rs), and the window would open that much larger than asked for.
+pub(crate) fn frameless(b: WindowBuilder) -> WindowBuilder {
+    #[cfg(windows)]
+    let b = tao::platform::windows::WindowBuilderExtWindows::with_undecorated_shadow(b, false);
+    b.with_decorations(false)
+}
+
 /// Non-Overlapping Split Layout:
 /// When a drawer/popover is open, `chrome_wv` occupies the top bar + right docked panel `(w - panel_w, CHROME_BAR_HEIGHT, panel_w, content_h)`
 /// while the active tab WebView occupies the left viewport `(0, CHROME_BAR_HEIGHT, w - panel_w, content_h)`.
@@ -22,11 +30,11 @@ pub(crate) fn set_frame_theme(window: &Window, dark: bool) {
     let c: u32 = if dark { 0x0025_2221 } else { 0x00FF_FFFF };
     if FRAME_COLOR.swap(c, Ordering::Relaxed) != c {
         unsafe {
-            let _ = InvalidateRect(HWND(window.hwnd() as isize), None, true);
+            let _ = InvalidateRect(Some(HWND(window.hwnd() as isize as *mut _)), None, true);
         }
     }
-    let h = HWND(window.hwnd() as isize);
-    window_shape::set_colors(h, None, Some(c), is_fullscreen_hwnd(h.0));
+    let h = HWND(window.hwnd() as isize as *mut _);
+    window_shape::set_colors(h, None, Some(c), is_fullscreen_hwnd(h.0 as isize));
 }
 
 #[cfg(not(windows))]
@@ -290,14 +298,14 @@ pub(crate) fn colorref(hex: &str) -> Option<u32> {
 pub(crate) fn max_button_client_rect(main: windows::Win32::Foundation::HWND) -> Option<windows::Win32::Foundation::RECT> {
     use windows::Win32::Foundation::{HWND, POINT, RECT};
     use windows::Win32::Graphics::Gdi::MapWindowPoints;
-    let b = with_max_button(main.0, |b| *b);
-    let host = chrome_host_of(main.0);
+    let b = with_max_button(main.0 as isize, |b| *b);
+    let host = chrome_host_of(main.0 as isize);
     if !b.active || host == 0 || !SNAP_NATIVE.load(Ordering::Relaxed) {
         return None;
     }
     let mut pts = [POINT { x: b.rect.0, y: b.rect.1 }, POINT { x: b.rect.2, y: b.rect.3 }];
     unsafe {
-        MapWindowPoints(HWND(host), main, &mut pts);
+        MapWindowPoints(Some(HWND(host as *mut _)), Some(main), &mut pts);
     }
     Some(RECT { left: pts[0].x, top: pts[0].y, right: pts[1].x, bottom: pts[1].y })
 }
@@ -306,7 +314,7 @@ pub(crate) fn max_button_client_rect(main: windows::Win32::Foundation::HWND) -> 
 pub(crate) fn invalidate_max_button(main: windows::Win32::Foundation::HWND) {
     if let Some(r) = max_button_client_rect(main) {
         unsafe {
-            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(main, Some(&r), false);
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(main), Some(&r), false);
         }
     }
 }
@@ -316,18 +324,18 @@ pub(crate) fn invalidate_max_button(main: windows::Win32::Foundation::HWND) {
 pub(crate) fn paint_max_button(main: windows::Win32::Foundation::HWND, hdc: windows::Win32::Graphics::Gdi::HDC) {
     use windows::Win32::Foundation::COLORREF;
     use windows::Win32::Graphics::Gdi::{
-        CreateFontW, CreateRoundRectRgn, CreateSolidBrush, DeleteObject, DrawTextW, FillRect, FillRgn, SelectObject, SetBkMode,
+        CreateFontW, CreateRoundRectRgn, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CreateSolidBrush, DeleteObject, DrawTextW, FillRect, FillRgn, SelectObject, SetBkMode,
         SetTextColor, ANTIALIASED_QUALITY, DT_CENTER, DT_NOCLIP, DT_SINGLELINE, DT_VCENTER, FW_NORMAL, TRANSPARENT,
     };
     use windows::Win32::UI::WindowsAndMessaging::IsZoomed;
     let Some(mut r) = max_button_client_rect(main) else { return };
-    let b0 = with_max_button(main.0, |b| *b);
+    let b0 = with_max_button(main.0 as isize, |b| *b);
     let (cbg, cfg, chov) = b0.colors_at(tick_ms());
     let b = MaxButton { bg: cbg, fg: cfg, hover_bg: chov, ..b0 };
     unsafe {
         let bg = CreateSolidBrush(COLORREF(b.bg));
         FillRect(hdc, &r, bg);
-        let _ = DeleteObject(bg);
+        let _ = DeleteObject(bg.into());
         if b.hover || b.pressed {
             let c = if b.pressed {
                 // A little darker/lighter than hover.
@@ -340,23 +348,23 @@ pub(crate) fn paint_max_button(main: windows::Win32::Foundation::HWND, hdc: wind
             let hb = CreateSolidBrush(COLORREF(c));
             let rgn = CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, b.radius * 2, b.radius * 2);
             let _ = FillRgn(hdc, rgn, hb);
-            let _ = DeleteObject(rgn);
-            let _ = DeleteObject(hb);
+            let _ = DeleteObject(rgn.into());
+            let _ = DeleteObject(hb.into());
         }
         let mut face: Vec<u16> = "Segoe Fluent Icons".encode_utf16().chain(Some(0)).collect();
-        let mut font = CreateFontW(-b.glyph_px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, 0, 0, 0, ANTIALIASED_QUALITY.0 as u32, 0, windows::core::PCWSTR(face.as_ptr()));
+        let mut font = CreateFontW(-b.glyph_px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, windows::core::PCWSTR(face.as_ptr()));
         if font.is_invalid() {
             face = "Segoe MDL2 Assets".encode_utf16().chain(Some(0)).collect();
-            font = CreateFontW(-b.glyph_px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, 0, 0, 0, ANTIALIASED_QUALITY.0 as u32, 0, windows::core::PCWSTR(face.as_ptr()));
+            font = CreateFontW(-b.glyph_px, 0, 0, 0, FW_NORMAL.0 as i32, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, 0, windows::core::PCWSTR(face.as_ptr()));
         }
-        let old = SelectObject(hdc, font);
+        let old = SelectObject(hdc, font.into());
         SetBkMode(hdc, TRANSPARENT);
         SetTextColor(hdc, COLORREF(b.fg));
         // E922 = Maximize, E923 = Restore (the glyphs Windows uses on caption buttons).
         let mut glyph: Vec<u16> = vec![if IsZoomed(main).as_bool() { 0xE923 } else { 0xE922 }];
         DrawTextW(hdc, &mut glyph, &mut r, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP);
         SelectObject(hdc, old);
-        let _ = DeleteObject(font);
+        let _ = DeleteObject(font.into());
     }
 }
 
@@ -371,7 +379,7 @@ pub(crate) fn apply_max_button_hole(main_hwnd: isize) {
     let b = with_max_button(main_hwnd, |b| *b);
     if let Some([x, y, w, h]) = b.note {
         unsafe {
-            SetWindowRgn(HWND(host), CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, h, h), true);
+            SetWindowRgn(HWND(host as *mut _), Some(CreateRoundRectRgn(x, y, x + w + 1, y + h + 1, h, h)), true);
         }
         return;
     }
@@ -382,20 +390,20 @@ pub(crate) fn apply_max_button_hole(main_hwnd: isize) {
         let rail = b.rail_w.max(b.rail_over);
         if rail > 0 && b.clip_h > 0 {
             let strip = CreateRectRgn(0, 0, rail, 32000);
-            CombineRgn(all, all, strip, RGN_OR);
-            let _ = DeleteObject(strip);
+            CombineRgn(Some(all), Some(all), Some(strip), RGN_OR);
+            let _ = DeleteObject(strip.into());
         }
         if b.active && b.rect.2 > b.rect.0 && b.rect.3 > b.rect.1 {
             let hole = CreateRectRgn(b.rect.0, b.rect.1, b.rect.2, b.rect.3);
-            CombineRgn(all, all, hole, RGN_DIFF);
-            let _ = DeleteObject(hole);
+            CombineRgn(Some(all), Some(all), Some(hole), RGN_DIFF);
+            let _ = DeleteObject(hole.into());
         }
         // The system owns the region after this call. No repaint of the exposed area is requested: a
         // popover closing exposes the page view, which draws itself, and a forced repaint of the
         // parent first filled that area with the frame colour (the flash when a menu closed).
-        SetWindowRgn(HWND(host), all, false);
-        if let Some(r) = max_button_client_rect(HWND(main_hwnd)) {
-            let _ = InvalidateRect(HWND(main_hwnd), Some(&r), false);
+        SetWindowRgn(HWND(host as *mut _), Some(all), false);
+        if let Some(r) = max_button_client_rect(HWND(main_hwnd as *mut _)) {
+            let _ = InvalidateRect(Some(HWND(main_hwnd as *mut _)), Some(&r), false);
         }
     }
 }
@@ -477,7 +485,7 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
     fn orig_wndproc_for(h: isize) -> Option<isize> {
         ORIG_WNDPROCS.lock().ok()?.iter().find(|(x, _)| *x == h).map(|(_, p)| *p)
     }
-    let hwnd = HWND(window.hwnd() as isize);
+    let hwnd = HWND(window.hwnd() as isize as *mut _);
 
     unsafe {
 
@@ -500,7 +508,7 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
 
         let _ = SetWindowPos(
             hwnd,
-            HWND(0),
+            Some(HWND::default()),
             0,
             0,
             0,
@@ -544,13 +552,13 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
                     let hicon = match cache.iter().find(|(w, _)| *w == want) {
                         Some((_, h)) => Some(*h),
                         None => CreateIconFromResourceEx(bytes, true, 0x00030000, want, want, LR_DEFAULTCOLOR).ok().map(|h| {
-                            cache.push((want, h.0));
-                            h.0
+                            cache.push((want, h.0 as isize));
+                            h.0 as isize
                         }),
                     };
                     if let Some(h) = hicon {
                         SetClassLongPtrW(hwnd, class_slot, h);
-                        let _ = SendMessageW(hwnd, WM_SETICON, WPARAM(which as usize), LPARAM(h));
+                        let _ = SendMessageW(hwnd, WM_SETICON, Some(WPARAM(which as usize)), Some(LPARAM(h)));
                     }
                 }
             }
@@ -571,9 +579,9 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
             lparam: LPARAM,
         ) -> LRESULT {
             match msg {
-                0x0047 /* WM_WINDOWPOSCHANGED */ => window_shape::update(hwnd, is_fullscreen_hwnd(hwnd.0)),
+                0x0047 /* WM_WINDOWPOSCHANGED */ => window_shape::update(hwnd, is_fullscreen_hwnd(hwnd.0 as isize)),
                 0x0113 /* WM_TIMER */ if wparam.0 == window_shape::TIMER => {
-                    window_shape::timer(hwnd, is_fullscreen_hwnd(hwnd.0));
+                    window_shape::timer(hwnd, is_fullscreen_hwnd(hwnd.0 as isize));
                     return LRESULT(0);
                 }
                 0x0002 /* WM_DESTROY */ => window_shape::detach(hwnd),
@@ -581,7 +589,7 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
                 // draw the old grey caption and border over ours.
                 0x0085 /* WM_NCPAINT */ | 0x00AE | 0x00AF /* draw caption, draw frame */ if window_shape::is_cut(hwnd) => return LRESULT(0),
                 0x0086 /* WM_NCACTIVATE */ => {
-                    window_shape::set_active(hwnd, wparam.0 != 0, is_fullscreen_hwnd(hwnd.0));
+                    window_shape::set_active(hwnd, wparam.0 != 0, is_fullscreen_hwnd(hwnd.0 as isize));
                 }
                 // Paint the grip strips in the theme colour (the window class has no background brush).
                 0x0014 /* WM_ERASEBKGND */ => return LRESULT(1),
@@ -624,23 +632,23 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
                     // state (frame colour, then background, then glyph), which flickered on repaints.
                     let rc = ps.rcPaint;
                     let (w, h) = (rc.right - rc.left, rc.bottom - rc.top);
-                    let mem = CreateCompatibleDC(hdc);
+                    let mem = CreateCompatibleDC(Some(hdc));
                     let bmp = if w > 0 && h > 0 { CreateCompatibleBitmap(hdc, w, h) } else { Default::default() };
                     let buffered = !mem.is_invalid() && !bmp.is_invalid();
                     let target = if buffered { mem } else { hdc };
-                    let old_bmp = if buffered { SelectObject(mem, bmp) } else { Default::default() };
+                    let old_bmp = if buffered { SelectObject(mem, bmp.into()) } else { Default::default() };
                     if buffered {
                         let _ = SetViewportOrgEx(mem, -rc.left, -rc.top, None);
                     }
                     let brush = CreateSolidBrush(COLORREF(window_shape::under(FRAME_COLOR.load(Ordering::Relaxed), window_shape::dim(hwnd))));
                     FillRect(target, &rc, brush);
-                    let _ = DeleteObject(brush);
+                    let _ = DeleteObject(brush.into());
                     paint_max_button(hwnd, target);
                     if buffered {
                         let _ = SetViewportOrgEx(mem, 0, 0, None);
-                        let _ = BitBlt(hdc, rc.left, rc.top, w, h, mem, 0, 0, SRCCOPY);
-                        SelectObject(mem, old_bmp);
-                        let _ = DeleteObject(bmp);
+                        let _ = BitBlt(hdc, rc.left, rc.top, w, h, Some(mem), 0, 0, SRCCOPY);
+                        SelectObject(mem, old_bmp.into());
+                        let _ = DeleteObject(bmp.into());
                     }
                     if !mem.is_invalid() {
                         let _ = DeleteDC(mem);
@@ -649,7 +657,7 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
                     return LRESULT(0);
                 }
                 0x0113 /* WM_TIMER */ if wparam.0 == MAXBTN_FADE_TIMER => {
-                    let done = with_max_button(hwnd.0, |b| {
+                    let done = with_max_button(hwnd.0 as isize, |b| {
                         let done = b.fade_progress(tick_ms()) >= 1.0;
                         if done {
                             b.fade_ms = 0;
@@ -658,7 +666,7 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
                     });
                     invalidate_max_button(hwnd);
                     if done {
-                        let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(hwnd, MAXBTN_FADE_TIMER);
+                        let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(hwnd), MAXBTN_FADE_TIMER);
                     }
                     return LRESULT(0);
                 }
@@ -666,7 +674,7 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
                 // to the default handler so Windows can show Snap Layouts.
                 0x00A0 /* WM_NCMOUSEMOVE */ => {
                     let over = wparam.0 == HTMAXBUTTON as usize;
-                    let changed = with_max_button(hwnd.0, |b| {
+                    let changed = with_max_button(hwnd.0 as isize, |b| {
                         let c = b.hover != over;
                         b.hover = over;
                         if !over {
@@ -689,19 +697,19 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
                     }
                 }
                 0x02A2 /* WM_NCMOUSELEAVE */ => {
-                    with_max_button(hwnd.0, |b| {
+                    with_max_button(hwnd.0 as isize, |b| {
                         b.hover = false;
                         b.pressed = false;
                     });
                     invalidate_max_button(hwnd);
                 }
                 0x00A1 /* WM_NCLBUTTONDOWN */ | 0x00A3 /* WM_NCLBUTTONDBLCLK */ if wparam.0 == HTMAXBUTTON as usize => {
-                    with_max_button(hwnd.0, |b| b.pressed = true);
+                    with_max_button(hwnd.0 as isize, |b| b.pressed = true);
                     invalidate_max_button(hwnd);
                     return LRESULT(0);
                 }
                 0x00A2 /* WM_NCLBUTTONUP */ if wparam.0 == HTMAXBUTTON as usize => {
-                    let was_pressed = with_max_button(hwnd.0, |b| std::mem::replace(&mut b.pressed, false));
+                    let was_pressed = with_max_button(hwnd.0 as isize, |b| std::mem::replace(&mut b.pressed, false));
                     if was_pressed {
                         use windows::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_MAXIMIZE, SW_RESTORE};
                         let _ = ShowWindow(hwnd, if IsZoomed(hwnd).as_bool() { SW_RESTORE } else { SW_MAXIMIZE });
@@ -716,7 +724,7 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
                         // for this window's DPI, or the top of the tab strip and the window buttons are clipped.
                         // Not in full screen: there the window must cover the monitor exactly, even if it
                         // was maximized when F11 was pressed.
-                        if IsZoomed(hwnd).as_bool() && !is_fullscreen_hwnd(hwnd.0) {
+                        if IsZoomed(hwnd).as_bool() && !is_fullscreen_hwnd(hwnd.0 as isize) {
                             use windows::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
                             use windows::Win32::UI::WindowsAndMessaging::{
                                 NCCALCSIZE_PARAMS, SM_CXFRAME, SM_CXPADDEDBORDER, SM_CYFRAME,
@@ -782,7 +790,7 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
             }
             // WM_NCACTIVATE with -1: note the change, but do not draw the caption (tao still sees it).
             let lparam = if msg == 0x0086 && window_shape::is_cut(hwnd) { LPARAM(-1) } else { lparam };
-            let prev_ptr = orig_wndproc_for(hwnd.0).unwrap_or_else(|| ORIG_WNDPROC.load(Ordering::Relaxed));
+            let prev_ptr = orig_wndproc_for(hwnd.0 as isize).unwrap_or_else(|| ORIG_WNDPROC.load(Ordering::Relaxed));
             if prev_ptr != 0 && prev_ptr != borderless_resize_wndproc as *const () as usize as isize {
                 let prev_fn: WNDPROC = std::mem::transmute(prev_ptr);
                 CallWindowProcW(prev_fn, hwnd, msg, wparam, lparam)
@@ -794,11 +802,11 @@ pub(crate) fn install_native_win32_window_features(window: &Window, chrome_wv: &
         // Subclass once per window, and remember each window's own previous procedure (never our
         // own: chaining to ourselves would recurse forever).
         let ours = borderless_resize_wndproc as *const () as usize as isize;
-        if orig_wndproc_for(hwnd.0).is_none() {
+        if orig_wndproc_for(hwnd.0 as isize).is_none() {
             let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, ours);
             if prev != 0 && prev != ours {
                 ORIG_WNDPROC.store(prev, Ordering::Relaxed);
-                ORIG_WNDPROCS.lock().unwrap_or_else(|e| e.into_inner()).push((hwnd.0, prev));
+                ORIG_WNDPROCS.lock().unwrap_or_else(|e| e.into_inner()).push((hwnd.0 as isize, prev));
             }
             window_shape::attach(hwnd, FRAME_COLOR.load(Ordering::Relaxed));
         }

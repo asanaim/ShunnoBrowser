@@ -12,18 +12,18 @@ pub(crate) fn stack_views(chrome_wv: &WebView, pages: &[&WebView]) {
     use wry::WebViewExtWindows;
     let hwnd_of = |wv: &WebView| -> Option<HWND> {
         let mut h = HWND::default();
-        unsafe { wv.controller().ParentWindow(&mut h).ok().filter(|_| h.0 != 0).map(|_| h) }
+        unsafe { wv.controller().ParentWindow(&mut h).ok().filter(|_| !h.0.is_null()).map(|_| h) }
     };
     let Some(chrome) = hwnd_of(chrome_wv) else { return };
     unsafe {
         for wv in pages.iter().rev() {
             if let Some(h) = hwnd_of(wv) {
                 if h.0 != chrome.0 {
-                    let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    let _ = SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
             }
         }
-        let _ = SetWindowPos(chrome, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        let _ = SetWindowPos(chrome, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 
@@ -323,8 +323,8 @@ pub(crate) fn bring_webview_to_top(wv: &WebView) {
     use wry::WebViewExtWindows;
     unsafe {
         let mut h = HWND::default();
-        if wv.controller().ParentWindow(&mut h).is_ok() && h.0 != 0 {
-            let _ = SetWindowPos(h, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        if wv.controller().ParentWindow(&mut h).is_ok() && !h.0.is_null() {
+            let _ = SetWindowPos(h, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
     }
 }
