@@ -160,28 +160,3 @@ pub fn guarded_user_scripts(parts: &[(String, String)]) -> String {
     out.push_str("})();\n");
     out
 }
-
-/// Name and text of every script, for a backup.
-pub fn script_texts() -> Vec<(String, String)> {
-    let files = fs::read_dir(user_scripts_dir()).into_iter().flatten().flatten();
-    files.filter_map(|f| Some((f.file_name().into_string().ok().filter(|n| n.ends_with(".js"))?, fs::read_to_string(f.path()).ok()?))).collect()
-}
-
-/// A script's file name that stays in the scripts folder.
-pub fn script_name(name: &str) -> Option<&str> {
-    let stem = name.strip_suffix(".js")?;
-    let plain = !stem.is_empty() && name.len() <= 120 && !name.starts_with('.') && !name.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) && !name.chars().any(char::is_control);
-    plain.then_some(name)
-}
-
-/// Puts the scripts of a backup in the folder. One that is there already under its name stays.
-pub fn add_scripts(scripts: &[(String, String)]) {
-    for (name, text) in scripts {
-        if let Some(name) = script_name(name) {
-            let path = user_scripts_dir().join(name);
-            if !path.exists() {
-                let _ = crate::state::write_atomic(&path, text.as_bytes());
-            }
-        }
-    }
-}

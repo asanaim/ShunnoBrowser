@@ -1107,12 +1107,6 @@ impl Blocker {
         });
     }
 
-    /// The choice of lists from a backup.
-    pub fn use_choice(&self, from: FilterSettings) {
-        let from = from.normalized();
-        update_settings(|s| (s.enabled, s.auto_update, s.interval_days) = (from.enabled, from.auto_update, from.interval_days));
-    }
-
     pub fn set_auto_update(&self, on: bool) {
         update_settings(|s| s.auto_update = on);
     }

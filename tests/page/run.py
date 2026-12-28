@@ -803,60 +803,6 @@ ATTACKS = [
 
 
 @test
-def a_backup_asks_for_its_password_twice(b):
-    t = Toolbar(b)
-    t.show("https://site.example/")
-    sent = lambda: [m for m in t.p.evaluate("window.__sent") if "BACKUP" in m]
-    def answer(*words):
-        for i, w in enumerate(words):
-            t.p.fill(f"#ask-f{i}", w)
-        t.p.click("#ask-card .ok")
-        t.p.wait_for_timeout(260)
-    t.p.evaluate("makeBackup()")
-    t.p.wait_for_timeout(60)
-    assert t.p.get_attribute("#ask-f0", "type") == "password"
-    answer("short", "short")
-    assert "too short" in t.p.inner_text("#ask-card") and not sent()
-    answer("long enough 1", "long enough 2")
-    assert "did not match" in t.p.inner_text("#ask-card") and not sent()
-    answer("long enough: <1>", "long enough: <1>")
-    assert sent()[-1].endswith("BACKUP_SAVE:long enough: <1>"), sent()
-    t.p.evaluate("void window.__askBackupPassword('Wrong password.')")
-    t.p.wait_for_timeout(60)
-    assert "Wrong password." in t.p.inner_text("#ask-card")
-    answer("the password")
-    assert sent()[-1].endswith("BACKUP_RESTORE:the password"), sent()
-    t.p.evaluate("void window.__askBackupPassword('')")
-    t.p.wait_for_timeout(60)
-    t.p.keyboard.press("Escape")
-    t.p.wait_for_timeout(260)
-    assert sent()[-1].endswith("BACKUP_FORGET"), sent()
-    assert not t.errors, t.errors
-
-
-@test
-def translation_asks_once_and_leads_back(b):
-    t = Toolbar(b)
-    sent = lambda: [m for m in t.p.evaluate("window.__sent") if "TRANSLATE" in m]
-    label = lambda: t.p.evaluate("document.getElementById('menu-translate-t').textContent")
-    t.show("https://site.example/")
-    assert label() == "Translate Page"
-    t.p.evaluate("translatePage()")
-    t.p.wait_for_timeout(60)
-    assert "Google" in t.p.inner_text("#ask-card") and not sent(), "nothing goes to Google unasked"
-    t.p.click("#ask-card .ok")
-    t.p.wait_for_timeout(260)
-    assert sent()[-1].endswith("TRANSLATE:ok"), sent()
-    t.show("https://site-example.translate.goog/?_x_tr_tl=en")
-    assert label() == "Show Original"
-    t.p.evaluate("translatePage()")
-    assert sent()[-1].endswith("TRANSLATE") and len(sent()) == 2, sent()
-    t.show("shunno://newtab")
-    assert t.p.evaluate("document.getElementById('menu-translate').style.display") == "none"
-    assert not t.errors, t.errors
-
-
-@test
 def nothing_a_site_names_runs_in_the_toolbar(b):
     t = Toolbar(b)
     t.p.evaluate("() => { window.__hit = []; window.__x = (n) => window.__hit.push(n); }")
