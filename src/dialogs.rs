@@ -72,6 +72,33 @@ pub(crate) fn file_dialog(_hwnd: isize, _save: bool, _kind: &FileKind) -> Option
     None
 }
 
+/// Windows' own dialog for choosing a folder, opened at `start`.
+#[cfg(windows)]
+pub(crate) fn folder_dialog(hwnd: isize, title: &str, start: &std::path::Path) -> Option<std::path::PathBuf> {
+    use windows::core::HSTRING;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{CoCreateInstance, CoTaskMemFree, CLSCTX_INPROC_SERVER};
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, IShellItem, SHCreateItemFromParsingName, FOS_FORCEFILESYSTEM, FOS_PICKFOLDERS, SIGDN_FILESYSPATH};
+    unsafe {
+        let dlg: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dlg.SetOptions(dlg.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
+        let _ = dlg.SetTitle(&HSTRING::from(title));
+        if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(start), None) {
+            let _ = dlg.SetFolder(&item);
+        }
+        dlg.Show(Some(HWND(hwnd as *mut _))).ok()?;
+        let p = dlg.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let out = p.to_string().ok();
+        CoTaskMemFree(Some(p.0 as *const core::ffi::c_void));
+        out.map(std::path::PathBuf::from)
+    }
+}
+
+#[cfg(not(windows))]
+pub(crate) fn folder_dialog(_hwnd: isize, _title: &str, _start: &std::path::Path) -> Option<std::path::PathBuf> {
+    None
+}
+
 /// The window's native handle.
 #[cfg(windows)]
 pub(crate) fn window_handle(window: &Window) -> isize {

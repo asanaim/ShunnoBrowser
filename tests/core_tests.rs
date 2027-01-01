@@ -1475,7 +1475,7 @@ fn the_menu_is_short_and_settings_has_sections() {
     assert_eq!(nav.len(), 14);
     assert!(nav.contains(&"blocker") && !ui.contains("panel-blocker") && !ui.contains("toggleDrawer('blocker'"), "one place for the blocker");
     // Passwords, Site Permissions and the download settings live in Settings only.
-    for id in ["pw-list", "pw-search", "pw-status", "perm-list", "custom-dl-dir-input", "dl-threads-select", "max-conc-select", "speed-limit-select", "on-complete-select",
+    for id in ["pw-list", "pw-search", "pw-status", "perm-list", "btn-dl-dir", "dl-threads-select", "max-conc-select", "speed-limit-select", "on-complete-select",
         "btn-ffmpeg-setup", "btn-ytdlp-setup", "mux-video-input"] {
         assert_eq!((settings.matches(&format!("id=\"{id}\"")).count(), ui.matches(&format!("id=\"{id}\"")).count()), (1, 1), "{id} once, in settings");
     }
@@ -1840,7 +1840,7 @@ fn final_audit_fixes() {
     assert_eq!(pl.variants.len(), 1);
     let d = include_str!("../src/downloader.rs");
     assert!(d.contains("if subs.len() > MAX_HLS_SUBLISTS {") && d.contains("body.len() + chunk.len() > MAX_PLAYLIST_BYTES"));
-    assert!(d.contains("t.url == normalized_url && t.kind == kind).map(|t| (t.id, t.saved_path.clone()))"), "Replace keeps the other kinds");
+    assert!(d.contains("t.url == normalized_url && t.kind == kind).map(|t| (t.id, own_finished_file(t)))"), "Replace keeps the other kinds");
     // Windows: Peek events reach their window; each window keeps its own layout cache.
     let main = app_source();
     assert!(main.contains("p.peek.as_ref().map(|k| k.id) == Some(t)") && main.contains("applied: TAB_APPLIED.with("));
@@ -3567,4 +3567,79 @@ fn scriptlets_in_another_order_are_the_same_scriptlets() {
     assert_ne!(scriptlets::signature(a), scriptlets::signature(&a.replace("a(1)", "a(3)")));
     assert_ne!(scriptlets::signature(a), scriptlets::signature("head\ntry {\na(1)\n} catch (e) {}\n"));
     assert!(app_source().contains("let hash = scriptlets::signature(&code);"));
+}
+
+#[test]
+fn downloads_go_to_windows_own_folder_unless_another_was_chosen() {
+    let win = std::path::PathBuf::from(if cfg!(windows) { "D:\\Files\\Downloads" } else { "/d/Files/Downloads" });
+    let other = std::env::temp_dir().to_string_lossy().into_owned();
+    let pick = |c: Option<&str>| state::choose_downloads_dir(c, Some(win.clone()), None);
+    assert_eq!(pick(None), win, "no folder of its own inside Downloads");
+    assert_eq!(pick(Some("  ")), win);
+    assert_eq!(pick(Some("just a name")), win, "a path that depends on where Shunno was started is no choice");
+    assert_eq!(pick(Some(&other)), std::path::PathBuf::from(&other));
+    // Nothing is sorted into subfolders by kind, wherever the file comes from.
+    for src in [include_str!("../src/downloader.rs"), include_str!("../src/engine_hooks.rs"), include_str!("../src/tab_view.rs")] {
+        assert!(!src.contains("downloads_root_dir().join(&category)"));
+        assert!(!src.contains("downloads_root_dir().join(\"PDFs\")") && !src.contains("downloads_root_dir().join(\"Screenshots\")"));
+    }
+}
+
+#[test]
+fn replacing_a_download_never_deletes_a_file_shunno_did_not_make() {
+    use downloader::{DownloadTask, NativeDownloadEngine};
+    let dir = std::env::temp_dir().join(format!("shunno_replace_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("Documents")).unwrap();
+    state::BrowserStorage::set_custom_downloads_dir(Some(dir.to_string_lossy().into_owned()));
+    let (theirs, sorted) = (dir.join("report.pdf"), dir.join("Documents").join("report.pdf"));
+    std::fs::write(&theirs, "the user's own").unwrap();
+    std::fs::write(&sorted, "the user's own").unwrap();
+    let (ours, changed, broken) = (dir.join("ours.pdf"), dir.join("changed.pdf"), dir.join("broken.pdf"));
+    std::fs::write(&ours, "12345").unwrap();
+    std::fs::write(&changed, "another file with this name").unwrap();
+    std::fs::write(&broken, "12345").unwrap();
+    let url = "https://files.example/report.pdf";
+    let task = |id: u64, path: &std::path::Path, status: &str| -> DownloadTask {
+        serde_json::from_value(serde_json::json!({"id": id, "url": url, "file_name": "report.pdf", "total_bytes": 5, "downloaded_bytes": 5, "status": status,
+            "speed_bps": 0, "threads": 1, "category": "Documents", "supports_ranges": true, "referer": null, "cookie": null, "sha256": null,
+            "saved_path": path.to_string_lossy(), "error_message": null, "segment_map": "", "kind": "HTTP"})).unwrap()
+    };
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let e = NativeDownloadEngine::new(0, false, 3);
+    {
+        let mut l = e.tasks.lock().unwrap();
+        let kind = downloader::KIND_HTTP.to_string();
+        for (id, p, s) in [(9_001, &ours, "COMPLETED"), (9_002, &changed, "COMPLETED"), (9_003, &broken, "FAILED")] {
+            l.push(DownloadTask { kind: kind.clone(), ..task(id, p, s) });
+        }
+    }
+    e.enqueue(rt.handle(), url.to_string(), 1, None, None, "OVERWRITE", Some(86_400), false);
+    let left = [&theirs, &sorted, &ours, &changed, &broken].map(|p| p.exists());
+    let mine: Vec<u64> = e.tasks.lock().unwrap().iter().filter(|t| t.url == url).map(|t| t.id).collect();
+    mine.into_iter().for_each(|id| e.delete(id));
+    state::BrowserStorage::set_custom_downloads_dir(None);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(left, [true, true, false, true, true], "only the file this download made, unchanged, may go");
+}
+
+#[test]
+fn a_download_that_ends_between_two_looks_is_noticed() {
+    use downloader::{list_mark, NativeDownloadEngine};
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let e = NativeDownloadEngine::new(0, false, 3);
+    let url = "https://files.example/quick.zip";
+    e.enqueue(rt.handle(), url.to_string(), 1, None, None, "CHECK", Some(86_400), false);
+    let mut l = e.tasks.lock().unwrap().clone();
+    e.delete(l.iter().find(|t| t.url == url).unwrap().id);
+    l.retain(|t| t.url == url);
+    l[0].status = "DOWNLOADING".into();
+    let seen = list_mark(&l);
+    l[0].downloaded_bytes += 5;
+    assert_eq!(seen, list_mark(&l), "progress alone is the running download's own refresh");
+    l[0].status = "COMPLETED".into();
+    assert_ne!(seen, list_mark(&l));
+    assert_ne!(list_mark(&l), list_mark(&[]));
+    let main = app_source();
+    assert!(main.contains("if busy || was_busy || mark != seen {"));
+    assert!(main.contains("had_active_downloads |= delay_secs.is_none();"), "the chosen action runs after a quick download too");
 }
