@@ -25,7 +25,9 @@ pub(crate) fn pause_tab(webview: &WebView, tab_id: usize) {
     let Ok(core) = (unsafe { webview.controller().CoreWebView2() }) else { return };
     let core2 = core.clone();
     let answered = ExecuteScriptCompletedHandler::create(Box::new(move |_, raw| {
-        let answer = tab_memory::read_answer(&raw);
+        let mut source = windows::core::PWSTR::null();
+        let at = unsafe { core2.Source(&mut source) }.ok().map(|_| webview2_com::take_pwstr(source)).unwrap_or_default();
+        let answer = tab_memory::read_answer(&raw).filter(|a| tab_memory::same_origin(&a.origin, &at));
         let core3 = core2.clone();
         let listed = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, raw| {
             if let Some(a) = answer {
@@ -104,7 +106,7 @@ pub(crate) fn forget_tab_view(tab_id: usize) {
     TAB_NET_FILTERS.with(|m| m.borrow_mut().remove(&tab_id));
     // The sequence goes on, so an answer still on its way to the old view is not taken for the new one's.
     SCRIPTLETS.with(|m| m.borrow_mut().remove(&tab_id));
-    GUARD_IDS.with(|m| if let Some(e) = m.borrow_mut().get_mut(&tab_id) { *e = (e.0 + 1, None) });
+    GUARD_IDS.with(|m| if let Some(e) = m.borrow_mut().get_mut(&tab_id) { *e = (e.0 + 1, Vec::new()) });
     TAB_APPLIED.with(|m| m.borrow_mut().remove(&tab_id));
     WAKE_IDS.with(|m| m.borrow_mut().remove(&tab_id));
 }
@@ -216,7 +218,7 @@ pub(crate) fn print_tab_to_pdf(webview: &WebView, page_title: &str) {
         let reveal_path = out_str.clone();
         let handler = PrintToPdfCompletedHandler::create(Box::new(move |res, is_successful| {
             if res.is_ok() && is_successful {
-                let _ = Command::new("explorer.exe")
+                let _ = Command::new(state::windows_program("explorer.exe"))
                     .args(["/select,", &reveal_path])
                     .spawn();
             }
@@ -258,7 +260,7 @@ pub(crate) fn capture_tab_screenshot_to_file(webview: &WebView) {
                             return Ok(());
                         };
                         if fs::write(&out_path, &bytes).is_ok() {
-                            let _ = Command::new("explorer.exe")
+                            let _ = Command::new(state::windows_program("explorer.exe"))
                                 .args(["/select,", &out_path.to_string_lossy()])
                                 .spawn();
                         }

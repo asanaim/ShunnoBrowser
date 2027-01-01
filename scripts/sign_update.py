@@ -7,7 +7,7 @@
   python scripts/sign_update.py manifest <exe> <version> <url> <out.json>
       Writes latest.json. Signs it when the UPDATE_SIGNING_KEY environment variable holds the PEM.
 """
-import hashlib, json, os, sys
+import hashlib, json, os, sys, time
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -30,13 +30,16 @@ def manifest(exe, version, url, out):
     version = version.strip().lstrip("v")
     with open(exe, "rb") as f:
         sha = hashlib.sha256(f.read()).hexdigest()
-    sig = ""
+    sig = expiry_sig = ""
+    expires = int(time.time()) + 180 * 86400
     pem = os.environ.get("UPDATE_SIGNING_KEY", "").strip()
     if pem:
         key = serialization.load_pem_private_key(pem.encode(), password=None)
-        sig = key.sign(message(version, sha, url)).hex()
+        signed = message(version, sha, url)
+        sig = key.sign(signed).hex()
+        expiry_sig = key.sign(f"shunno-update-expiry-v1\n{expires}\n".encode() + signed).hex()
     with open(out, "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"version": version, "url": url, "sha256": sha, "signature": sig}, f)
+        json.dump({"version": version, "url": url, "sha256": sha, "signature": sig, "expires": expires, "expiry_signature": expiry_sig}, f)
     print(f"latest.json: version={version} sha256={sha[:12]}... signed={'yes' if sig else 'no (notify-only)'}")
 
 if __name__ == "__main__":

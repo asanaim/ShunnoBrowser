@@ -207,7 +207,11 @@ pub fn sanitize_download_filename(raw: &str) -> String {
     }
 
     // Prevent writing into any scripts subdirectory
-    if cleaned.to_ascii_lowercase().ends_with(".js") {
+    // Nor a shortcut, a DLL redirection file or a shell class ("name.{...}"): Windows acts on these
+    // by their ending alone, and Chrome renames them too.
+    let low = cleaned.to_ascii_lowercase();
+    let shell = low.rsplit_once('.').is_some_and(|(_, e)| matches!(e, "lnk" | "local") || (e.starts_with('{') && e.ends_with('}')));
+    if low.ends_with(".js") || shell {
         cleaned.push_str(".download");
     }
 
@@ -769,7 +773,6 @@ impl NativeDownloadEngine {
     // ---------------- Queue persistence & housekeeping ----------------
 
     pub fn export_history_csv(&self) -> Result<PathBuf, String> {
-        let out_path = BrowserStorage::downloads_root_dir().join("download_history.csv");
         let list = self.tasks.lock().map_err(|e| e.to_string())?;
         let mut csv = String::from("ID,FileName,Category,Status,TotalBytes,SHA256,SavedPath,URL\n");
         // Quote every field and neutralise spreadsheet formula injection.
@@ -790,6 +793,7 @@ impl NativeDownloadEngine {
                 esc(&t.url),
             ));
         }
+        let out_path = reserve_unique_path(&BrowserStorage::downloads_root_dir(), "download_history.csv").map_err(|e| e.to_string())?;
         fs::write(&out_path, csv).map_err(|e| e.to_string())?;
         Ok(out_path)
     }
@@ -1040,16 +1044,9 @@ impl NativeDownloadEngine {
                     }) {
                         let u = u.trim().to_string();
                         if u != t.url {
-                            t.url = u;
+                            use_new_link(t, &u);
                             // A new mirror invalidates partial data: segment boundaries depend on its size.
-                            let prefix = format!("{}_", t.id);
-                            if let Ok(entries) = fs::read_dir(Self::parts_dir()) {
-                                for e in entries.flatten() {
-                                    if e.file_name().to_str().map(|n| n.starts_with(&prefix)).unwrap_or(false) {
-                                        let _ = fs::remove_file(e.path());
-                                    }
-                                }
-                            }
+                            remove_parts(&Self::parts_dir(), t.id);
                         }
                     }
                     if t.kind == KIND_NATIVE {
@@ -1361,6 +1358,9 @@ pub fn queue_json(tasks: &[DownloadTask]) -> String {
 }
 
 fn save_queue_of(tasks: &Mutex<Vec<DownloadTask>>) {
+    // One writer at a time, so that an older list cannot finish after a newer one.
+    static ORDER: Mutex<()> = Mutex::new(());
+    let _order = ORDER.lock().unwrap_or_else(|e| e.into_inner());
     let json = tasks.lock().ok().map(|l| queue_json(&l));
     if let Some(json) = json {
         write_atomic(&NativeDownloadEngine::queue_file_path(), json.as_bytes());
@@ -1588,8 +1588,10 @@ async fn download_http(
         match result {
             Ok(()) => return Ok(()),
             Err(e) if e == "Paused" || !ctx.is_running() => return Err("Paused".to_string()),
+            // What is here stays, to go on from later.
+            Err(e) if !range_refused(&e, ctx.tasks.lock().ok().and_then(|l| l.iter().find(|t| t.id == task.id).map(|t| t.downloaded_bytes)).unwrap_or(0)) => return Err(format!("{e} (resumable)")),
             Err(e) => {
-                // CDN refused parallel ranges (429/403/503 or ignored Range): restart cleanly on one connection.
+                // The server refused parallel ranges: restart cleanly on one connection.
                 clear_offsets(key);
                 update_task(&ctx.tasks, task.id, |t| {
                     t.threads = 1;
@@ -1972,6 +1974,46 @@ async fn run_http(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     finalize_completed(ctx, task.id, &part_path, None).await
 }
 
+/// Puts another address on a download. Cookies and referrer belong to the server they came from.
+pub fn use_new_link(t: &mut DownloadTask, url: &str) {
+    let origin = |u: &str| url::Url::parse(split_route_prefix(u).1).ok().map(|u| u.origin().ascii_serialization());
+    if origin(&t.url) != origin(url) {
+        t.cookie = None;
+        t.referer = None;
+    }
+    t.url = url.to_string();
+}
+
+/// Removes the pieces of download `id`, files and folders alike.
+pub fn remove_parts(dir: &Path, id: u64) {
+    let prefix = format!("{id}_");
+    let entries = fs::read_dir(dir).into_iter().flatten().flatten();
+    for e in entries.filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(&prefix))) {
+        let p = e.path();
+        let _ = if p.is_dir() { fs::remove_dir_all(&p) } else { fs::remove_file(&p) };
+    }
+}
+
+/// Whether a server refused to send the file in pieces, so that it is worth starting over with one
+/// connection. A lost connection is not that. `done`: bytes already here, not thrown away for a
+/// refusal that may only be for now.
+pub fn range_refused(error: &str, done: u64) -> bool {
+    let code = |c: u16| error.contains(&format!("HTTP {c} on ranged request"));
+    error.contains("mismatched Content-Range") || code(200) || (done == 0 && (code(403) || code(429) || code(503)))
+}
+
+/// A private tab's cookies are never written to a file.
+pub fn takes_cookie_file(t: &DownloadTask) -> bool {
+    !t.private && t.cookie.is_some()
+}
+
+/// The list as the toolbar gets it: it never shows cookies, and sealing them for every push would
+/// cost time and make each state look new.
+pub fn for_toolbar(mut list: Vec<DownloadTask>) -> Vec<DownloadTask> {
+    list.iter_mut().for_each(|t| t.cookie = None);
+    list
+}
+
 /// Changes whenever a download is added, goes or changes its status.
 pub fn list_mark(list: &[DownloadTask]) -> u64 {
     use std::hash::{Hash, Hasher};
@@ -1996,10 +2038,18 @@ async fn finalize_completed(ctx: &JobCtx, task_id: u64, part_path: &Path, name_o
         .unwrap_or_else(|| "download.bin".to_string());
     let final_name = sanitize_download_filename(&name_override.unwrap_or(current_name));
     let part = part_path.to_path_buf();
+    // Marked before it gets its place: the mark moves with the file, and there is no moment in the
+    // downloads folder without it (reading a large file takes a while).
+    let mark = ctx.tasks.lock().ok().and_then(|l| l.iter().find(|i| i.id == task_id).map(|t| (t.url.clone(), t.referer.clone(), t.private)));
 
     let (dest, sha, size) = tokio::task::spawn_blocking(move || -> Result<(PathBuf, Option<String>, u64), String> {
         let target_dir = BrowserStorage::downloads_root_dir();
         let dest = reserve_unique_path(&target_dir, &final_name).map_err(|e| e.to_string())?;
+        if let Some((url, referer, private)) = &mark {
+            // The mark says where a file is from; for a private tab only that it is from the Internet.
+            let (_, bare) = split_route_prefix(url);
+            mark_of_the_web(&part, if *private { "about:internet" } else { bare }, referer.as_deref().filter(|_| !*private));
+        }
         // `dest` is our own empty placeholder now, so replacing it can never destroy another file.
         if fs::rename(&part, &dest).is_err() {
             if let Err(e) = fs::copy(&part, &dest) {
@@ -2065,12 +2115,6 @@ pub fn mark_of_the_web(path: &Path, host_url: &str, referrer: Option<&str>) {
 }
 
 fn mark_completed(ctx: &JobCtx, task_id: u64, dest: &Path, sha: Option<String>, size: u64) {
-    let origin = ctx.tasks.lock().ok().and_then(|l| l.iter().find(|i| i.id == task_id).map(|t| (t.url.clone(), t.referer.clone(), t.private)));
-    if let Some((url, referer, private)) = origin {
-        // The mark says where a file is from; for a private tab only that it is from the Internet.
-        let (_, bare) = split_route_prefix(&url);
-        mark_of_the_web(dest, if private { "about:internet" } else { bare }, referer.as_deref().filter(|_| !private));
-    }
     if let Ok(mut list) = ctx.tasks.lock() {
         if let Some(t) = list.iter_mut().find(|i| i.id == task_id) {
             t.file_name = dest.file_name().and_then(|s| s.to_str()).unwrap_or("download.bin").to_string();
@@ -2320,7 +2364,7 @@ fn kill_tree(child: &mut std::process::Child) {
     #[cfg(windows)]
     {
         // PyInstaller builds (yt-dlp.exe) run a child process; kill the whole tree.
-        let _ = hidden_command("taskkill")
+        let _ = hidden_command(crate::state::windows_program("taskkill.exe"))
             .args(["/PID", &child.id().to_string(), "/T", "/F"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -2409,7 +2453,7 @@ pub fn end_all_tools() {
     let pids: Vec<u32> = live_tools().lock().map(|s| s.iter().copied().collect()).unwrap_or_default();
     #[cfg(windows)]
     for pid in pids {
-        let _ = hidden_command("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        let _ = hidden_command(crate::state::windows_program("taskkill.exe")).args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
     }
     #[cfg(not(windows))]
     let _ = pids;
@@ -2846,6 +2890,8 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     fs::create_dir_all(&done_dir).map_err(|e| e.to_string())?;
 
     let mut cmd = hidden_command(&ytdlp);
+    // yt-dlp looks for helpers (a JavaScript runtime) in the folder it is started in.
+    cmd.current_dir(&temp_dir);
     cmd.env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1");
     // Only what is given here: a yt-dlp configuration file elsewhere on the PC could add commands.
     cmd.arg("--ignore-config");
@@ -2854,7 +2900,7 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     let cookie_file = temp_dir.join("cookies.txt");
     let host = url::Url::parse(&task.url).ok().and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase())).unwrap_or_default();
     let is_youtube = host.ends_with("youtube.com") || host == "youtu.be";
-    if let (Some(c), false) = (&task.cookie, is_youtube || host.is_empty()) {
+    if let (Some(c), false) = (task.cookie.as_ref().filter(|_| takes_cookie_file(task)), is_youtube || host.is_empty()) {
         if let Some(jar) = netscape_cookie_jar(&host, c, task.url.starts_with("https://")) {
             if fs::write(&cookie_file, jar).is_ok() {
                 cmd.arg("--cookies").arg(&cookie_file);

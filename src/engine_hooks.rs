@@ -520,6 +520,8 @@ pub(crate) fn attach_native_webview2_hooks(
                 }
                 let host = extract_host(&uri);
                 let pol = state::site_policy_for(&host);
+                // The list of what was blocked is about the page now being opened.
+                blocker::block_log().clear(tab_id);
                 TAB_NET_POLICY.with(|m| m.borrow_mut().insert(tab_id, (pol.adblock, !pol.images_enabled)));
                 set_net_filters(&sender, tab_id, NetFilters::for_page(&uri));
                 // Scriptlets of the filter lists (##+js rules) for the page being opened: all sites,
@@ -585,6 +587,11 @@ pub(crate) fn attach_native_webview2_hooks(
                     let mut o = windows::core::PWSTR::null();
                     if req.Headers().is_ok_and(|h| h.GetHeader(w!("Origin"), &mut o).is_ok()) {
                         origin = webview2_com::take_pwstr(o);
+                    }
+                }
+                if state::gpc_on() {
+                    if let Ok(headers) = args.Request().and_then(|r| r.Headers()) {
+                        let _ = headers.SetHeader(w!("Sec-GPC"), w!("1"));
                     }
                 }
                 let mut ctx = Default::default();
@@ -656,6 +663,7 @@ pub(crate) fn attach_native_webview2_hooks(
                 };
                 let _ = args.SetResponse(&answer);
                 if !is_blocked_image {
+                    blocker::block_log().note(tab_id, &uri);
                     let _ = ad_proxy.send_event(AppEvent::AdBlocked);
                 }
                 Ok(())
@@ -1188,7 +1196,7 @@ pub(crate) fn create_tab_webview(
     let size = window.inner_size().to_logical::<f64>(window.scale_factor());
     let content_h = (size.height - CHROME_BAR_HEIGHT).max(100.0);
     let user_js = load_approved_user_scripts(&global.approved_script_hashes);
-    let init_script = build_content_init_script(policy, global, ipc_token, &user_js);
+    let init_script = build_content_init_script(policy, global, ipc_token);
 
     let title_proxy = proxy.clone();
     let nav_proxy = proxy.clone();
@@ -1286,7 +1294,7 @@ pub(crate) fn create_tab_webview(
         };
         #[cfg(not(windows))]
         let then = Then::Open(first.to_string());
-        install_content_guard(&wv, tab_id, &init_script, then);
+        install_content_guard(&wv, tab_id, &init_script, &user_js, then);
     }
     let _ = wv.set_visible(true);
     Ok(wv)

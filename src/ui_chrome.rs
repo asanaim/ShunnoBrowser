@@ -1529,6 +1529,9 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             </section>
             <section class="ss" id="ss-site"><h2><span id="site-domain-title">This Site</span></h2>
               <div class="sg" id="site-toggles-grid"></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b>Filter lists</b><i id="pause-note">On for every site that has blocking on</i></div><button class="sb" id="btn-pause" onclick="send('BLOCK_PAUSE')">Pause 15 minutes</button></div></div>
+              <div class="sh" id="blocked-head" style="display:none">Blocked on this page</div>
+              <div class="sg" id="blocked-list" style="display:none"></div>
               <div class="sg"><div class="sr"><div class="sr-t"><b>Cookies and site data</b><i>You will be signed out of this site</i></div><button class="sb red" id="btn-clear-site-data" onclick="send('CLEAR_SITE_DATA')">Clear</button></div></div>
             </section>
             <section class="ss" id="ss-scripts"><h2>User Scripts</h2>
@@ -1615,7 +1618,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
           </div>
           <div id="import-sources"></div>
           <div class="list-row">
-            <div class="meta">Shunno backup file (shunno_bookmarks.txt in Downloads)</div>
+            <div class="meta">A Shunno backup file or any list of title | address</div>
             <button class="pill-btn pill-soft" onclick="send('IMPORT_TXT_BOOKMARKS')">Import</button>
           </div>
           <div class="meta" id="import-status" style="margin-top:6px;"></div>
@@ -1932,7 +1935,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     }
     if (body.dataset.h !== html) { body.dataset.h = html; body.innerHTML = html; }
     const foot = libView === 'bookmarks'
-      ? `<button onclick="openImport()">Import…</button><button onclick="send('EXPORT_TXT_BOOKMARKS')" title="Saves shunno_bookmarks.txt to your downloads folder">Export</button>
+      ? `<button onclick="openImport()">Import…</button><button onclick="send('EXPORT_TXT_BOOKMARKS')" title="Saves a bookmarks text file to your downloads folder">Export</button>
          <span style="flex:1"></span><span class="lbl">Show bar</span>
          <button class="switch ${st.global.show_favorites_bar ? 'on' : ''}" role="switch" aria-checked="${!!st.global.show_favorites_bar}" aria-label="Show bookmarks bar (Ctrl+Shift+B)" title="Ctrl+Shift+B"
            onclick="this.classList.toggle('on'); send('TOGGLE_GLOBAL:favorites_bar')"><i></i></button>`
@@ -4156,6 +4159,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ['https_only', 'HTTPS only', 'Warns before opening an unencrypted site', g.https_only],
       ['strict_tracking', 'Strict tracking protection', 'May break some sites', g.strict_tracking],
       ['strip_tracking', 'Remove tracking from links', '', g.strip_tracking_params],
+      ['gpc', 'Global Privacy Control', 'Asks sites not to sell or share your data', g.gpc],
       ['block_popups', 'Block pop-ups', '', g.block_popups]]);
     switchRows('sg-passwords', 'TOGGLE_GLOBAL', [
       ['save_passwords', 'Offer to save passwords', 'Asks after you sign in to a site', g.save_passwords]]);
@@ -4232,6 +4236,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       .reduce((acc, d) => acc + (d.speed_bps || 0), 0);
     const liveSpdEl = document.getElementById('dl-live-speed');
     if (liveSpdEl) liveSpdEl.textContent = totalSpeed > 0 ? '· ' + fmtBytes(totalSpeed) + '/s' : '';
+
+    document.getElementById('btn-pause').textContent = state.paused_min ? 'Resume' : 'Pause 15 minutes';
+    document.getElementById('pause-note').textContent = state.paused_min ? 'Paused, ' + state.paused_min + ' min left' : 'On for every site that has blocking on';
+    const blocked = host ? state.blocked || [] : [];
+    document.getElementById('blocked-head').style.display = document.getElementById('blocked-list').style.display = blocked.length ? '' : 'none';
+    const blockedHtml = blocked.map(([h, n]) => `<div class="sr"><div class="sr-t" title="${escapeHtml(h)}"><b>${escapeHtml(h)}</b><i>${n} ${n === 1 ? 'request' : 'requests'}</i></div><button class="sb" onclick="send('BLOCKED_ALLOW:${encodeAttr(h)}')">Allow here</button></div>`).join('');
+    const blockedBox = document.getElementById('blocked-list');
+    // Rewritten only when it changed, so that a button is not replaced under the pointer.
+    if (blockedBox.dataset.h !== blockedHtml) blockedBox.innerHTML = blockedBox.dataset.h = blockedHtml;
 
     const clearSiteBtn = document.getElementById('btn-clear-site-data');
     if (clearSiteBtn) {

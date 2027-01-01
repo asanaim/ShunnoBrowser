@@ -341,6 +341,8 @@ fn test_update_manifest_signature_and_versions() {
         url: "https://github.com/asanaim/ShunnoBrowser/releases/download/latest/ShunnoBrowser.exe".into(),
         sha256: "a56c5875d765a618180353e49e08ae1625b30116c13e422dbc324e58ece4de85".into(),
         signature: "18ee4ca67592f107f1caed94fbe1307abce3a59080968da29026b7ba6b9c940390b17984e3e801a6e56b6081ad5f082c830bcb5945ee071165e3139f84f00a04".into(),
+        expires: 0,
+        expiry_signature: String::new(),
     };
     assert!(verify_manifest(&good(), pk), "signature from the Python CI signer must verify in Rust");
     let mut m = good(); m.version = "9.9.10".into(); assert!(!verify_manifest(&m, pk));
@@ -1497,7 +1499,7 @@ fn the_menu_is_short_and_settings_has_sections() {
     let main = app_source();
     let rows = ui.split("switchRows('sg-general'").nth(1).unwrap().split("renderDns(state);").next().unwrap();
     let keys: Vec<&str> = rows.split("\n      ['").skip(1).map(|x| x.split('\'').next().unwrap()).collect();
-    assert_eq!(keys.len(), 15, "no switch lost in the redesign: {keys:?}");
+    assert_eq!(keys.len(), 16, "no switch lost in the redesign: {keys:?}");
     for k in keys {
         assert!(main.contains(&format!("\"{k}\" =>")) || main.contains(&format!("gkey == \"{k}\"")), "{k} handled");
     }
@@ -3642,4 +3644,215 @@ fn a_download_that_ends_between_two_looks_is_noticed() {
     let main = app_source();
     assert!(main.contains("if busy || was_busy || mark != seen {"));
     assert!(main.contains("had_active_downloads |= delay_secs.is_none();"), "the chosen action runs after a quick download too");
+}
+
+#[test]
+fn windows_tools_are_started_by_their_full_path() {
+    let win = std::path::Path::new("C:\\Windows");
+    assert_eq!(state::windows_program_in(win, "explorer.exe"), win.join("explorer.exe"));
+    assert_eq!(state::windows_program_in(win, "taskkill.exe"), win.join("System32").join("taskkill.exe"));
+    // A bare name is looked up in the EXE's own folder first, where downloads may be.
+    for (name, src) in [("main.rs", include_str!("../src/main.rs")), ("tab_view.rs", include_str!("../src/tab_view.rs")), ("downloader.rs", include_str!("../src/downloader.rs"))] {
+        assert!(!src.contains("Command::new(\"") && !src.contains("hidden_command(\""), "{name} starts a program by a bare name");
+    }
+}
+
+#[test]
+fn shortcut_like_files_are_saved_under_a_harmless_ending() {
+    for raw in ["a.lnk", "b.LNK", "shunno.exe.local", "c.{20D04FE0-3AEA-1069-A2D8-08002B30309D}"] {
+        assert!(sanitize_download_filename(raw).ends_with(".download"), "{raw}");
+    }
+    assert_eq!(sanitize_download_filename("local.txt"), "local.txt");
+}
+
+#[test]
+fn a_tabs_stored_data_returns_only_to_the_site_it_came_from() {
+    assert!(tab_memory::same_origin("https://a.example", "https://a.example/page?q=1"));
+    assert!(!tab_memory::same_origin("https://victim.example", "https://a.example/page"));
+    assert!(!tab_memory::same_origin("https://a.example", "http://a.example/"));
+    assert!(!tab_memory::same_origin("https://a.example", ""));
+    assert!(include_str!("../src/tab_view.rs").contains("tab_memory::same_origin("));
+}
+
+#[test]
+fn each_user_script_is_installed_on_its_own() {
+    let parts = [("example.com".to_string(), "const a = 1; const a = 2;".to_string()), ("*".to_string(), "window.__b = 1;".to_string())];
+    let each = userscripts::each_guarded(&parts);
+    assert_eq!(each.len(), 2, "one broken script must not take the others with it");
+    assert!(each[1].contains("__b") && !each[1].contains("const a"));
+}
+
+#[test]
+fn a_new_link_to_another_server_gets_no_old_cookies() {
+    let task = || {
+        let mut t = some_download(1, "PAUSED");
+        t.cookie = Some("sid=1".into());
+        t.referer = Some("https://a.example/page".into());
+        t
+    };
+    let mut t = task();
+    downloader::use_new_link(&mut t, "https://a.example/b2.zip");
+    assert!(t.cookie.is_some() && t.url.ends_with("b2.zip"));
+    let mut t = task();
+    downloader::use_new_link(&mut t, "https://mirror.example/b.zip");
+    assert_eq!((t.cookie, t.referer), (None, None));
+}
+
+#[test]
+fn only_a_refused_range_starts_a_large_download_again() {
+    use downloader::range_refused;
+    assert!(range_refused("HTTP 200 on ranged request", 5_000));
+    assert!(range_refused("Server returned a mismatched Content-Range", 5_000));
+    assert!(range_refused("HTTP 429 on ranged request", 0));
+    assert!(!range_refused("HTTP 429 on ranged request", 5_000), "what is here stays");
+    assert!(!range_refused("HTTP 403 on ranged request", 5_000));
+    assert!(!range_refused("error sending request for url", 0));
+    assert!(!range_refused("Connection closed before segment completed", 5_000));
+}
+
+#[test]
+fn a_download_is_marked_as_from_the_internet_before_it_is_moved_and_read() {
+    let src = include_str!("../src/downloader.rs");
+    let end = src.split("async fn finalize_completed(").nth(1).unwrap();
+    let mark = end.find("mark_of_the_web(&part").expect("the part is marked");
+    assert!(mark < end.find("fs::rename(&part, &dest)").unwrap() && mark < end.find("sha256_file(&dest)").unwrap());
+}
+
+#[test]
+fn private_and_ytdlp_downloads_keep_their_secrets_to_themselves() {
+    let mut t = some_download(1, "DOWNLOADING");
+    t.cookie = Some("sid=1".into());
+    t.url = "https://vimeo.com/1".into();
+    assert!(downloader::takes_cookie_file(&t));
+    t.private = true;
+    assert!(!downloader::takes_cookie_file(&t), "no cookie file for a private tab");
+    assert!(include_str!("../src/downloader.rs").contains("cmd.current_dir(&temp_dir)"));
+    assert!(downloader::for_toolbar(vec![t]).iter().all(|t| t.cookie.is_none()));
+}
+
+#[test]
+fn a_new_link_removes_the_old_pieces_including_folders() {
+    let dir = std::env::temp_dir().join(format!("shunno_parts_{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("7_ytdlp").join("done")).unwrap();
+    std::fs::write(dir.join("7_data.part"), b"x").unwrap();
+    std::fs::write(dir.join("77_data.part"), b"x").unwrap();
+    downloader::remove_parts(&dir, 7);
+    assert!(!dir.join("7_ytdlp").exists() && !dir.join("7_data.part").exists() && dir.join("77_data.part").exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_never_overwritten() {
+    let dir = std::env::temp_dir().join(format!("shunno_unread_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    // Not text: kept aside, like a file that does not parse.
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("a.json");
+    std::fs::write(&file, [0xff, 0xfe, 0x00]).unwrap();
+    assert_eq!(state::load_json::<Vec<u8>>(&file), None);
+    assert!(std::fs::read_dir(&dir).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with("a.json.unreadable-")));
+    // There, but unreadable for now: writes are refused until it has been read.
+    let busy = dir.join("b.json");
+    std::fs::create_dir_all(&busy).unwrap();
+    assert_eq!(state::load_json::<Vec<u8>>(&busy), None);
+    std::fs::remove_dir(&busy).unwrap();
+    assert!(state::write_atomic(&busy, b"[]").is_err());
+    std::fs::write(&busy, b"[1]").unwrap();
+    assert_eq!(state::load_json::<Vec<u8>>(&busy), Some(vec![1]));
+    assert!(state::write_atomic(&busy, b"[]").is_ok());
+    // "My filters": unreadable is not the same as empty.
+    assert_eq!(blocker::read_rules(&dir.join("none.txt")).unwrap(), "");
+    assert!(blocker::read_rules(&dir).is_err());
+    std::fs::write(&file, b"a.example##.x\n\xff\n").unwrap();
+    assert!(blocker::read_rules(&file).unwrap().starts_with("a.example##.x"));
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(include_str!("../src/state.rs").contains("sync_all()"), "on disk before it takes the name");
+}
+
+#[test]
+fn only_the_authors_of_trusted_rules_are_trusted() {
+    let src = |url: &str| blocker::Source { url: url.into(), version: String::new(), text: "a.example##+js(x)\n".into() };
+    let text = blocker::join_sources(&[
+        src("https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt"),
+        src("https://easylist.to/easylist/easyprivacy.txt"),
+        src("https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt"),
+        src("https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt"),
+    ]);
+    let trusted: Vec<bool> = blocker::trust_parts(&text, true).iter().map(|p| p.1).collect();
+    assert_eq!(trusted, [true, false, false, true]);
+    assert!(blocker::trust_parts(&text, false).iter().all(|p| !p.1));
+    assert_eq!(blocker::trust_parts("my rules", true), [("my rules".to_string(), true)]);
+}
+
+#[test]
+fn update_information_is_vouched_for_only_while_it_is_signed_and_fresh() {
+    use ed25519_dalek::{Signer, SigningKey};
+    use updater::{expiry_message, signed_message, vouches, Manifest};
+    let key = SigningKey::from_bytes(&[7; 32]);
+    let pk = hex::encode(key.verifying_key().to_bytes());
+    let mut m = Manifest { version: "2.0.0".into(), url: "u".into(), sha256: "aa".into(), signature: String::new(), expires: 1_000, expiry_signature: String::new() };
+    m.signature = hex::encode(key.sign(signed_message(&m).as_bytes()).to_bytes());
+    m.expiry_signature = hex::encode(key.sign(expiry_message(&m).as_bytes()).to_bytes());
+    assert!(vouches(&m, 999, &pk));
+    assert!(!vouches(&m, 1_000, &pk), "expired");
+    m.expires = 5_000;
+    assert!(!vouches(&m, 999, &pk), "the date is signed");
+    m.expires = 1_000;
+    m.signature.clear();
+    assert!(!vouches(&m, 999, &pk));
+    let tool = include_str!("../src/bin/sign_update.rs");
+    assert!(tool.contains("shunno-update-expiry-v1") && tool.contains("\"expiry_signature\""));
+}
+
+#[test]
+fn site_changes_made_in_a_private_tab_stay_off_the_disk() {
+    use state::{policies_for_disk, SitePolicy};
+    let off = SitePolicy { adblock: false, ..Default::default() };
+    let mut now = std::collections::HashMap::new();
+    now.insert("secret.example".to_string(), off.clone());
+    now.insert("kept.example".to_string(), off.clone());
+    let mut before = std::collections::HashMap::new();
+    before.insert("secret.example".to_string(), None);
+    before.insert("kept.example".to_string(), Some(SitePolicy { js_enabled: false, ..Default::default() }));
+    let disk = policies_for_disk(&now, &before);
+    assert!(!disk.contains_key("secret.example"));
+    assert!(!disk["kept.example"].js_enabled && disk["kept.example"].adblock);
+}
+
+#[test]
+fn clear_history_forgets_closed_tabs_and_favicons_are_not_pushed_at_once() {
+    let m = include_str!("../src/main.rs");
+    let clear = m.split("cmd == \"CLEAR_HISTORY\"").nth(1).unwrap();
+    assert!(clear[..900].contains("closed_tabs.clear()"));
+    let icon = m.split("AppEvent::TabFavicon(tab_id, url)) =>").nth(1).unwrap();
+    assert!(!icon[..700].contains("send_event(AppEvent::RefreshChrome)"));
+    assert!(m.contains(".redirect(downloader::guarded_redirects())"), "filter lists");
+    assert!(m.contains("SetDefaultDllDirectories") || include_str!("../src/dialogs.rs").contains("SetDefaultDllDirectories"));
+}
+
+#[test]
+fn blocked_requests_are_listed_and_can_be_allowed_on_that_site() {
+    use blocker::{allow_rule, BlockLog};
+    let mut log = BlockLog::default();
+    log.note(1, "https://ads.example/a.js");
+    log.note(1, "https://ads.example/b.js");
+    log.note(1, "https://t.example/p");
+    log.note(2, "https://other.example/x");
+    assert_eq!(log.list(1), [("ads.example".to_string(), 2), ("t.example".to_string(), 1)]);
+    log.clear(1);
+    assert!(log.list(1).is_empty() && log.list(2).len() == 1);
+    for n in 0..500 {
+        log.note(3, &format!("https://h{n}.example/"));
+    }
+    assert_eq!(log.list(3).len(), 100);
+    assert_eq!(allow_rule("ads.example", "site.example").as_deref(), Some("@@||ads.example^$domain=site.example"));
+    assert_eq!(allow_rule("a^$x,evil", "site.example"), None);
+    assert_eq!(allow_rule("ads.example", ""), None);
+}
+
+#[test]
+fn blocking_comes_back_after_a_pause() {
+    assert_eq!(blocker::pause_left(1_000, 400), 600);
+    assert_eq!(blocker::pause_left(1_000, 1_000), 0);
+    assert_eq!(blocker::pause_left(0, 5), 0);
 }

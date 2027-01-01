@@ -378,6 +378,10 @@ pub(crate) struct ChromeSnapshot {
     pub(crate) site: SitePolicy,
     pub(crate) global: GlobalSettings,
     pub(crate) blocked_count: usize,
+    /// Hosts blocked on the active tab's page, and how often.
+    pub(crate) blocked: Vec<(String, u32)>,
+    /// Minutes left of a pause of the filter lists; 0: they are on.
+    pub(crate) paused_min: u64,
     pub(crate) streams: Vec<SniffedStreamItem>,
     /// None: unchanged since this toolbar last received them.
     pub(crate) bookmarks: Option<Vec<BookmarkEntry>>,

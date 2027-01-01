@@ -1,4 +1,4 @@
-# Shunno Browser: architecture (`v2.60.0`)
+# Shunno Browser: architecture (`v2.61.0`)
 
 ## 1. Process and window model
 - **Window and event loop (`tao`):** a native Win32 window with two kinds of child web views (`wry`, Edge WebView2): the toolbar (`chrome_wv`) and one per loaded tab (`BrowserTab.webview`). One thread owns them all; whatever takes time runs on `tokio` workers and comes back as an `AppEvent`.
@@ -38,6 +38,6 @@ The address a tab shows is `state::Place`, fed by `NavigationStarting`, `SourceC
 - `assets/js/content_guard.js`: the page script (hiding rules, download button, password menu, find, element picker, Peek). `scriptlet_page.js`, `stream_replace.js`, `reader.js`, `tab_*.js`, `offline_page.js`: see their first lines.
 
 ## 5. Tests
-- `cargo test`: `tests/core_tests.rs` (rules, parsing, decisions) and `tests/fuzz.rs`.
+- `cargo test`: `tests/core_tests.rs` (rules, parsing, decisions) and `tests/fuzz_parsers.rs`.
 - `python tests/page/run.py`: the page script and the toolbar page in a real Chrome.
 - CI runs both; the EXE itself is tried by hand on Windows.

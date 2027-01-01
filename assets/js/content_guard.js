@@ -28,6 +28,10 @@
   const FP_ON = SITE_FLAGS[3] === true && !IS_YOUTUBE;
   const FP_SESSION = "__SHUNNO_FP_SESSION__";
   let peekOn = __SHUNNO_PEEK__;
+  // Global Privacy Control, as sites read it in the page (the request header is set by the browser).
+  if (__SHUNNO_GPC__) {
+    try { Object.defineProperty(Navigator.prototype, "globalPrivacyControl", { get() { return true; }, configurable: true, enumerable: true }); } catch (e) {}
+  }
 
   // 0. Fingerprinting protection ("farbling", the approach Brave uses).
   // Each site sees small, stable-per-site, different-per-launch changes to the values trackers hash
@@ -254,15 +258,17 @@
   }; } catch (e) { return null; } })();
 
   // What the browser calls in the page (find, element picker, saved passwords, ...). One property
-  // holds all of it: its name and the word that opens it are made anew at every start, so a page can
-  // neither look for Shunno by a name nor call any of this. Fixed, so it cannot be replaced either.
+  // holds all of it. Its name is the same everywhere, so it cannot tell one user or visit from
+  // another; the word that opens it is made anew at every start, so a page cannot call any of this. Fixed, so it cannot be replaced either.
   // No rest parameters: spreading them would run the page's own Array iterator over the values.
   const ENTRIES = Object.create(null);
   const entry = (name, fn) => { ENTRIES[name] = fn; };
+  // The word is looked up, not written into the function: its text can be read by the page.
+  const OPENS = Object.freeze({ word: "__SHUNNO_PAGE_WORD__" });
   try {
     Object.defineProperty(window, "__SHUNNO_PAGE_KEY__", {
       // Named one by one: spreading them would hand them to an array iterator the page can replace.
-      value: function (word, name, a, b, c) { return word === "__SHUNNO_PAGE_WORD__" && ENTRIES[name] ? ENTRIES[name](a, b, c) : undefined; },
+      value: function (word, name, a, b, c) { return word === OPENS.word && ENTRIES[name] ? ENTRIES[name](a, b, c) : undefined; },
       writable: false, configurable: false, enumerable: false,
     });
   } catch (e) {}
@@ -599,47 +605,47 @@
     `);
     N.adopt(shadow, [sheet]);
 
-    const pillWrap = document.createElement('div');
+    const pillWrap = N.create(document, 'div');
     pillWrap.className = 'pill-wrap';
     pillWrap.style.display = 'none';
 
-    const pillMain = document.createElement('div');
+    const pillMain = N.create(document, 'div');
     pillMain.className = 'pill-main';
 
-    const badge = document.createElement('span');
+    const badge = N.create(document, 'span');
     badge.className = 'badge';
     badge.textContent = '0↓';
 
-    const pillText = document.createElement('span');
+    const pillText = N.create(document, 'span');
     pillText.textContent = 'Download';
 
-    const caret = document.createElement('span');
+    const caret = N.create(document, 'span');
     caret.style.opacity = '0.75';
     caret.textContent = '▾';
 
-    pillMain.appendChild(badge);
-    pillMain.appendChild(pillText);
-    pillMain.appendChild(caret);
+    N.append(pillMain, badge);
+    N.append(pillMain, pillText);
+    N.append(pillMain, caret);
 
-    const pipBtn = document.createElement('button');
+    const pipBtn = N.create(document, 'button');
     pipBtn.className = 'pip-btn';
     pipBtn.textContent = '📺 PiP';
     pipBtn.title = 'Picture-in-Picture';
-    pipBtn.onclick = (e) => {
+    N.listen(pipBtn, 'click', (e) => {
       e.stopPropagation();
-      togglePiP();
-    };
+      if (e.isTrusted) togglePiP();
+    });
 
-    pillWrap.appendChild(pillMain);
-    pillWrap.appendChild(pipBtn);
+    N.append(pillWrap, pillMain);
+    N.append(pillWrap, pipBtn);
 
-    const menu = document.createElement('div');
+    const menu = N.create(document, 'div');
     menu.className = 'menu';
     menu.style.display = 'none';
 
-    shadow.appendChild(pillWrap);
-    shadow.appendChild(menu);
-    document.documentElement.appendChild(host);
+    N.append(shadow, pillWrap);
+    N.append(shadow, menu);
+    N.append(document.documentElement, host);
 
     let activeItems = [];
     let activeBaseLabel = 'Download';
@@ -661,10 +667,10 @@
       }, delayMs || 1200);
     }
 
-    pillWrap.addEventListener('mouseenter', () => clearTimeout(hideTimer));
-    pillWrap.addEventListener('mouseleave', () => scheduleHide());
-    menu.addEventListener('mouseenter', () => clearTimeout(hideTimer));
-    menu.addEventListener('mouseleave', () => scheduleHide());
+    N.listen(pillWrap, 'mouseenter', () => clearTimeout(hideTimer));
+    N.listen(pillWrap, 'mouseleave', () => scheduleHide());
+    N.listen(menu, 'mouseenter', () => clearTimeout(hideTimer));
+    N.listen(menu, 'mouseleave', () => scheduleHide());
 
     function showPillAt(x, y, baseLabel, items, isVideo) {
       if (!items || items.length === 0) return;
@@ -688,7 +694,7 @@
       pillWrap.style.display = 'inline-flex';
     }
 
-    pillMain.addEventListener('click', (e) => {
+    N.listen(pillMain, 'click', (e) => {
       e.stopPropagation();
       if (!e.isTrusted) return;
       if (activeItems.length === 1) {
@@ -700,42 +706,42 @@
       if (menu.style.display === 'flex') { menu.style.display = 'none'; return; }
       while (menu.firstChild) menu.removeChild(menu.firstChild);
 
-      const hdr = document.createElement('div');
+      const hdr = N.create(document, 'div');
       hdr.className = 'menu-hdr';
-      const hdrTitle = document.createElement('span');
+      const hdrTitle = N.create(document, 'span');
       hdrTitle.textContent = '⚡ Downloads (' + activeItems.length + ' items)';
-      const closeBtn = document.createElement('span');
+      const closeBtn = N.create(document, 'span');
       closeBtn.style.cssText = 'cursor:pointer;color:#aaa;padding:0 4px;';
       closeBtn.textContent = '✕';
-      closeBtn.onclick = () => { menu.style.display = 'none'; };
-      hdr.appendChild(hdrTitle);
-      hdr.appendChild(closeBtn);
-      menu.appendChild(hdr);
+      N.listen(closeBtn, 'click', () => { menu.style.display = 'none'; });
+      N.append(hdr, hdrTitle);
+      N.append(hdr, closeBtn);
+      N.append(menu, hdr);
 
       activeItems.forEach((it) => {
-        const row = document.createElement('div');
+        const row = N.create(document, 'div');
         row.className = 'row';
-        const b = document.createElement('span');
+        const b = N.create(document, 'span');
         b.className = 'badge';
         const sz = probedSizes.get(it.url);
         b.textContent = it.ext.replace('.', '') + (sz ? (' • ' + sz) : '');
-        const nm = document.createElement('span');
+        const nm = N.create(document, 'span');
         nm.className = 'name';
         nm.title = it.url;
         nm.textContent = it.name;
-        const go = document.createElement('button');
+        const go = N.create(document, 'button');
         go.className = 'go';
         go.textContent = it.via ? 'Get' : '16T';
-        go.onclick = (ev) => {
+        N.listen(go, 'click', (ev) => {
           if (!ev.isTrusted) return;
           triggerNativeDownload(it.url, it.via);
           menu.style.display = 'none';
           pillWrap.style.display = 'none';
-        };
-        row.appendChild(b);
-        row.appendChild(nm);
-        row.appendChild(go);
-        menu.appendChild(row);
+        });
+        N.append(row, b);
+        N.append(row, nm);
+        N.append(row, go);
+        N.append(menu, row);
       });
 
       // Inside the window whatever its size: shrink to fit, slide left of the pill's edge, flip above.
@@ -1268,8 +1274,8 @@
     let field = null, menu = null, hideTimer = 0, seenSince = 0;
     const SEEN_MS = 500;
     const menuCss = (x, y) => `
-      :host{all:initial!important;position:fixed!important;left:${x}px!important;top:${y}px!important;z-index:2147483647!important;display:block!important;user-select:none!important}
-      .m{all:initial;display:block;box-sizing:border-box;min-width:220px;max-width:340px;background:#fff;color:#1c2024;border-radius:10px;padding:4px;
+      :host{all:initial!important;position:fixed!important;left:${x}px!important;top:${y}px!important;z-index:2147483647!important;display:block!important;width:0!important;height:0!important;user-select:none!important}
+      .m{all:initial;display:block;box-sizing:border-box;width:280px;height:132px;overflow-y:auto;background:#fff;color:#1c2024;border-radius:10px;padding:4px;
          box-shadow:0 10px 30px rgba(0,0,0,.18),0 0 0 .5px rgba(0,0,0,.12);font:13px "Segoe UI",sans-serif}
       .h{font-size:11px;color:#60646c;padding:5px 9px 3px}
       .i{display:flex;gap:8px;align-items:center;padding:7px 9px;border-radius:7px;cursor:pointer}
@@ -1325,7 +1331,11 @@
     }
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
-    document.addEventListener('focusin', (e) => {
+    // Asked only when the user goes to the field, by pointer or Tab: a page's own focus() must not
+    // tell it whether anything is saved for it.
+    let wanted = -1e9;
+    const meant = () => { wanted = N.now(); };
+    function ask(e) {
       const t = e.target;
       if (!e.isTrusted || !(t instanceof HTMLInputElement)) return;
       const isPw = t.type === 'password';
@@ -1333,7 +1343,15 @@
       if (!isPw && !(isTextLike(t) && hasPwNear)) return;
       field = t;
       postSecure('PW_QUERY');
+    }
+    document.addEventListener('focusin', (e) => { if (N && N.now() - wanted < 1000) ask(e); }, true);
+    document.addEventListener('pointerdown', (e) => {
+      if (!e.isTrusted) return;
+      meant();
+      // A field that already has the focus gets no second focusin.
+      if (e.target === document.activeElement && !menu) ask(e);
     }, true);
+    document.addEventListener('keydown', (e) => { if (e.isTrusted && e.key === 'Tab') meant(); }, true);
     document.addEventListener('focusout', () => { clearTimeout(hideTimer); hideTimer = setTimeout(closeMenu, 180); }, true);
     document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeMenu(); }, true);
 

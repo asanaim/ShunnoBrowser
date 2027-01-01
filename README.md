@@ -1,4 +1,4 @@
-# Shunno Browser (শূন্য ব্রাউজার) — v2.60.0
+# Shunno Browser (শূন্য ব্রাউজার) — v2.61.0
 
 A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about 5 MB, a built-in ad and tracker blocker, and a download manager that uses several connections per file. No account and no telemetry of its own.
 
@@ -34,6 +34,7 @@ A light desktop browser for Windows 10 and 11, written in Rust. One EXE of about
 **Downloads**
 - Up to 32 connections per file, with pause and resume, a queue, a speed limit and duplicate detection.
 - Files go to the Downloads folder of Windows, or to a folder you choose (Settings, Downloads).
+- "This site" shows what was blocked, allows a host there, and pauses the filter lists for 15 minutes. Global Privacy Control is on by default.
 - HLS and DASH video through FFmpeg, and streaming sites through yt-dlp. Both are downloaded on first use, checked against their SHA-256 and kept up to date.
 
 ## Requirements

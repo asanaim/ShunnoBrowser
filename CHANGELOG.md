@@ -1,3 +1,22 @@
+## v2.61.0
+
+### Added
+- "This site" lists what was blocked on the page, with "Allow here" for each host.
+- The filter lists can be paused for 15 minutes.
+- Global Privacy Control, on by default (Settings, Privacy). The header goes with the requests Shunno checks; the page value is on every site.
+- Each published EXE comes with a build attestation from GitHub: `gh attestation verify ShunnoBrowser.exe -R asanaim/ShunnoBrowser`.
+- The signed update information now carries an end date of 180 days. Copies from this version on say so when what they get is out of date.
+
+### Changed
+- Bookmarks import asks for the file. An export never replaces an earlier one, and the same for the download list.
+
+### Fixed
+- Hardening of the page script, the password menu, downloads, user scripts, updates and the programs Shunno starts.
+- Clear History also empties Recently Closed. Site switches changed in a private tab are not written to disk.
+- A settings or rules file that cannot be read for a moment is no longer replaced by an empty one.
+- An interrupted download keeps what it has.
+- A page that keeps changing its icon no longer rebuilds the toolbar each time.
+
 ## v2.60.0
 
 ### Changed

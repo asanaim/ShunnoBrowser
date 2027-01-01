@@ -361,6 +361,8 @@ fn update_kind_label() -> (&'static str, String) {
 async fn refresh_filter_lists(what: blocker::Update, only_missing: bool) {
     let client = reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(20))
+        // A list is rules the browser obeys: never taken over an unencrypted connection.
+        .redirect(downloader::guarded_redirects())
         .build()
         .unwrap_or_default();
     let _ = blocker::global().refresh(&client, what, only_missing).await;
@@ -431,7 +433,25 @@ thread_local! {
     static PUSH_ALL: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// DLLs asked for by name while the program runs come from Windows' own folder (and folders added
+/// on purpose), never from the EXE's. The linker flag in build.rs covers only the ones linked in.
+fn restrict_dll_folders() {
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn SetDefaultDllDirectories(flags: u32) -> i32;
+        }
+        const SYSTEM32: u32 = 0x800;
+        const USER_DIRS: u32 = 0x400;
+        unsafe {
+            SetDefaultDllDirectories(SYSTEM32 | USER_DIRS);
+        }
+    }
+}
+
 fn main() -> wry::Result<()> {
+    restrict_dll_folders();
     set_explicit_app_user_model_id();
 
     // Profile first: every data path below depends on it.
@@ -986,7 +1006,9 @@ fn main() -> wry::Result<()> {
             history: lists_changed.then(|| history.iter().take(HISTORY_IN_STATE).cloned().collect()),
             userscripts: scripts,
             duplicate_alert: duplicate_alert.clone(),
-            downloads,
+            downloads: downloader::for_toolbar(downloads),
+            blocked: tabs.get(active_idx).map(|t| blocker::block_log().list(t.id)).unwrap_or_default(),
+            paused_min: blocker::paused_seconds().div_ceil(60),
         };
 
         if let Ok(json) = serde_json::to_string(&snap) {
@@ -1054,7 +1076,7 @@ fn main() -> wry::Result<()> {
         if state::guard_generation() != seen_guard_gen {
             seen_guard_gen = state::guard_generation();
             let user_js = load_approved_user_scripts(&global_settings.approved_script_hashes);
-            let script = build_content_init_script(&SitePolicy::default(), &global_settings, &ipc_token, &user_js);
+            let script = build_content_init_script(&SitePolicy::default(), &global_settings, &ipc_token);
             let mut views: Vec<(&WebView, usize)> = Vec::new();
             for t in tabs.iter().chain(parked.iter().flat_map(|p| p.tabs.iter())) {
                 if let Some(wv) = t.webview.get() {
@@ -1071,13 +1093,13 @@ fn main() -> wry::Result<()> {
             let is_ext = |wv: &WebView| wv.url().map(|u| u.starts_with("chrome-extension://")).unwrap_or(false);
             for (wv, id) in views {
                 if !is_ext(wv) {
-                    install_content_guard(wv, id, &script, Then::Nothing);
+                    install_content_guard(wv, id, &script, &user_js, Then::Nothing);
                 }
             }
             PEEK.with(|p| {
                 if let Some(p) = p.borrow().as_ref() {
                     if !is_ext(&p.webview) {
-                        install_content_guard(&p.webview, p.id, &script, Then::Nothing);
+                        install_content_guard(&p.webview, p.id, &script, &user_js, Then::Nothing);
                     }
                 }
             });
@@ -1968,7 +1990,7 @@ fn main() -> wry::Result<()> {
                     match global_settings.on_queue_complete.as_str() {
                         "OPEN_FOLDER" => {
                             let dir = BrowserStorage::downloads_root_dir();
-                            let _ = Command::new("explorer.exe").arg(dir).spawn();
+                            let _ = Command::new(state::windows_program("explorer.exe")).arg(dir).spawn();
                         }
                         "EXIT_APP" => {
                             *control_flow = ControlFlow::Exit;
@@ -2112,6 +2134,7 @@ fn main() -> wry::Result<()> {
                     let host = extract_host(&tab.url);
                     // The zoom of a site is kept with its name: not for a private tab.
                     if !host.is_empty() && tab.url != "shunno://newtab" && !tab.incognito {
+                        state::keep_zoom(&host, new_zoom);
                         let pol = site_policies.entry(host).or_default();
                         if (pol.zoom - new_zoom).abs() > 0.01 {
                             pol.zoom = new_zoom;
@@ -2154,8 +2177,9 @@ fn main() -> wry::Result<()> {
                         f.insert(tab_id, url.clone()).as_ref() != Some(&url)
                     }
                 });
-                if changed {
-                    let _ = proxy.send_event(AppEvent::RefreshChrome);
+                // A page event: it goes out with the others, at most every 60 ms.
+                if !changed {
+                    return;
                 }
             }
 
@@ -2816,6 +2840,15 @@ fn main() -> wry::Result<()> {
                     }
                     active_tab_idx = front;
                     layout_webviews(&window, &chrome_wv, &tabs, active_tab_idx, split_tab_idx, drawer_open, engine_menu_open, palette_open, is_fullscreen);
+                    let _ = proxy.send_event(AppEvent::RefreshChrome);
+                } else {
+                    // The tabs must not be lost: they join this window.
+                    for t in list {
+                        let zoom = site_policies.get(&extract_host(&t.url)).map(|p| p.zoom).unwrap_or(1.0);
+                        let tid = next_tab_id.fetch_add(1, Ordering::SeqCst);
+                        set_tab_group(tid, t.group);
+                        tabs.push(restored_tab(tid, t, zoom));
+                    }
                     let _ = proxy.send_event(AppEvent::RefreshChrome);
                 }
             }
@@ -3523,6 +3556,7 @@ fn main() -> wry::Result<()> {
                         }
                         let host = extract_host(&tab.url);
                         if !host.is_empty() && tab.url != "shunno://newtab" && !tab.incognito {
+                            state::keep_zoom(&host, tab.zoom);
                             site_policies.entry(host).or_default().zoom = tab.zoom;
                             BrowserStorage::save_site_policies(&site_policies);
                         }
@@ -3939,6 +3973,9 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         "auto_update" => global_settings.auto_update = !global_settings.auto_update,
+                        "gpc" => {
+                            global_settings.gpc = !global_settings.gpc;
+                        }
                         "https_only" => {
                             global_settings.https_only = !global_settings.https_only;
                             https_guard::global().set_enabled(global_settings.https_only);
@@ -4052,6 +4089,20 @@ fn main() -> wry::Result<()> {
                         refresh_filter_lists(blocker::Update::All, false).await;
                         let _ = px.send_event(AppEvent::RefreshChrome);
                     });
+                } else if let Some(host) = cmd.strip_prefix("BLOCKED_ALLOW:") {
+                    let page = tabs.get(active_tab_idx).map(|t| extract_host(&t.url)).unwrap_or_default();
+                    if let Some(rule) = blocker::allow_rule(host, &page) {
+                        blocker::global().add_user_rules(&rule);
+                        apply_filter_change(&rt_handle, &proxy);
+                        MENU_NOTE.with(|n| *n.borrow_mut() = format!("Allowed {host} on this site. Reload the page."));
+                    }
+                } else if cmd == "BLOCK_PAUSE" {
+                    // Again ends it early.
+                    let on = blocker::paused_seconds() == 0;
+                    blocker::pause_for(if on { 15 * 60 } else { 0 });
+                    if let Some(wv) = tabs.get(active_tab_idx).and_then(|t| t.webview.get()) {
+                        go(wv, Go::Reload);
+                    }
                 } else if let Some(arg) = cmd.strip_prefix("FILTER_LIST:") {
                     if let Some((id, on)) = arg.split_once('|') {
                         if blocker::global().set_list(id, on == "1") {
@@ -4229,6 +4280,12 @@ fn main() -> wry::Result<()> {
                 } else if let Some(skey) = cmd.strip_prefix("TOGGLE_SITE:") {
                     if let Some(tab) = tabs.get(active_tab_idx) {
                         let host = extract_host(&tab.url);
+                        // A private tab leaves no name on the disk.
+                        if tab.incognito {
+                            state::keep_off_disk(&host, site_policies.get(&host).cloned());
+                        } else {
+                            state::keep_on_disk(&host);
+                        }
                         let pol = site_policies.entry(host.clone()).or_default();
                         match skey {
                             "adblock" => pol.adblock = !pol.adblock,
@@ -4836,9 +4893,19 @@ fn main() -> wry::Result<()> {
                         }
                     }
                 } else if cmd == "EXPORT_TXT_BOOKMARKS" {
-                    let _ = BrowserStorage::export_portable_txt_bookmarks(&bookmarks);
+                    match BrowserStorage::export_portable_txt_bookmarks(&bookmarks) {
+                        Ok(path) => {
+                            let _ = Command::new(state::windows_program("explorer.exe")).args(["/select,", &path.to_string_lossy()]).spawn();
+                        }
+                        Err(e) => MENU_NOTE.with(|n| *n.borrow_mut() = format!("Bookmarks were not exported: {e}")),
+                    }
                 } else if cmd == "IMPORT_TXT_BOOKMARKS" {
-                    let _ = BrowserStorage::import_portable_txt_bookmarks(&mut bookmarks);
+                    // The user picks the file: one with an expected name could be a download.
+                    let kind = FileKind { label: "Bookmarks, title | address", ext: "txt", name: "shunno_bookmarks.txt".into(), save: "Export Bookmarks", open: "Import Bookmarks" };
+                    if let Some(file) = file_dialog(window_handle(&window), false, &kind) {
+                        let added = BrowserStorage::import_portable_txt_bookmarks(&file, &mut bookmarks);
+                        MENU_NOTE.with(|n| *n.borrow_mut() = format!("Bookmarks added: {added}"));
+                    }
                 } else if let Some(v) = cmd.strip_prefix("VTABS_W:") {
                     let w = vtabs_width_ok(v.trim().parse::<u32>().unwrap_or(0));
                     if VTABS_W.swap(w, Ordering::Relaxed) != w {
@@ -4882,6 +4949,7 @@ fn main() -> wry::Result<()> {
                     }
                     return;
                 } else if cmd == "CLEAR_HISTORY" {
+                    closed_tabs.clear();
                     for t in tabs.iter_mut().chain(parked.iter_mut().flat_map(|p| p.tabs.iter_mut())) {
                         t.past.clear();
                     }
@@ -4898,13 +4966,13 @@ fn main() -> wry::Result<()> {
                     }
                 } else if cmd == "OPEN_SCRIPTS_FOLDER" {
                     let dir = user_scripts_dir();
-                    let _ = Command::new("explorer.exe").arg(dir).spawn();
+                    let _ = Command::new(state::windows_program("explorer.exe")).arg(dir).spawn();
                 } else if cmd == "OPEN_BIN_FOLDER" {
                     let dir = BrowserStorage::ffmpeg_bin_dir();
-                    let _ = Command::new("explorer.exe").arg(dir).spawn();
+                    let _ = Command::new(state::windows_program("explorer.exe")).arg(dir).spawn();
                 } else if cmd == "OPEN_DOWNLOADS_FOLDER" {
                     let dir = BrowserStorage::downloads_root_dir();
-                    let _ = Command::new("explorer.exe").arg(dir).spawn();
+                    let _ = Command::new(state::windows_program("explorer.exe")).arg(dir).spawn();
                 } else if cmd == "GRAB_PAGE_LINKS" {
                     if let Some(tab) = tabs.get(active_tab_idx) {
                         pending_grabs.insert(tab.id);
@@ -4949,10 +5017,13 @@ fn main() -> wry::Result<()> {
                     global_settings.custom_downloads_dir = None;
                     BrowserStorage::save_global_settings(&global_settings);
                 } else if cmd == "EXPORT_DL_CSV" {
-                    if let Ok(csv_path) = engine.export_history_csv() {
-                        let _ = Command::new("explorer.exe")
-                            .args(["/select,", &csv_path.to_string_lossy()])
-                            .spawn();
+                    match engine.export_history_csv() {
+                        Ok(csv_path) => {
+                            let _ = Command::new(state::windows_program("explorer.exe"))
+                                .args(["/select,", &csv_path.to_string_lossy()])
+                                .spawn();
+                        }
+                        Err(e) => MENU_NOTE.with(|n| *n.borrow_mut() = format!("The list was not exported: {e}")),
                     }
                 } else if cmd == "DUPLICATE_TAB" {
                     if let Some(src) = tabs.get(active_tab_idx) {
@@ -5084,7 +5155,7 @@ fn main() -> wry::Result<()> {
                         .map(|l| l.iter().any(|t| t.saved_path.as_deref() == Some(path)))
                         .unwrap_or(false);
                     if known && std::path::Path::new(path).exists() {
-                        let _ = Command::new("explorer.exe").args(["/select,", path]).spawn();
+                        let _ = Command::new(state::windows_program("explorer.exe")).args(["/select,", path]).spawn();
                     }
                 }
 

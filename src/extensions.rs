@@ -80,7 +80,8 @@ fn registry_path() -> PathBuf {
 }
 
 pub fn load_registry() -> BTreeMap<String, Meta> {
-    let mut reg: BTreeMap<String, Meta> = fs::read_to_string(registry_path()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    // A damaged file is kept aside and an unreadable one is not written over.
+    let mut reg: BTreeMap<String, Meta> = crate::state::load_json(&registry_path()).unwrap_or_default();
     // Entries saved by older versions (or with an icon too large then) get their icon now.
     let mut changed = false;
     for m in reg.values_mut() {

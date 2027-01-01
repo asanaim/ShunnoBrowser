@@ -353,13 +353,23 @@ pub fn load_settings() -> FilterSettings {
 }
 
 fn save_settings(s: &FilterSettings) {
+    disk_changed();
     if let Ok(json) = serde_json::to_string_pretty(s) {
         let _ = crate::state::write_atomic(&filters_dir().join(SETTINGS_FILE), json.as_bytes());
     }
 }
 
+/// A rules file's text. No file: empty. A file that cannot be read is an error, not an empty one.
+pub fn read_rules(path: &std::path::Path) -> std::io::Result<String> {
+    match fs::read(path) {
+        Ok(b) => Ok(String::from_utf8_lossy(&b).into_owned()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => Err(e),
+    }
+}
+
 pub fn user_rules_text() -> String {
-    fs::read_to_string(filters_dir().join(USER_FILE)).unwrap_or_default()
+    read_rules(&filters_dir().join(USER_FILE)).unwrap_or_default()
 }
 
 /// Rule lines (not blank, not comments) in a filter text.
@@ -543,8 +553,104 @@ pub fn build_engine(list_texts: &[String]) -> (Engine, usize) {
     build_one(&lists)
 }
 
+static DISK_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
+/// To be called after writing any file the panel shows something of.
+fn disk_changed() {
+    DISK_GEN.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+}
+
+type OnDisk = (FilterSettings, Vec<bool>, usize);
+
+/// What the panel shows from disk, read again after a change (or after a few seconds: another
+/// Shunno process shares these files). The panel is built for every state the toolbar gets.
+fn on_disk() -> OnDisk {
+    static LAST: std::sync::Mutex<Option<(u64, std::time::Instant, OnDisk)>> = std::sync::Mutex::new(None);
+    let gen = DISK_GEN.load(std::sync::atomic::Ordering::SeqCst);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((g, at, d)) = last.as_ref() {
+        if *g == gen && at.elapsed() < Duration::from_secs(5) {
+            return d.clone();
+        }
+    }
+    let d = (load_settings(), CATALOG.iter().map(|l| list_path(l.id).exists()).collect(), rule_lines(&user_rules_text()).count());
+    *last = Some((gen, std::time::Instant::now(), d.clone()));
+    d
+}
+
+/// Hosts blocked per tab since its page began, for the panel. Kept in memory only.
+#[derive(Default)]
+pub struct BlockLog(std::collections::BTreeMap<usize, Vec<(String, u32)>>);
+
+const LOG_HOSTS: usize = 100;
+
+impl BlockLog {
+    pub fn note(&mut self, tab: usize, url: &str) {
+        let Some(host) = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)) else { return };
+        let list = self.0.entry(tab).or_default();
+        if let Some(i) = list.iter().position(|e| e.0 == host) {
+            list[i].1 = list[i].1.saturating_add(1);
+        } else if list.len() < LOG_HOSTS {
+            list.push((host, 1));
+        }
+    }
+
+    pub fn list(&self, tab: usize) -> Vec<(String, u32)> {
+        self.0.get(&tab).cloned().unwrap_or_default()
+    }
+
+    pub fn clear(&mut self, tab: usize) {
+        self.0.remove(&tab);
+    }
+}
+
+pub fn block_log() -> std::sync::MutexGuard<'static, BlockLog> {
+    static LOG: std::sync::Mutex<BlockLog> = std::sync::Mutex::new(BlockLog(std::collections::BTreeMap::new()));
+    LOG.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The exception rule that lets `host` be loaded on `page`. None for anything but plain host names,
+/// so that a name cannot add options or a second rule.
+pub fn allow_rule(host: &str, page: &str) -> Option<String> {
+    let plain = |h: &str| !h.is_empty() && h.len() <= 253 && h.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_'));
+    (plain(host) && plain(page)).then(|| format!("@@||{host}^$domain={page}"))
+}
+
+static PAUSED_UNTIL: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Seconds left of a pause that ends at `until`.
+pub fn pause_left(until: u64, now: u64) -> u64 {
+    until.saturating_sub(now)
+}
+
+/// Stops the filter lists for so long; 0 starts them again. For this run only.
+pub fn pause_for(seconds: u64) {
+    PAUSED_UNTIL.store(if seconds == 0 { 0 } else { now_secs() + seconds }, std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn paused_seconds() -> u64 {
+    pause_left(PAUSED_UNTIL.load(std::sync::atomic::Ordering::Relaxed), now_secs())
+}
+
 fn count_rules(text: &str) -> usize {
     text.lines().filter(|l| !l.trim().is_empty() && !l.starts_with('!')).count()
+}
+
+/// Who writes rules that may use uBlock Origin's trusted scriptlets: uBlock Origin and Brave.
+/// Other servers' files are read without that right, whatever list they are part of.
+const TRUSTED_SOURCES: &[&str] = &[
+    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/",
+    "https://ublockorigin.github.io/uAssets/",
+    "https://raw.githubusercontent.com/brave/adblock-lists/",
+];
+
+/// A list's text as the parts it is made of, each with whether it may use trusted scriptlets.
+pub fn trust_parts(text: &str, trusted: bool) -> Vec<(String, bool)> {
+    let sources = split_sources(text);
+    if sources.is_empty() {
+        return vec![(text.to_string(), trusted)];
+    }
+    sources.into_iter().map(|s| (s.text, trusted && TRUSTED_SOURCES.iter().any(|t| s.url.starts_with(t)))).collect()
 }
 
 /// One engine from `(text, trusted)` lists. Trusted lists get permission 1 (uBlock Origin's
@@ -553,12 +659,12 @@ pub fn build_one(lists: &[(String, bool)]) -> (Engine, usize) {
     use adblock::resources::PermissionMask;
     let mut set = FilterSet::new(false);
     let mut rules = 0usize;
-    for (text, trusted) in lists {
+    for (text, trusted) in lists.iter().flat_map(|(text, trusted)| trust_parts(text, *trusted)) {
         // Here, where every list passes: downloaded now, stored by an earlier version, or typed by the user.
-        let text = resolve_conditions(text).0;
+        let text = resolve_conditions(&text).0;
         rules += count_rules(&text);
         let opts = ParseOptions {
-            permissions: if *trusted { PermissionMask::from_bits(1) } else { PermissionMask::default() },
+            permissions: if trusted { PermissionMask::from_bits(1) } else { PermissionMask::default() },
             ..ParseOptions::default()
         };
         set.add_filter_list(text, opts);
@@ -834,22 +940,23 @@ impl Blocker {
     }
 
     pub fn view(&self) -> FiltersView {
-        let st = load_settings();
+        let (st, have, user_rules) = on_disk();
         FiltersView {
             lists: CATALOG
                 .iter()
-                .map(|l| ListView {
+                .zip(have)
+                .map(|(l, have)| ListView {
                     id: l.id,
                     name: l.name,
                     group: l.group,
                     on: st.is_on(l.id),
-                    have: list_path(l.id).exists(),
+                    have,
                     included_in: included_in(&st, l.id).and_then(|o| CATALOG.iter().find(|c| c.id == o)).map(|c| c.name),
                 })
                 .collect(),
             auto_update: st.auto_update,
             interval_days: st.interval_days,
-            user_rules: rule_lines(&user_rules_text()).count(),
+            user_rules,
             status: self.status(),
             notice: self.notice.lock().map(|n| n.clone()).unwrap_or_default(),
             busy: self.busy.load(std::sync::atomic::Ordering::Relaxed),
@@ -1015,6 +1122,7 @@ impl Blocker {
         self.put(Some(engine));
         self.set_status(self.summary(&settings, Some(rules)));
         remove_unused_files(&settings);
+        disk_changed();
         Ok(rules)
     }
 
@@ -1150,6 +1258,10 @@ impl Blocker {
     pub fn save_user_rules(&self, text: &str) -> Vec<(usize, String)> {
         let clean = clean_user_text(text);
         let path = filters_dir().join(USER_FILE);
+        if read_rules(&path).is_err() {
+            return invalid_rules(&clean);
+        }
+        disk_changed();
         if clean.is_empty() {
             let _ = fs::remove_file(&path);
         } else {
@@ -1160,7 +1272,7 @@ impl Blocker {
 
     /// Adds rules to "My filters", skipping those already there. Returns how many were added.
     pub fn add_user_rules(&self, text: &str) -> usize {
-        let current = user_rules_text();
+        let Ok(current) = read_rules(&filters_dir().join(USER_FILE)) else { return 0 };
         let have: HashSet<String> = current.lines().map(|l| l.trim().to_string()).collect();
         let mut seen = HashSet::new();
         let new: Vec<String> = clean_user_text(text)
@@ -1188,6 +1300,9 @@ impl Blocker {
     /// websocket, ping, subdocument, other.
     /// `method`: the HTTP method, for rules limited with `$method=`.
     pub fn verdict(&self, url: &str, source_url: &str, req_type: &str, method: &str) -> Verdict {
+        if paused_seconds() > 0 {
+            return Verdict::Allow;
+        }
         match self.engine() {
             Some(engine) => Request::new(url, source_url, req_type, method).map_or(Verdict::Allow, |req| engine.check(&req)),
             None if is_blocked_ad_url(url) => Verdict::Block,
@@ -1197,12 +1312,12 @@ impl Blocker {
 
     /// The page's `$csp` rules.
     pub fn policies_for(&self, page_url: &str) -> Vec<String> {
-        self.engine().map(|e| e.policies(page_url)).unwrap_or_default()
+        self.engine().filter(|_| paused_seconds() == 0).map(|e| e.policies(page_url)).unwrap_or_default()
     }
 
     /// Script for the page's `##+js(...)` rules (empty when none apply or no lists are loaded).
     pub fn scriptlets_for(&self, page_url: &str) -> String {
-        match self.engine() {
+        match self.engine().filter(|_| paused_seconds() == 0) {
             Some(e) => e.scriptlets(page_url),
             None => String::new(),
         }
@@ -1210,7 +1325,7 @@ impl Blocker {
 
     /// CSS hiding ad containers on `page_url`; empty when lists are not loaded yet.
     pub fn cosmetic(&self, page_url: &str, classes: &[String], ids: &[String], first: bool) -> Cosmetic {
-        self.engine()
+        self.engine().filter(|_| paused_seconds() == 0)
             .map(|e| e.cosmetic(page_url, classes, ids, first))
             .unwrap_or(Cosmetic { css: String::new(), generic: true, actions: Vec::new() })
     }
