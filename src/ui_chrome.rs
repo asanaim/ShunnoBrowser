@@ -1507,7 +1507,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             <section class="ss" id="ss-downloads"><h2>Downloads</h2>
               <div class="sg" id="sg-downloads"></div>
               <div class="sh">Save to</div>
-              <div class="sg"><div class="sr"><input class="text-box" id="custom-dl-dir-input" placeholder="Downloads\ShunnoBrowser" aria-label="Download folder" onkeydown="if(event.key==='Enter') applyCustomDlDir()" /><button class="sb" onclick="applyCustomDlDir()">Set</button><button class="sb" onclick="send('SET_DOWNLOAD_DIR:'); document.getElementById('custom-dl-dir-input').value='';" title="Back to Downloads\ShunnoBrowser">Reset</button></div></div>
+              <div class="sg"><div class="sr"><div class="sr-t"><b id="dl-dir-name">Downloads</b><i id="dl-dir-path"></i></div><button class="sb" id="btn-dl-dir-reset" style="display:none" onclick="send('RESET_DOWNLOAD_DIR')" title="Back to the Downloads folder of Windows">Use Default</button><button class="sb" id="btn-dl-dir" onclick="send('CHOOSE_DOWNLOAD_DIR')">Change…</button></div></div>
               <div class="sg">
               <div class="sr"><div class="sr-t"><b>Connections per file</b></div><select class="select-box" id="dl-threads-select" aria-label="Connections per file" onchange="send('SET_DEFAULT_THREADS:' + this.value)"><option value="1">1</option><option value="4">4</option><option value="8">8</option><option value="16">16</option><option value="32">32</option></select></div>
               <div class="sr"><div class="sr-t"><b>Files at once</b><i>The others wait in the list</i></div><select class="select-box" id="max-conc-select" aria-label="Files at once" onchange="send('SET_MAX_CONCURRENT:' + this.value)"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></div>
@@ -2646,12 +2646,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     currentSpeed = speeds[idx];
     document.getElementById('menu-speed-t').textContent = currentSpeed + '×';
     send('SET_PLAYBACK_SPEED:' + currentSpeed);
-  }
-
-  function applyCustomDlDir() {
-    const inp = document.getElementById('custom-dl-dir-input');
-    if (!inp) return;
-    send('SET_DOWNLOAD_DIR:' + inp.value.trim());
   }
 
   const dlThreads = () => (lastState && lastState.global.default_threads) || 16;
@@ -4004,10 +3998,12 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     if (maxConcEl) maxConcEl.value = String(state.global.max_concurrent_downloads || 3);
     const onCompEl = document.getElementById('on-complete-select');
     if (onCompEl) onCompEl.value = state.global.on_queue_complete || 'NONE';
-    const dlDirInp = document.getElementById('custom-dl-dir-input');
-    if (dlDirInp && document.activeElement !== dlDirInp) {
-      dlDirInp.value = state.global.custom_downloads_dir || '';
-    }
+    const dlDir = state.downloads_dir || '';
+    document.getElementById('dl-dir-name').textContent = dlDir.split(/[\\/]/).filter(Boolean).pop() || 'Downloads';
+    const dlPath = document.getElementById('dl-dir-path');
+    dlPath.textContent = dlDir;
+    dlPath.title = dlDir;
+    document.getElementById('btn-dl-dir-reset').style.display = state.global.custom_downloads_dir ? '' : 'none';
 
     const findBadge = document.getElementById('find-count-badge');
     if (findBadge) {

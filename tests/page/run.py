@@ -857,6 +857,27 @@ def translation_asks_once_and_leads_back(b):
 
 
 @test
+def settings_show_the_folder_for_downloads(b):
+    t = Toolbar(b)
+    t.p.evaluate("() => { window.__sent = []; window.send = (c) => window.__sent.push(c); }")
+    row = """() => { const q = (i) => document.getElementById(i), r = q('dl-dir-path').closest('.sr').getBoundingClientRect(), c = q('btn-dl-dir').getBoundingClientRect();
+      return [q('dl-dir-name').textContent, q('dl-dir-path').textContent, q('btn-dl-dir-reset').offsetWidth > 0, c.width > 0 && c.right <= r.right]; }"""
+    t.show("https://example.org/", downloads_dir="C:\\Users\\me\\Downloads")
+    t.p.evaluate("() => openSettings('downloads')")
+    t.p.wait_for_timeout(400)
+    assert t.p.evaluate(row) == ["Downloads", "C:\\Users\\me\\Downloads", False, True], t.p.evaluate(row)
+    if os.environ.get("SHOTS"):
+        t.p.screenshot(path=os.environ["SHOTS"] + "/default.png")
+    far = "D:\\" + "A rather long folder name\\" * 8 + "Files"
+    t.show("https://example.org/", downloads_dir=far, **{"global": {"theme_mode": "light", "search_engines": [{"name": "x", "url": "https://x/?q=%s"}], "active_search_engine": 0,
+           "quick_shortcuts": [], "speed_limit_bps": 0, "default_threads": 8, "reader_prefs": {}, "custom_downloads_dir": far}})
+    assert t.p.evaluate(row) == ["Files", far, True, True], t.p.evaluate(row)
+    if os.environ.get("SHOTS"):
+        t.p.screenshot(path=os.environ["SHOTS"] + "/chosen.png")
+    t.p.evaluate("() => { document.getElementById('btn-dl-dir').click(); document.getElementById('btn-dl-dir-reset').click(); }")
+    assert t.p.evaluate("() => window.__sent.filter((c) => c.includes('DOWNLOAD_DIR'))") == ["CHOOSE_DOWNLOAD_DIR", "RESET_DOWNLOAD_DIR"]
+
+
 def nothing_a_site_names_runs_in_the_toolbar(b):
     t = Toolbar(b)
     t.p.evaluate("() => { window.__hit = []; window.__x = (n) => window.__hit.push(n); }")
@@ -878,7 +899,7 @@ def nothing_a_site_names_runs_in_the_toolbar(b):
             "passwords": [{"id": 1, "origin": bad, "username": bad}], "permissions": [{"origin": bad, "kind": bad, "label": bad, "icon": bad, "decision": "allow"}],
             "extensions": [{"id": bad, "name": bad, "enabled": True, "version": bad, "description": bad, "icon": bad, "popup": True, "options": True, "next": bad, "asks": [bad]}],
             "tab_groups": [{"id": 1, "name": bad, "color": bad, "collapsed": False}], "other_windows": [{"key": 2, "title": bad}],
-            "import_sources": [{"browser": bad, "profile": bad, "has_bookmarks": True, "has_history": True}], "adblock_status": bad, "menu_note": bad, "update_label": bad,
+            "import_sources": [{"browser": bad, "profile": bad, "has_bookmarks": True, "has_history": True}], "adblock_status": bad, "menu_note": bad, "downloads_dir": bad, "update_label": bad,
             "update_kind": "available", "ffmpeg_status": bad, "ytdlp_status": bad, "pw_status": bad, "pw_csv_pending": True, "import_status": bad, "ext_notice": bad,
             "peek": {"url": bad, "rect": [10, 10, 100, 100]}, "pw_offer": {"origin": bad, "username": bad, "kind": "New"}, "has_closed_tabs": True,
             "perm_prompt": {"id": 1, "origin": bad, "host": bad, "kind": bad, "label": bad, "icon": bad, "private": False}, "duplicate_alert": {**dl, "status": "COMPLETED"},

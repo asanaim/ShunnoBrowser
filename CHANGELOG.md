@@ -1,3 +1,15 @@
+## v2.60.0
+
+### Changed
+- Downloads go straight to the Downloads folder of Windows, also when you have moved that folder. Up to now they went to a folder "ShunnoBrowser" inside it, sorted into subfolders by kind. PDFs, screenshots and saved pages go there too. Files downloaded earlier stay where they are, and the list still opens them.
+- Settings, Downloads shows the folder in use. "Change" opens the folder dialog of Windows; before, the path had to be typed.
+
+### Fixed
+- "Replace" deletes only the file that an earlier download of the same link made, and only if it is unchanged. It used to delete any file with that name.
+- A video from yt-dlp never takes the place of a file that is already in the folder.
+- A small download that finished at once stayed "Downloading" in the list until something else happened.
+- The Windows parts the EXE needs are loaded from Windows' own folder.
+
 ## v2.59.1
 
 ### Fixed

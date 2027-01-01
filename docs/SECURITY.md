@@ -1,6 +1,6 @@
 # Shunno Browser: security and privacy
 
-State: v2.59.1. What is protected, how, and what is not.
+State: v2.60.0. What is protected, how, and what is not.
 
 ## Reporting a problem
 
@@ -41,7 +41,8 @@ The page's world is the page's: a script of the site can change any function the
 
 * A download gets the cookies WebView2 holds for its own address and no others, and at most the origin of the page as referrer. On a redirect to another site neither goes along. FFmpeg gets cookies bound to their domain.
 * Addresses that a page supplies, and every redirect from them, must be public ones.
-* File names lose path separators, control and direction characters and reserved Windows names. A finished file never replaces another one. Files get the mark of the web, so that SmartScreen and Office check them.
+* File names lose path separators, control and direction characters and reserved Windows names. A finished file never replaces another one, and "Replace" deletes only the file that an earlier download of the same link made. Files get the mark of the web, so that SmartScreen and Office check them.
+* The Windows parts the EXE needs are loaded from Windows' own folder.
 * Cookies of paused downloads are kept sealed with DPAPI and dropped at the end. Downloads of private tabs are kept in memory only.
 * FFmpeg and yt-dlp come from their publishers, are checked against the SHA-256 published next to them, and are compared with the newest release before use, once a day at most. They end with the browser.
 

@@ -342,6 +342,8 @@ pub(crate) struct ChromeSnapshot {
     pub(crate) pw_status: String,
     pub(crate) pw_csv_pending: bool,
     pub(crate) force_dark_active: bool,
+    /// The folder downloads go to, as shown in Settings.
+    pub(crate) downloads_dir: String,
     /// The DNS choice differs from the one the running engine started with.
     pub(crate) dns_pending: bool,
     pub(crate) snap_native: bool,

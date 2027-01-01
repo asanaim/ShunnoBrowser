@@ -1,4 +1,4 @@
-# Shunno Browser (`v2.59.1`)
+# Shunno Browser (`v2.60.0`)
 
 **Shunno Browser** is a fast, lightweight, privacy-first Windows desktop web browser built in **Rust** (`tao` + `wry` / Microsoft Edge WebView2 + `tokio` + `reqwest`) with an integrated **multi-connection download accelerator (1 to 32 connections)**, **live media stream sniffer**, **floating media download pill**, and **optional FFmpeg DASH HD muxer**.
 
@@ -8,6 +8,7 @@
 
 ### 1. Multi-Threaded Download Engine & Media Sniffer
 * **Up to 32 Parallel HTTP Range Connections:** Probes `Accept-Ranges` and splits large downloads across 1 to 32 connections (16 by default).
+* **Your folder:** files, PDFs and screenshots go straight to the Downloads folder of Windows, or to a folder you choose in Settings, Downloads.
 * **Files behind a login:** a download gets the cookies the browser holds for the file's own site, and no others, so attachments and courses load without a second login.
 * **Smart Filename & Extension Resolution:** Resolves clean filenames from HTTP `Content-Disposition` (`filename*=` UTF-8 and `filename=`), page/media titles, and MIME `Content-Type` headers—preventing tokenized CDN streams (`videoplayback`, hashes) from saving as garbled or extensionless files.
 * **Floating Shadow-DOM Media Download Menu (`0↓ Download`):** Hovering over any HTML5 video player, `<audio>` player, or downloadable file link displays an isolated floating download pill with **live HTTP `HEAD` / `Range(0-0)` file size probing** (`MB` / `GB`).
