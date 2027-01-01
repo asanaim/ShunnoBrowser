@@ -202,8 +202,7 @@ pub(crate) fn print_tab_to_pdf(webview: &WebView, page_title: &str) {
         let Ok(core) = controller.CoreWebView2() else { return; };
         let Ok(core7) = core.cast::<ICoreWebView2_7>() else { return; };
 
-        let pdf_dir = BrowserStorage::downloads_root_dir().join("PDFs");
-        let _ = fs::create_dir_all(&pdf_dir);
+        let pdf_dir = BrowserStorage::downloads_root_dir();
         let raw_stem = if page_title.trim().is_empty() || page_title == "New Tab" {
             "shunno_page".to_string()
         } else {
@@ -253,8 +252,7 @@ pub(crate) fn capture_tab_screenshot_to_file(webview: &WebView) {
                     if !ptr.is_null() && size > 0 {
                         let bytes = std::slice::from_raw_parts(ptr as *const u8, size).to_vec();
                         let _ = GlobalUnlock(hglobal);
-                        let shots_dir = BrowserStorage::downloads_root_dir().join("Screenshots");
-                        let _ = fs::create_dir_all(&shots_dir);
+                        let shots_dir = BrowserStorage::downloads_root_dir();
                         // Two shots in the same second must not overwrite each other.
                         let Ok(out_path) = downloader::reserve_unique_path(&shots_dir, &format!("shunno_shot_{}.png", now_epoch_secs())) else {
                             return Ok(());

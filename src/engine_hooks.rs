@@ -814,7 +814,7 @@ pub(crate) fn attach_native_webview2_hooks(
 
         // 3. Native WebView2 Download Engine Bridge (ICoreWebView2_4::add_DownloadStarting)
         // Keeps WebView2's native download stream alive (100% compatible with Cloudflare, GDrive, HubCloud, POST, blob:)
-        // while routing files cleanly into ShunnoBrowser\<Category> and displaying live progress in Shunno's Downloads panel.
+        // while saving into the chosen downloads folder and displaying live progress in Shunno's Downloads panel.
         use webview2_com::Microsoft::Web::WebView2::Win32::{
             COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED, COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED,
             COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED, COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED, ICoreWebView2_4,
@@ -853,9 +853,7 @@ pub(crate) fn attach_native_webview2_hooks(
                 };
 
                 let safe_name = downloader::sanitize_download_filename(&default_name);
-                let category = downloader::detect_download_category(&safe_name);
-                let target_dir = BrowserStorage::downloads_root_dir().join(&category);
-                let _ = fs::create_dir_all(&target_dir);
+                let target_dir = BrowserStorage::downloads_root_dir();
                 // WebView2 writes to a temporary file until the end, so a name can be free on disk yet
                 // already promised to another running download: both are checked.
                 let stem = std::path::Path::new(&safe_name).file_stem().and_then(|s| s.to_str()).unwrap_or("file").to_string();

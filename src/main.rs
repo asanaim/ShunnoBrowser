@@ -924,6 +924,7 @@ fn main() -> wry::Result<()> {
             pw_status: passwords::global().status.lock().map(|s| s.clone()).unwrap_or_default(),
             pw_csv_pending: passwords::global().csv_pending.load(std::sync::atomic::Ordering::Relaxed),
             force_dark_active: FORCE_DARK_AT_START.load(Ordering::Relaxed),
+            downloads_dir: BrowserStorage::downloads_dir_shown().to_string_lossy().into_owned(),
             dns_pending: DNS_AT_START.get().is_some_and(|(p, c)| *p != global_settings.dns_provider || (p == "custom" && *c != global_settings.dns_custom)),
             snap_native: SNAP_NATIVE.load(Ordering::Relaxed),
             perm_prompt: permission_prompt(tabs.get(active_idx).map(|t| t.id)),
@@ -4925,14 +4926,20 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
-                } else if let Some(dir_str) = cmd.strip_prefix("SET_DOWNLOAD_DIR:") {
-                    let trimmed = dir_str.trim();
-                    if trimmed.is_empty() {
-                        global_settings.custom_downloads_dir = None;
-                    } else {
-                        let _ = fs::create_dir_all(trimmed);
-                        global_settings.custom_downloads_dir = Some(trimmed.to_string());
+                } else if cmd == "CHOOSE_DOWNLOAD_DIR" {
+                    if let Some(dir) = folder_dialog(window_handle(&window), "Choose the folder for downloads", &BrowserStorage::downloads_dir_shown()) {
+                        match downloader::can_save_in(&dir) {
+                            Ok(()) => {
+                                global_settings.custom_downloads_dir = Some(dir.to_string_lossy().into_owned());
+                                BrowserStorage::save_global_settings(&global_settings);
+                            }
+                            Err(e) => {
+                                let _ = proxy.send_event(AppEvent::BackupNote("This folder cannot be used", format!("Windows does not let Shunno save files there ({e}). Downloads still go to the folder from before.")));
+                            }
+                        }
                     }
+                } else if cmd == "RESET_DOWNLOAD_DIR" {
+                    global_settings.custom_downloads_dir = None;
                     BrowserStorage::save_global_settings(&global_settings);
                 } else if cmd == "EXPORT_DL_CSV" {
                     if let Ok(csv_path) = engine.export_history_csv() {

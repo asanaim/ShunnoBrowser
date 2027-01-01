@@ -10,7 +10,7 @@ pub const HISTORY_CAP: usize = 5000;
 /// The same page reported again within this time is the same visit.
 const SAME_VISIT_SECS: u64 = 1800;
 
-pub const APP_VERSION: &str = "v2.59.1";
+pub const APP_VERSION: &str = "v2.60.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -899,6 +899,17 @@ fn save_json<T: Serialize + ?Sized>(path: &std::path::Path, v: &T) {
     }
 }
 
+/// The folder for downloads: the chosen one, otherwise Windows' own Downloads folder, wherever the
+/// user has put it. Only a full path is a choice: another would depend on where Shunno was started.
+pub fn choose_downloads_dir(chosen: Option<&str>, windows: Option<PathBuf>, home: Option<PathBuf>) -> PathBuf {
+    chosen
+        .map(|c| PathBuf::from(c.trim()))
+        .filter(|p| p.is_absolute())
+        .or(windows)
+        .or_else(|| home.map(|h| h.join("Downloads")))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
 pub struct BrowserStorage;
 
 impl BrowserStorage {
@@ -957,20 +968,20 @@ impl BrowserStorage {
     }
 
     pub fn downloads_root_dir() -> PathBuf {
-        if let Ok(guard) = Self::custom_dl_lock().lock() {
-            if let Some(ref custom) = *guard {
-                let p = PathBuf::from(custom);
-                if fs::create_dir_all(&p).is_ok() {
-                    return p;
-                }
-            }
+        let dir = Self::downloads_dir_shown();
+        if fs::create_dir_all(&dir).is_ok() {
+            return dir;
         }
-        let base = dirs::download_dir()
-            .or_else(dirs::home_dir)
-            .unwrap_or_else(|| PathBuf::from("."));
-        let dir = base.join("ShunnoBrowser");
+        // The chosen folder is on a drive that is not there now.
+        let dir = choose_downloads_dir(None, dirs::download_dir(), dirs::home_dir());
         let _ = fs::create_dir_all(&dir);
         dir
+    }
+
+    /// The same folder as a setting, without touching the disk.
+    pub fn downloads_dir_shown() -> PathBuf {
+        let chosen = Self::custom_dl_lock().lock().ok().and_then(|g| g.clone());
+        choose_downloads_dir(chosen.as_deref(), dirs::download_dir(), dirs::home_dir())
     }
 
     /// Helper tools (ffmpeg.exe, yt-dlp.exe) live in app data, so changing the
@@ -1078,8 +1089,9 @@ impl BrowserStorage {
     }
 
     pub fn import_portable_txt_bookmarks(existing: &mut Vec<BookmarkEntry>) -> usize {
-        let in_path = Self::downloads_root_dir().join("shunno_bookmarks.txt");
-        let Ok(content) = fs::read_to_string(in_path) else {
+        let dir = Self::downloads_root_dir();
+        // Up to v2.59 Shunno had a folder of its own inside Downloads.
+        let Ok(content) = fs::read_to_string(dir.join("shunno_bookmarks.txt")).or_else(|_| fs::read_to_string(dir.join("ShunnoBrowser").join("shunno_bookmarks.txt"))) else {
             return 0;
         };
         let mut added = 0;

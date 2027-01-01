@@ -1056,8 +1056,12 @@ impl NativeDownloadEngine {
                         // The WebView2 operation is gone (cancelled or app restarted): re-fetch with the engine.
                         t.kind = KIND_HTTP.to_string();
                         t.segment_map.clear();
+                        // WebView2 writes under another name until the end: a file with content that
+                        // has this name now belongs to someone else.
                         if let Some(p) = t.saved_path.take() {
-                            let _ = fs::remove_file(p);
+                            if fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() == 0) {
+                                let _ = fs::remove_file(p);
+                            }
                         }
                     }
                     if t.kind == KIND_HTTP && is_hls_url(&t.url) {
@@ -1153,7 +1157,6 @@ impl NativeDownloadEngine {
         }
 
         let category = detect_download_category(&raw_name);
-        let dest_candidate = BrowserStorage::downloads_root_dir().join(&category).join(&raw_name);
 
         if dup_mode == "CHECK" {
             if let Ok(list) = self.tasks.lock() {
@@ -1173,18 +1176,16 @@ impl NativeDownloadEngine {
                 }
             }
         } else if dup_mode == "OVERWRITE" {
-            if dest_candidate.exists() {
-                let _ = fs::remove_file(&dest_candidate);
-            }
-            // The earlier copy may have been renamed (Content-Disposition): replace that file too.
-            let stale: Vec<(u64, Option<String>)> = self
+            // Only the file an earlier download of this link made, and only as it was made: the folder
+            // is the user's, and another file there can have the same name.
+            let stale: Vec<(u64, Option<PathBuf>)> = self
                 .tasks
                 .lock()
-                .map(|l| l.iter().filter(|t| t.url == normalized_url && t.kind == kind).map(|t| (t.id, t.saved_path.clone())).collect())
+                .map(|l| l.iter().filter(|t| t.url == normalized_url && t.kind == kind).map(|t| (t.id, own_finished_file(t))).collect())
                 .unwrap_or_default();
-            for (id, saved) in stale {
+            for (id, file) in stale {
                 self.delete(id);
-                if let Some(p) = saved.map(PathBuf::from).filter(|p| p.is_file()) {
+                if let Some(p) = file {
                     let _ = fs::remove_file(p);
                 }
             }
@@ -1971,7 +1972,13 @@ async fn run_http(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     finalize_completed(ctx, task.id, &part_path, None).await
 }
 
-/// Moves the finished part into `<Downloads>\<Category>\`, hashes it and marks the task COMPLETED.
+/// The file a finished download made, if it is still there with the size it had.
+fn own_finished_file(t: &DownloadTask) -> Option<PathBuf> {
+    let p = PathBuf::from(t.saved_path.as_ref().filter(|_| t.status == "COMPLETED")?);
+    fs::metadata(&p).is_ok_and(|m| m.is_file() && m.len() as i64 == t.total_bytes).then_some(p)
+}
+
+/// Moves the finished part into the downloads folder, hashes it and marks the task COMPLETED.
 async fn finalize_completed(ctx: &JobCtx, task_id: u64, part_path: &Path, name_override: Option<String>) -> Result<(), String> {
     let current_name = ctx
         .tasks
@@ -1980,12 +1987,10 @@ async fn finalize_completed(ctx: &JobCtx, task_id: u64, part_path: &Path, name_o
         .and_then(|l| l.iter().find(|t| t.id == task_id).map(|t| t.file_name.clone()))
         .unwrap_or_else(|| "download.bin".to_string());
     let final_name = sanitize_download_filename(&name_override.unwrap_or(current_name));
-    let category = detect_download_category(&final_name);
     let part = part_path.to_path_buf();
 
     let (dest, sha, size) = tokio::task::spawn_blocking(move || -> Result<(PathBuf, Option<String>, u64), String> {
-        let target_dir = BrowserStorage::downloads_root_dir().join(&category);
-        fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+        let target_dir = BrowserStorage::downloads_root_dir();
         let dest = reserve_unique_path(&target_dir, &final_name).map_err(|e| e.to_string())?;
         // `dest` is our own empty placeholder now, so replacing it can never destroy another file.
         if fs::rename(&part, &dest).is_err() {
@@ -2021,6 +2026,11 @@ pub fn reserve_unique_path(dir: &Path, name: &str) -> std::io::Result<PathBuf> {
         }
     }
     Err(std::io::Error::new(std::io::ErrorKind::AlreadyExists, "no free file name"))
+}
+
+/// Whether a file can really be made in `dir`. Nothing stays there.
+pub fn can_save_in(dir: &Path) -> std::io::Result<()> {
+    fs::remove_file(reserve_unique_path(dir, "shunno folder check.tmp")?)
 }
 
 /// Windows "Mark of the Web": tag a downloaded file as coming from the Internet (NTFS alternate data
@@ -2821,14 +2831,11 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
         return Err("FFmpeg is required to save audio; install it from Downloads settings".to_string());
     }
 
-    let target_dir = BrowserStorage::downloads_root_dir().join(match task.kind.as_str() {
-        KIND_YTDLP_FLAC => "Lossless Audio",
-        KIND_YTDLP_AUDIO => "Audio",
-        _ => "Videos",
-    });
-    fs::create_dir_all(&target_dir).map_err(|e| e.to_string())?;
+    // yt-dlp finishes in a folder of its own; the file then moves like any other download. So it can
+    // neither take a file already in the downloads folder for its own nor replace one.
     let temp_dir = NativeDownloadEngine::parts_dir().join(format!("{}_ytdlp", task.id));
-    fs::create_dir_all(&temp_dir).map_err(|e| e.to_string())?;
+    let done_dir = temp_dir.join("done");
+    fs::create_dir_all(&done_dir).map_err(|e| e.to_string())?;
 
     let mut cmd = hidden_command(&ytdlp);
     cmd.env("PYTHONIOENCODING", "utf-8").env("PYTHONUTF8", "1");
@@ -2875,7 +2882,7 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
             cmd.args(["-f", "b"]);
         }
     }
-    cmd.arg("-P").arg(&target_dir);
+    cmd.arg("-P").arg(&done_dir);
     cmd.arg("-P").arg(format!("temp:{}", temp_dir.to_string_lossy()));
     cmd.args(["-o", "%(title).150B [%(id)s].%(ext)s"]);
     cmd.args([
@@ -2888,7 +2895,6 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     let tasks = ctx.tasks.clone();
     let task_id = task.id;
     let running = ctx.running.clone();
-    let started = SystemTime::now();
     let outcome_and_path = tokio::task::spawn_blocking(move || {
         let mut final_path: Option<String> = None;
         let mut phase = 0u32;
@@ -2948,15 +2954,11 @@ async fn run_ytdlp(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     let path = final_path
         .map(PathBuf::from)
         .filter(|p| p.is_file())
-        .or_else(|| newest_file_since(&target_dir, started))
+        .or_else(|| newest_file(&done_dir))
         .ok_or("yt-dlp finished but the output file was not found")?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    finalize_completed(ctx, task.id, &path, name).await?;
     let _ = fs::remove_dir_all(&temp_dir);
-
-    let p2 = path.clone();
-    let (sha, size) = tokio::task::spawn_blocking(move || (sha256_file(&p2), fs::metadata(&p2).map(|m| m.len()).unwrap_or(0)))
-        .await
-        .map_err(|e| e.to_string())?;
-    mark_completed(ctx, task.id, &path, sha, size);
     Ok(())
 }
 
@@ -2984,14 +2986,14 @@ pub fn netscape_cookie_jar(host: &str, cookie_header: &str, secure: bool) -> Opt
     (n > 0).then_some(out)
 }
 
-fn newest_file_since(dir: &Path, since: SystemTime) -> Option<PathBuf> {
+fn newest_file(dir: &Path) -> Option<PathBuf> {
     fs::read_dir(dir)
         .ok()?
         .flatten()
         .filter_map(|e| {
             let md = e.metadata().ok()?;
             let m = md.modified().ok()?;
-            (md.is_file() && m >= since).then(|| (m, e.path()))
+            md.is_file().then(|| (m, e.path()))
         })
         .max_by_key(|(m, _)| *m)
         .map(|(_, p)| p)
