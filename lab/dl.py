@@ -59,7 +59,9 @@ def choose(b,path,press='ok',pic=None):
         u.EnumChildWindows(V(h),CB(cb),None)
         e=[c for n,c,i in kids if n=='Edit' and i==1152] or [c for n,c,i in kids if n=='Edit']
         u.SendMessageW(V(e[0]),0x000C,None,ctypes.create_unicode_buffer(path)); time.sleep(.4)
-    u.PostMessageW(V(h),0x0111,V(1 if press=='ok' else 2),None); ok('dialog closes ('+press+')',bool(until(lambda: not dialog(),10))); time.sleep(1)
+    u.PostMessageW(V(h),0x0111,V(1 if press=='ok' else 2),None); time.sleep(1.5)
+    if press=='ok' and dialog(): print('   typed path opened in the dialog, second OK'); u.PostMessageW(V(h),0x0111,V(1),None)
+    ok('dialog closes ('+press+')',bool(until(lambda: not dialog(),10))); time.sleep(1)
 def shown(b): return b.ev('[document.getElementById("dl-dir-name").textContent,document.getElementById("dl-dir-path").textContent,document.getElementById("btn-dl-dir-reset").style.display]')
 def page(): return until(lambda: next(q for q in targets(9222) if q.url.startswith(U)))
 def main():
@@ -69,8 +71,10 @@ def main():
     start(); b=bar(); print(b.ev('lastState.version')); go=lambda c: b.ev('send('+json.dumps(c)+')')
     b.ev('openSettings("downloads"),1'); time.sleep(1.5); shot('settings'); ok('shows Windows Downloads',shown(b)==['Downloads',D,'none'],shown(b))
     page().ev('document.getElementById("report").click()'); p=done(b,'report (1).pdf'); ok('link, same name as a file of the user',p==D+'\\report (1).pdf' and open(D+'/report.pdf').read()=='the user own',p)
-    page().ev('document.getElementById("a").click()'); p=done(b,'a.zip'); ok('link, large file',p==D+'\\a.zip' and os.path.getsize(p)==3000002,p)
-    go(f'ENQUEUE_SCHED:8|0|{U}/b.zip'); p=done(b,'b.zip'); ok('typed link, own engine',p==D+'\\b.zip' and os.path.getsize(p)==900002,p)
+    page().ev('document.getElementById("a").click()'); time.sleep(2); print('asks',b.ev('JSON.stringify(lastState.perm_prompt)')); shot('asks'); pp=b.ev('lastState.perm_prompt&&[...document.querySelectorAll("button")].filter(x=>x.offsetWidth&&x.textContent.trim()==="Allow").map(x=>x.click()).length'); print('allowed',pp); p=done(b,'a.zip'); ok('link, large file',p==D+'\\a.zip' and os.path.getsize(p)==3000002,p)
+    go(f'ENQUEUE_SCHED:8|0|{U}/b.zip'); 
+    for i in range(12): time.sleep(.5); print('  b',i,os.path.exists(D+'/b.zip'),b.ev('JSON.stringify(lastState.downloads.filter(d=>d.url.includes("b.zip")).map(d=>[d.file_name,d.status,d.saved_path,d.total_bytes,d.downloaded_bytes,d.kind,d.error_message]))'))
+    p=done(b,'b.zip'); ok('typed link, own engine',p==D+'\\b.zip' and os.path.getsize(p)==900002,p)
     for cmd,n,t in(('PRINT_TO_PDF','PDF of the page',lambda x:x.endswith('.pdf') and 'report' not in x),('CAPTURE_SCREENSHOT','screenshot',lambda x:x.endswith('.png')),('SAVE_OFFLINE_HTML','saved page',lambda x:x.endswith('.html'))):
         go(cmd); f=until(lambda:[x for x in ls() if t(x)]); ok(n,bool(f) and '\\' not in f[0],f)
     go('INSTALL_FFMPEG'); ff=until(lambda: next(iter(glob.glob(APP+'/**/ffmpeg.exe',recursive=True)),None),240); time.sleep(8); print('ffmpeg',ff)
@@ -86,7 +90,7 @@ def main():
     page().ev('document.getElementById("notes").click()'); p=done(b,'notes.txt'); ok('link goes to the chosen folder',p==X+'\\notes.txt',p)
     go(f'ENQUEUE_SCHED:8|0|{U}/b.zip?2'); ok('engine goes to the chosen folder',bool(until(lambda: os.path.getsize(X+'/b.zip')==900002)),ls(X))
     N=os.path.abspath('NoWrite'); os.makedirs(N,exist_ok=True); subprocess.run(['icacls',N,'/deny','*S-1-1-0:(WD,AD)'],capture_output=True)
-    choose(b,N); ok('a folder without write access is refused',shown(b)[1]==X,b.ev('document.getElementById("ask-card").innerText')); shot('refused'); ok('nothing left behind',ls(X)==['b.zip','notes.txt'] and not ls(N),ls(X))
+    choose(b,N); ok('a folder without write access is refused',shown(b)[1]==X,b.ev('(document.getElementById("ask-card")||document.body).innerText.slice(-400)')); shot('refused'); ok('nothing left behind',ls(X)==['b.zip','notes.txt'] and not ls(N),ls(X))
     kill(); start(); b=bar(); time.sleep(1); ok('kept after a restart',shown(b)[1]==X)
     b.ev('send("RESET_DOWNLOAD_DIR")'); time.sleep(1); ok('Use Default',shown(b)==['Downloads',D,'none']); kill()
     f=APP+'/global_settings.json'; g=json.load(open(f,encoding='utf8')); g['custom_downloads_dir']='Q:\\gone'; json.dump(g,open(f,'w')); start(); b=bar(); time.sleep(1)
