@@ -1972,6 +1972,14 @@ async fn run_http(ctx: &JobCtx, task: &DownloadTask) -> Result<(), String> {
     finalize_completed(ctx, task.id, &part_path, None).await
 }
 
+/// Changes whenever a download is added, goes or changes its status.
+pub fn list_mark(list: &[DownloadTask]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    list.iter().for_each(|t| (t.id, &t.status).hash(&mut h));
+    h.finish()
+}
+
 /// The file a finished download made, if it is still there with the size it had.
 fn own_finished_file(t: &DownloadTask) -> Option<PathBuf> {
     let p = PathBuf::from(t.saved_path.as_ref().filter(|_| t.status == "COMPLETED")?);

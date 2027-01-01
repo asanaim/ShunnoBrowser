@@ -733,6 +733,7 @@ fn main() -> wry::Result<()> {
     rt_handle.spawn(async move {
         let mut sleep_ticks: u32 = 0;
         let mut was_busy = false;
+        let mut seen = 0;
         loop {
             tokio::time::sleep(Duration::from_millis(750)).await;
             sleep_ticks = sleep_ticks.wrapping_add(1);
@@ -740,15 +741,16 @@ fn main() -> wry::Result<()> {
                 let _ = ticker_proxy.send_event(AppEvent::SleepCheck);
             }
             ticker_engine.pump_scheduler(&ticker_rt);
-            let has_active_or_queued = ticker_engine
+            let (has_active_or_queued, mark) = ticker_engine
                 .tasks
                 .lock()
                 .map(|l| {
-                    l.iter().any(|t| {
+                    let active = l.iter().any(|t| {
                         t.status == "DOWNLOADING" || t.status == "MUXING" || t.status == "QUEUED"
-                    })
+                    });
+                    (active, downloader::list_mark(&l))
                 })
-                .unwrap_or(false);
+                .unwrap_or((false, seen));
             let tool_busy = |m: &std::sync::Mutex<String>| {
                 m.lock()
                     .map(|s| s.starts_with("Downloading") || s.starts_with("Verifying") || s.starts_with("Extracting"))
@@ -759,10 +761,12 @@ fn main() -> wry::Result<()> {
                 || tool_busy(&ticker_engine.ytdlp_install_status);
             // Also refresh once on the busy -> idle edge; otherwise the final COMPLETED/FAILED
             // state never reaches the panel and the "when queue finishes" action never runs.
-            if busy || was_busy {
+            // A small file can start and end between two looks: then only the list tells.
+            if busy || was_busy || mark != seen {
                 let _ = ticker_proxy.send_event(AppEvent::RefreshChrome);
             }
             was_busy = busy;
+            seen = mark;
         }
     });
 
@@ -2906,7 +2910,10 @@ fn main() -> wry::Result<()> {
                 open_drawer,
             }) => {
                 match engine.enqueue(&rt_handle, url, threads, referer, cookie, dup_mode, delay_secs, private) {
-                    EnqueueOutcome::Started => { duplicate_alert = None; }
+                    EnqueueOutcome::Started => {
+                        duplicate_alert = None;
+                        had_active_downloads |= delay_secs.is_none();
+                    }
                     EnqueueOutcome::DuplicateDetected(existing) => { duplicate_alert = Some(existing); }
                 }
                 if open_drawer {

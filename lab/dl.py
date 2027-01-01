@@ -73,7 +73,7 @@ def main():
     page().ev('document.getElementById("report").click()'); p=done(b,'report (1).pdf'); ok('link, same name as a file of the user',p==D+'\\report (1).pdf' and open(D+'/report.pdf').read()=='the user own',p)
     page().ev('document.getElementById("a").click()'); time.sleep(2); print('asks',b.ev('JSON.stringify(lastState.perm_prompt)')); shot('asks'); pp=b.ev('lastState.perm_prompt&&[...document.querySelectorAll("button")].filter(x=>x.offsetWidth&&x.textContent.trim()==="Allow").map(x=>x.click()).length'); print('allowed',pp); p=done(b,'a.zip'); ok('link, large file',p==D+'\\a.zip' and os.path.getsize(p)==3000002,p)
     go(f'ENQUEUE_SCHED:8|0|{U}/b.zip'); 
-    for i in range(12): time.sleep(.5); print('  b',i,os.path.exists(D+'/b.zip'),b.ev('JSON.stringify(lastState.downloads.filter(d=>d.url.includes("b.zip")).map(d=>[d.file_name,d.status,d.saved_path,d.total_bytes,d.downloaded_bytes,d.kind,d.error_message]))'))
+    t0=time.time(); p=done(b,'b.zip'); dt=time.time()-t0; ok('the list says so within 2 s',p and dt<2,round(dt,2))
     p=done(b,'b.zip'); ok('typed link, own engine',p==D+'\\b.zip' and os.path.getsize(p)==900002,p)
     for cmd,n,t in(('PRINT_TO_PDF','PDF of the page',lambda x:x.endswith('.pdf') and 'report' not in x),('CAPTURE_SCREENSHOT','screenshot',lambda x:x.endswith('.png')),('SAVE_OFFLINE_HTML','saved page',lambda x:x.endswith('.html'))):
         go(cmd); f=until(lambda:[x for x in ls() if t(x)]); ok(n,bool(f) and '\\' not in f[0],f)

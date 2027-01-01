@@ -3621,3 +3621,25 @@ fn replacing_a_download_never_deletes_a_file_shunno_did_not_make() {
     let _ = std::fs::remove_dir_all(&dir);
     assert_eq!(left, [true, true, false, true, true], "only the file this download made, unchanged, may go");
 }
+
+#[test]
+fn a_download_that_ends_between_two_looks_is_noticed() {
+    use downloader::{list_mark, NativeDownloadEngine};
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let e = NativeDownloadEngine::new(0, false, 3);
+    let url = "https://files.example/quick.zip";
+    e.enqueue(rt.handle(), url.to_string(), 1, None, None, "CHECK", Some(86_400), false);
+    let mut l = e.tasks.lock().unwrap().clone();
+    e.delete(l.iter().find(|t| t.url == url).unwrap().id);
+    l.retain(|t| t.url == url);
+    l[0].status = "DOWNLOADING".into();
+    let seen = list_mark(&l);
+    l[0].downloaded_bytes += 5;
+    assert_eq!(seen, list_mark(&l), "progress alone is the running download's own refresh");
+    l[0].status = "COMPLETED".into();
+    assert_ne!(seen, list_mark(&l));
+    assert_ne!(list_mark(&l), list_mark(&[]));
+    let main = app_source();
+    assert!(main.contains("if busy || was_busy || mark != seen {"));
+    assert!(main.contains("had_active_downloads |= delay_secs.is_none();"), "the chosen action runs after a quick download too");
+}
