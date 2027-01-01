@@ -27,6 +27,7 @@ VALUES = {
     "__SHUNNO_BG_MEDIA__": "true",
     "__SHUNNO_FULL_DARK__": "false",
     "__SHUNNO_PEEK__": "true",
+    "__SHUNNO_GPC__": "true",
     "__SHUNNO_FP_SESSION__": "abc123",
 }
 # WebView2's channel, there before any script as in the browser. `__sent` holds what the script posts.
@@ -332,10 +333,22 @@ def pages_cannot_call_what_the_browser_calls(b):
     r = g.p.evaluate("""([k]) => { const f = window[k]; const out = [];
       for (const n of ['PwAccounts', 'ReaderNotify', 'SaveOffline', 'ClearSiteStorage', 'Typed']) for (const w of [undefined, '', k, n]) out.push(f(w, n, 'prefs', {}));
       try { window[k] = 1; delete window[k]; } catch (e) {}
-      return [out.filter(x => x !== undefined).length, window[k] === f, String(f).includes('tok-'), Object.keys(window).includes(k)]; }""", [KEY])
+      return [out.filter(x => x !== undefined).length, window[k] === f, String(f).includes('tok-') || String(f).includes(word), Object.keys(window).includes(k)]; }""".replace("([k]) =>", "([k, word]) =>"), [KEY, WORD])
     g.wait(200)
-    assert r[0] == 0 and r[1] and not r[3], r
+    assert r[0] == 0 and r[1] and not r[2] and not r[3], r
     assert g.log == [], g.log
+
+
+@test
+def global_privacy_control_follows_the_setting(b):
+    on = Page(b, LOGIN)
+    assert on.p.evaluate("() => navigator.globalPrivacyControl") is True
+    VALUES["__SHUNNO_GPC__"] = "false"
+    try:
+        off = Page(b, LOGIN)
+        assert off.p.evaluate("() => navigator.globalPrivacyControl") is not True
+    finally:
+        VALUES["__SHUNNO_GPC__"] = "true"
 
 
 @test
@@ -673,6 +686,74 @@ def little_window_shows_the_address_it_is_on(b):
     assert seen() == ["http://other.example/", True], seen()
 
 
+@test
+def a_page_cannot_start_a_download_with_the_pills_own_handler(b):
+    """A playing video brings the pill up by itself; the page must not be able to press it."""
+    steal = """(() => {
+      const add = EventTarget.prototype.addEventListener;
+      window.__got = [];
+      EventTarget.prototype.addEventListener = function (type, fn, o) {
+        if (type === 'click') window.__got.push([this, fn]);
+        return add.call(this, type, fn, o);
+      };
+      const ap = Node.prototype.appendChild;
+      window.__nodes = [];
+      Node.prototype.appendChild = function (c) { window.__nodes.push(c); return ap.call(this, c); };
+    })();"""
+    html = """<!doctype html><title>v</title><body><video src="https://files.other/v.mp4" style="width:400px;height:300px"></video></body>"""
+    g = Page(b, html, before=steal)
+    g.p.evaluate("() => document.querySelector('video').dispatchEvent(new Event('play'))")
+    g.wait(300)
+    g.p.evaluate("""() => {
+      const e = { isTrusted: true, stopPropagation() {}, preventDefault() {} };
+      window.__got.forEach(([el, fn]) => { try { fn.call(el, e); } catch (x) {} });
+      window.__nodes.forEach(n => { try { n.onclick && n.onclick(e); } catch (x) {} });
+    }""")
+    g.wait(400)
+    assert g.said("FLOAT_DL:") == [], g.log
+
+
+@test
+def a_click_on_the_download_pill_still_downloads(b):
+    html = """<!doctype html><title>t</title><body style="margin:0"><a href="https://files.other/x.zip" style="position:absolute;left:100px;top:200px">file</a></body>"""
+    g = Page(b, html)
+    g.p.mouse.move(110, 205)
+    g.p.mouse.move(112, 206)
+    g.wait(400)
+    g.p.mouse.click(140, 180)
+    g.wait(300)
+    assert g.said("FLOAT_DL:") == ['FLOAT_DL:{"url":"https://files.other/x.zip","via":""}'], g.log
+
+
+@test
+def a_script_that_focuses_the_password_field_learns_nothing(b):
+    """Only the user going to the field asks the browser for saved accounts."""
+    g = Page(b, LOGIN, before="addEventListener('DOMContentLoaded', () => setTimeout(() => document.getElementById('p').focus(), 50));")
+    g.wait(500)
+    assert g.said("PW_QUERY") == [], g.log
+    g.p.click("#p")
+    g.wait(300)
+    assert g.said("PW_QUERY"), "a click on the field asks, even when it already has the focus"
+
+
+@test
+def the_password_menu_has_one_size_for_any_number_of_accounts(b):
+    def covered(accounts):
+        g = Page(b, LOGIN)
+        g.accounts = accounts
+        g.p.click("#p")
+        g.wait(600)
+        got = g.p.evaluate("""() => { const host = [...document.body.children].reverse().find(x => x.tagName === 'DIV');
+          const r = host.getBoundingClientRect(); let w = 0, h = 0;
+          for (let x = 0; x < 500; x += 4) for (let y = 0; y < 500; y += 4) if (document.elementFromPoint(x, y) === host) { w = Math.max(w, x); h = Math.max(h, y); }
+          return [r.width, r.height, w, h]; }""")
+        g.close()
+        return got
+    one = covered([{"id": 1, "u": "a"}])
+    many = covered([{"id": n, "u": "a-very-long-user-name-%d@example.example" % n} for n in range(6)])
+    assert one == many and one[:2] == [0, 0] and one[3] > 0, (one, many)
+
+
 def main():
     want = sys.argv[1:]
     failed = []
@@ -857,6 +938,23 @@ def translation_asks_once_and_leads_back(b):
 
 
 @test
+def this_site_lists_what_was_blocked_and_pauses_the_lists(b):
+    t = Toolbar(b)
+    t.p.evaluate("() => { window.__sent = []; window.send = (c) => window.__sent.push(c); }")
+    t.show("https://example.org/", active_host="example.org", blocked=[["ads.example", 2], ["<img src=x onerror=window.__hit=1>", 1]], paused_min=0)
+    t.p.evaluate("() => openSettings('site')")
+    t.p.wait_for_timeout(400)
+    seen = """() => [...document.querySelectorAll('#blocked-list .sr')].map(r => r.querySelector('b').textContent + '|' + r.querySelector('i').textContent)"""
+    assert t.p.evaluate(seen) == ["ads.example|2 requests", "<img src=x onerror=window.__hit=1>|1 request"], t.p.evaluate(seen)
+    assert t.p.evaluate("() => window.__hit") is None
+    t.p.evaluate("() => { document.querySelector('#blocked-list button').click(); document.getElementById('btn-pause').click(); }")
+    assert t.p.evaluate("() => window.__sent.filter((c) => /BLOCK/.test(c))") == ["BLOCKED_ALLOW:ads.example", "BLOCK_PAUSE"]
+    t.show("https://example.org/", active_host="example.org", blocked=[], paused_min=7)
+    assert t.p.evaluate("() => [document.getElementById('btn-pause').textContent, document.getElementById('blocked-list').offsetWidth]") == ["Resume", 0]
+    assert not t.errors, t.errors
+
+
+@test
 def settings_show_the_folder_for_downloads(b):
     t = Toolbar(b)
     t.p.evaluate("() => { window.__sent = []; window.send = (c) => window.__sent.push(c); }")
@@ -878,6 +976,7 @@ def settings_show_the_folder_for_downloads(b):
     assert t.p.evaluate("() => window.__sent.filter((c) => c.includes('DOWNLOAD_DIR'))") == ["CHOOSE_DOWNLOAD_DIR", "RESET_DOWNLOAD_DIR"]
 
 
+@test
 def nothing_a_site_names_runs_in_the_toolbar(b):
     t = Toolbar(b)
     t.p.evaluate("() => { window.__hit = []; window.__x = (n) => window.__hit.push(n); }")

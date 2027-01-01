@@ -119,9 +119,9 @@ pub fn list_user_scripts(approved_hashes: &[String]) -> Vec<UserScriptInfo> {
 /// All approved scripts, each guarded by its @match patterns, checked against the page's own host
 /// when it loads (the script is installed once per tab, and the tab can go to any site later).
 /// Top-level pages only, so a script never runs inside another site's embedded frame.
-pub fn load_approved_user_scripts(approved_hashes: &[String]) -> String {
+pub fn load_approved_user_scripts(approved_hashes: &[String]) -> Vec<String> {
     if approved_hashes.is_empty() {
-        return String::new();
+        return Vec::new();
     }
     let dir = user_scripts_dir();
     let mut parts: Vec<(String, String)> = Vec::new();
@@ -141,7 +141,13 @@ pub fn load_approved_user_scripts(approved_hashes: &[String]) -> String {
             }
         }
     }
-    guarded_user_scripts(&parts)
+    each_guarded(&parts)
+}
+
+/// One script text per user script, each installed by itself: a syntax error or a stray bracket in
+/// one cannot stop the page script or another user script from running.
+pub fn each_guarded(parts: &[(String, String)]) -> Vec<String> {
+    parts.iter().map(|p| guarded_user_scripts(std::slice::from_ref(p))).collect()
 }
 
 /// JavaScript that runs each (patterns, code) pair only on a matching top-level host.

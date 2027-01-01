@@ -40,10 +40,12 @@ pub(crate) fn fp_session_key() -> &'static str {
 }
 
 /// Name of the one property the page script (content_guard.js) adds to a page, and the word that
-/// makes it answer. New at every start: a page can neither look for Shunno by name nor call it.
+/// makes it answer. The word is new at every start.
 pub(crate) fn page_keys() -> &'static (String, String) {
     static KEYS: std::sync::OnceLock<(String, String)> = std::sync::OnceLock::new();
-    KEYS.get_or_init(|| (format!("_{:012x}", rand::random::<u64>() >> 16), format!("{:016x}", rand::random::<u64>())))
+    // The name is the same everywhere: a random one could be read by pages and would tell one visitor
+    // from another. The word is what keeps pages out, and they cannot read it.
+    KEYS.get_or_init(|| ("_s9f4c2a7e1b0".to_string(), format!("{:016x}", rand::random::<u64>())))
 }
 
 /// Script text that calls `name` of the page script with at most two arguments (JavaScript text).
@@ -80,11 +82,10 @@ pub(crate) fn build_content_init_script(
     policy: &SitePolicy,
     global: &GlobalSettings,
     ipc_token: &str,
-    user_js: &str,
 ) -> String {
     let _ = policy; // site flags now come from the per-host table, looked up in the page
     let default_flags = serde_json::to_string(&state::page_flags(&SitePolicy::default())).unwrap_or_else(|_| "[true,true,false,true]".into());
-    let mut script = CONTENT_GUARD_JS
+    CONTENT_GUARD_JS
         .replace("__SHUNNO_IPC_TOKEN__", ipc_token)
         .replace("__SHUNNO_PAGE_KEY__", &page_keys().0)
         .replace("__SHUNNO_PAGE_WORD__", &page_keys().1)
@@ -93,19 +94,13 @@ pub(crate) fn build_content_init_script(
         .replace("__SHUNNO_BG_MEDIA__", if global.background_media_play { "true" } else { "false" })
         .replace("__SHUNNO_FULL_DARK__", if global.full_dark_mode { "true" } else { "false" })
         .replace("__SHUNNO_PEEK__", if global.peek_links { "true" } else { "false" })
-        .replace("__SHUNNO_FP_SESSION__", fp_session_key());
-
-    if !user_js.is_empty() {
-        script.push('\n');
-        script.push_str(user_js);
-    }
-
-    script
+        .replace("__SHUNNO_GPC__", if global.gpc { "true" } else { "false" })
+        .replace("__SHUNNO_FP_SESSION__", fp_session_key())
 }
 
 thread_local! {
-    /// Per tab: (install sequence, id of the page script currently installed in it).
-    pub(crate) static GUARD_IDS: std::cell::RefCell<HashMap<usize, (u64, Option<String>)>> = std::cell::RefCell::new(HashMap::new());
+    /// Per tab: (install sequence, ids of the scripts currently installed in it).
+    pub(crate) static GUARD_IDS: std::cell::RefCell<HashMap<usize, (u64, Vec<String>)>> = std::cell::RefCell::new(HashMap::new());
 }
 
 /// What follows once a tab's page script is in place.
@@ -125,14 +120,14 @@ pub(crate) enum Then {
 /// load on. `then`: what the new tab is for, done once the script is registered (so that its first
 /// page has the script too).
 #[cfg(windows)]
-pub(crate) fn install_content_guard(wv: &WebView, tab_id: usize, script: &str, then: Then) {
+pub(crate) fn install_content_guard(wv: &WebView, tab_id: usize, script: &str, user_scripts: &[String], then: Then) {
     use webview2_com::AddScriptToExecuteOnDocumentCreatedCompletedHandler;
     use wry::WebViewExtWindows;
     let Ok(core) = (unsafe { wv.controller().CoreWebView2() }) else { return };
     let seq = GUARD_IDS.with(|g| {
         let mut g = g.borrow_mut();
-        let e = g.entry(tab_id).or_insert((0, None));
-        if let Some(old) = e.1.take() {
+        let e = g.entry(tab_id).or_default();
+        for old in e.1.drain(..) {
             unsafe {
                 let _ = core.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(old));
             }
@@ -169,39 +164,47 @@ pub(crate) fn install_content_guard(wv: &WebView, tab_id: usize, script: &str, t
             }
         }
     };
-    let (next2, core3) = (next.clone(), core.clone());
-    // Asynchronous on purpose: a sleeping (suspended) tab answers when it wakes.
-    let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {
-        if res.is_ok() {
-            let current = GUARD_IDS.with(|g| {
-                let mut g = g.borrow_mut();
-                match g.get_mut(&tab_id) {
-                    Some(e) if e.0 == seq => {
-                        e.1 = Some(id.clone());
-                        true
+    // The page script first, then each user script by itself. WebView2 answers in the order asked,
+    // so the page is opened once the last one is registered.
+    let all: Vec<&str> = std::iter::once(script).chain(user_scripts.iter().map(String::as_str)).collect();
+    let last = all.len() - 1;
+    for (n, text) in all.into_iter().enumerate() {
+        let (done, core3) = (next.clone(), core.clone());
+        // Asynchronous on purpose: a sleeping (suspended) tab answers when it wakes.
+        let handler = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |res, id| {
+            if res.is_ok() {
+                let current = GUARD_IDS.with(|g| {
+                    let mut g = g.borrow_mut();
+                    match g.get_mut(&tab_id) {
+                        Some(e) if e.0 == seq => {
+                            e.1.push(id.clone());
+                            true
+                        }
+                        _ => false,
                     }
-                    _ => false,
-                }
-            });
-            if !current {
-                // A newer script was asked for meanwhile: this one must not run as well.
-                unsafe {
-                    let _ = core3.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(id));
+                });
+                if !current {
+                    // A newer script was asked for meanwhile: this one must not run as well.
+                    unsafe {
+                        let _ = core3.RemoveScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(id));
+                    }
                 }
             }
-        }
-        next();
-        Ok(())
-    }));
-    unsafe {
-        if core.AddScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(script), &handler).is_err() {
-            next2();
+            if n == last {
+                done();
+            }
+            Ok(())
+        }));
+        unsafe {
+            if core.AddScriptToExecuteOnDocumentCreated(&windows::core::HSTRING::from(text), &handler).is_err() && n == last {
+                next();
+            }
         }
     }
 }
 
 #[cfg(not(windows))]
-pub(crate) fn install_content_guard(wv: &WebView, _tab_id: usize, _script: &str, then: Then) {
+pub(crate) fn install_content_guard(wv: &WebView, _tab_id: usize, _script: &str, _user_scripts: &[String], then: Then) {
     if let Then::Open(u) = then {
         let _ = wv.load_url(&u);
     }

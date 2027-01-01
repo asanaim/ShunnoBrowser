@@ -58,3 +58,11 @@ CA's own signing action or command; the rest of the workflow needs no change.
 - Brave's own resources: the head of https://github.com/brave/adblock-resources.
 
 Look at what changed between the old and the new commit before you change the names. New rules in the lists can name scriptlets an old file does not have; those rules are then ignored.
+
+## Keep releasing
+
+The signed update information ends 180 days after it was made. If no release follows, installed copies report that they have no current update information. Publishing any new build renews it.
+
+## Checking where a build came from
+
+`gh attestation verify ShunnoBrowser.exe -R asanaim/ShunnoBrowser`

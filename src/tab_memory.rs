@@ -42,6 +42,11 @@ pub fn read_answer(raw: &str) -> Option<Answer> {
     (!a.keep && size <= MAX_SESSION && a.origin.starts_with("http")).then_some(a)
 }
 
+/// The page says which site its answer is from; the engine knows. Only the engine is believed.
+pub fn same_origin(origin: &str, page: &str) -> bool {
+    url::Url::parse(page).is_ok_and(|u| u.origin().ascii_serialization() == origin)
+}
+
 /// Runs before the page's own scripts on the first load after an unload, then is removed.
 pub fn restore_script(a: &Answer) -> String {
     // `<` escaped as everywhere a value goes into script text.

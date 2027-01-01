@@ -14,6 +14,15 @@
 use ed25519_dalek::{Signer, SigningKey};
 use sha2::{Digest, Sha256};
 
+/// How long a release's information counts as current. A release has to follow within this time, or
+/// copies of Shunno say that they have no current update information.
+const VALID_SECS: u64 = 180 * 86_400;
+
+/// Same text as src/updater.rs `expiry_message`.
+fn expiry_message(expires: u64, signed: &str) -> String {
+    format!("shunno-update-expiry-v1\n{expires}\n{signed}")
+}
+
 /// Same text the updater verifies (src/updater.rs `signed_message`).
 fn message(version: &str, sha256: &str, url: &str) -> String {
     format!("shunno-update-v1\n{version}\n{sha256}\n{url}")
@@ -119,8 +128,9 @@ fn run(args: &[String]) -> Result<(), String> {
     let bytes = std::fs::read(exe).map_err(|e| format!("cannot read {exe}: {e}"))?;
     let sha = hex::encode(Sha256::digest(&bytes));
     let pem = std::env::var("UPDATE_SIGNING_KEY").unwrap_or_default();
-    let signature = if pem.trim().is_empty() {
-        String::new()
+    let expires = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|e| e.to_string())?.as_secs() + VALID_SECS;
+    let (signature, expiry_signature) = if pem.trim().is_empty() {
+        (String::new(), String::new())
     } else {
         let key = SigningKey::from_bytes(&seed_from_pem(pem.trim())?);
         // A key that does not match the one compiled into the browser would publish an update no
@@ -130,9 +140,10 @@ fn run(args: &[String]) -> Result<(), String> {
         if !built_in.is_empty() && ours != built_in {
             return Err(format!("UPDATE_SIGNING_KEY does not match UPDATE_PUBLIC_KEY_HEX in src/updater.rs (key {ours})"));
         }
-        hex::encode(key.sign(message(version, &sha, url).as_bytes()).to_bytes())
+        let signed = message(version, &sha, url);
+        (hex::encode(key.sign(signed.as_bytes()).to_bytes()), hex::encode(key.sign(expiry_message(expires, &signed).as_bytes()).to_bytes()))
     };
-    let json = serde_json::json!({ "version": version, "url": url, "sha256": sha, "signature": signature });
+    let json = serde_json::json!({ "version": version, "url": url, "sha256": sha, "signature": signature, "expires": expires, "expiry_signature": expiry_signature });
     std::fs::write(out, json.to_string()).map_err(|e| format!("cannot write {out}: {e}"))?;
     println!(
         "latest.json: version={version} sha256={}... signed={}",

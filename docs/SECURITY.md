@@ -1,6 +1,6 @@
 # Shunno Browser: security and privacy
 
-State: v2.60.0. What is protected, how, and what is not.
+State: v2.61.0. What is protected, how, and what is not.
 
 ## Reporting a problem
 
@@ -20,7 +20,7 @@ The page's world is the page's: a script of the site can change any function the
 ## Pages and the browser
 
 1. **Messages from pages** carry a 128 bit token made at every start and compared in constant time. It keeps other scripts and frames from sending messages in the page script's name. It is no boundary against the site itself, so the browser checks every message: which page sent it is WebView2's word, never the message's, and addresses to be fetched may not be local ones (`sanitizer::is_public_http_url`) unless the page is local itself.
-2. **Calls into pages** go through one property with a random name and a word made at every start. Pages find no name of Shunno in `window` or in the document, and calls without the word do nothing.
+2. **Calls into pages** go through one property and a word made at every start. The property has the same name everywhere, so a page can tell that Shunno is there; calls without the word do nothing.
 3. **The toolbar's pages** are complete in themselves: a policy (`default-src 'none'`) lets them load and send nothing, they cannot be navigated, open no windows and have none of a web page's keys. Text from pages is escaped before it is shown (`escapeHtml`, `encodeAttr`).
 4. **Address bar.** The registered name of the site is stressed and never cut off. Pages without encryption, and sites whose certificate the user has overridden, are marked "Not secure". The address is the one WebView2 reports for the page on screen; where a page only starts to go is not shown, and neither is an address for a window that its opener can still write in. What the user asks for shows at once, until that page is there, its loading ends or something else loads instead (`state::Place`).
 5. **Full screen.** When a page fills the screen, a notice over it names the site and how to leave, for four seconds. Esc ends it even if the page hangs, and so does another tab in front.
@@ -42,7 +42,10 @@ The page's world is the page's: a script of the site can change any function the
 * A download gets the cookies WebView2 holds for its own address and no others, and at most the origin of the page as referrer. On a redirect to another site neither goes along. FFmpeg gets cookies bound to their domain.
 * Addresses that a page supplies, and every redirect from them, must be public ones.
 * File names lose path separators, control and direction characters and reserved Windows names. A finished file never replaces another one, and "Replace" deletes only the file that an earlier download of the same link made. Files get the mark of the web, so that SmartScreen and Office check them.
-* The Windows parts the EXE needs are loaded from Windows' own folder.
+* The Windows parts the EXE needs are loaded from Windows' own folder, both those linked in and those asked for later. Windows' programs (Explorer, taskkill) are started by their full path.
+* Update information is signed and carries an end date, signed too. Copies that get no current, signed information say so. A release has to follow at least every 180 days.
+* Lists of others than uBlock Origin and Brave cannot use trusted scriptlets.
+* Known limits: a user script you approve can still leave its wrapper (`@match` is then not a boundary), so approve only scripts you have read. Extensions that the engine lists under an unknown ID are not shown.
 * Cookies of paused downloads are kept sealed with DPAPI and dropped at the end. Downloads of private tabs are kept in memory only.
 * FFmpeg and yt-dlp come from their publishers, are checked against the SHA-256 published next to them, and are compared with the newest release before use, once a day at most. They end with the browser.
 

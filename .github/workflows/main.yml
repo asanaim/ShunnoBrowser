@@ -21,6 +21,8 @@ jobs:
     runs-on: windows-latest
     permissions:
       contents: write # the release at the end
+      id-token: write # the build attestation
+      attestations: write
     env:
       PUBLISH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
       # Only whether the optional secrets exist; the secrets themselves are given to the single
@@ -117,6 +119,14 @@ jobs:
           $ver = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
           & target\release\sign_update.exe manifest release-exe/ShunnoBrowser.exe $ver https://github.com/asanaim/ShunnoBrowser/releases/download/latest/ShunnoBrowser.exe release-exe/latest.json
           if ($LASTEXITCODE -ne 0) { throw "manifest failed" }
+
+      # A record, signed by GitHub and kept in a public log, that this EXE was built by this
+      # workflow from this commit. Check with: gh attestation verify ShunnoBrowser.exe -R <repo>
+      - name: Attest the EXE
+        if: env.PUBLISH == 'true'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: release-exe/ShunnoBrowser.exe
 
       - name: Publish 1-Click Direct Download Release
         if: env.PUBLISH == 'true'

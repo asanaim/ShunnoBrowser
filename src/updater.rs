@@ -48,6 +48,11 @@ pub struct Manifest {
     pub sha256: String,
     #[serde(default)]
     pub signature: String,
+    /// Until when (seconds since 1970) this information counts as current, and its signature.
+    #[serde(default)]
+    pub expires: u64,
+    #[serde(default)]
+    pub expiry_signature: String,
 }
 
 pub fn signed_message(m: &Manifest) -> String {
@@ -66,8 +71,22 @@ pub fn is_newer(candidate: &str, current: &str) -> bool {
 
 /// Verifies the manifest signature against `public_key_hex`. Returns false for any malformed input.
 pub fn verify_manifest(m: &Manifest, public_key_hex: &str) -> bool {
+    verify_text(&signed_message(m), &m.signature, public_key_hex)
+}
+
+/// Signed apart from `signed_message`, which older copies of Shunno check unchanged.
+pub fn expiry_message(m: &Manifest) -> String {
+    format!("shunno-update-expiry-v1\n{}\n{}", m.expires, signed_message(m))
+}
+
+/// Signed information that is still current: an old copy, served again or held back, is not.
+pub fn vouches(m: &Manifest, now: u64, public_key_hex: &str) -> bool {
+    verify_manifest(m, public_key_hex) && m.expires > now && verify_text(&expiry_message(m), &m.expiry_signature, public_key_hex)
+}
+
+fn verify_text(text: &str, signature: &str, public_key_hex: &str) -> bool {
     use ed25519_dalek::{Signature, VerifyingKey};
-    let (Ok(pk), Ok(sig)) = (hex::decode(public_key_hex.trim()), hex::decode(m.signature.trim())) else {
+    let (Ok(pk), Ok(sig)) = (hex::decode(public_key_hex.trim()), hex::decode(signature.trim())) else {
         return false;
     };
     let (Ok(pk), Ok(sig)) = (<[u8; 32]>::try_from(pk.as_slice()), <[u8; 64]>::try_from(sig.as_slice())) else {
@@ -76,7 +95,7 @@ pub fn verify_manifest(m: &Manifest, public_key_hex: &str) -> bool {
     let Ok(vk) = VerifyingKey::from_bytes(&pk) else {
         return false;
     };
-    vk.verify_strict(signed_message(m).as_bytes(), &Signature::from_bytes(&sig)).is_ok()
+    vk.verify_strict(text.as_bytes(), &Signature::from_bytes(&sig)).is_ok()
 }
 
 pub struct Updater {
@@ -139,19 +158,20 @@ impl Updater {
         if matches!(self.state(), UpdateState::Ready { .. }) {
             return;
         }
-        match self.check_inner(client).await {
-            Ok(s) => {
-                note_check(true);
-                self.set(s);
-            }
-            Err(s) => self.set(match note_check(false) {
+        let mut current = false;
+        let result = self.check_inner(client, &mut current).await;
+        // Only signed, current information resets the count of days without any.
+        let silent = note_check(current);
+        match result {
+            Ok(s @ (UpdateState::Ready { .. } | UpdateState::Available { .. })) => self.set(s),
+            Ok(s) | Err(s) => self.set(match silent {
                 Some(days) => UpdateState::Silent(days),
                 None => s,
             }),
         }
     }
 
-    async fn check_inner(&self, client: &reqwest::Client) -> Result<UpdateState, UpdateState> {
+    async fn check_inner(&self, client: &reqwest::Client, current: &mut bool) -> Result<UpdateState, UpdateState> {
         let fail = |e: String| UpdateState::Failed(e);
         let resp = client
             .get(MANIFEST_URL)
@@ -179,7 +199,12 @@ impl Updater {
         }
         let text = String::from_utf8(body).map_err(|_| fail("manifest is not UTF-8".to_string()))?;
         let m: Manifest = serde_json::from_str(&text).map_err(|e| fail(format!("bad manifest: {}", e)))?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        *current = vouches(&m, now, UPDATE_PUBLIC_KEY_HEX);
         if !is_newer(&m.version, APP_VERSION) {
+            if !UPDATE_PUBLIC_KEY_HEX.is_empty() && !*current {
+                return Err(fail("the update information is not signed or is out of date".to_string()));
+            }
             return Ok(UpdateState::UpToDate);
         }
         let version = m.version.trim().trim_start_matches('v').to_string();

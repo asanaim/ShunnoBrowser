@@ -10,7 +10,7 @@ pub const HISTORY_CAP: usize = 5000;
 /// The same page reported again within this time is the same visit.
 const SAME_VISIT_SECS: u64 = 1800;
 
-pub const APP_VERSION: &str = "v2.60.0";
+pub const APP_VERSION: &str = "v2.61.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
@@ -23,6 +23,40 @@ pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
+}
+
+/// Where a tool of Windows itself is. Never started by a bare name: that looks in the EXE's own
+/// folder first, and the EXE may well run from the folder downloads land in.
+pub fn windows_program_in(windows: &std::path::Path, name: &str) -> PathBuf {
+    if name.eq_ignore_ascii_case("explorer.exe") {
+        windows.join(name)
+    } else {
+        windows.join("System32").join(name)
+    }
+}
+
+pub fn windows_program(name: &str) -> PathBuf {
+    windows_program_in(&windows_dir(), name)
+}
+
+#[cfg(windows)]
+fn windows_dir() -> PathBuf {
+    use std::os::windows::ffi::OsStringExt;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
+    }
+    let mut buf = [0u16; 260];
+    let n = unsafe { GetWindowsDirectoryW(buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    if n == 0 || n >= buf.len() {
+        return PathBuf::from(r"C:\Windows");
+    }
+    PathBuf::from(std::ffi::OsString::from_wide(&buf[..n]))
+}
+
+#[cfg(not(windows))]
+fn windows_dir() -> PathBuf {
+    PathBuf::from("/windows")
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -61,6 +95,55 @@ pub fn set_policy_mirror(map: &HashMap<String, SitePolicy>) {
         *m = Some(map.clone());
     }
     bump_guard_generation();
+}
+
+static GPC_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// For the request handler, which has no settings at hand.
+pub fn gpc_on() -> bool {
+    GPC_ON.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Sites changed in a private tab: what each had before (None: nothing of its own).
+static PRIVATE_BEFORE: std::sync::Mutex<std::collections::BTreeMap<String, Option<SitePolicy>>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+fn private_before() -> HashMap<String, Option<SitePolicy>> {
+    PRIVATE_BEFORE.lock().map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default()
+}
+
+/// A change made in a private tab lasts for this run only.
+pub fn keep_off_disk(host: &str, before: Option<SitePolicy>) {
+    if let Ok(mut m) = PRIVATE_BEFORE.lock() {
+        m.entry(host.to_string()).or_insert(before);
+    }
+}
+
+/// A change made in a normal tab is kept, whatever a private tab did before.
+pub fn keep_on_disk(host: &str) {
+    if let Ok(mut m) = PRIVATE_BEFORE.lock() {
+        m.remove(host);
+    }
+}
+
+/// Zoom chosen in a normal tab is kept, on top of what the site had before a private tab.
+pub fn keep_zoom(host: &str, zoom: f64) {
+    if let Ok(mut m) = PRIVATE_BEFORE.lock() {
+        if let Some(before) = m.get_mut(host) {
+            before.get_or_insert_with(SitePolicy::default).zoom = zoom;
+        }
+    }
+}
+
+/// The site settings as they are written: without what was changed in private tabs.
+pub fn policies_for_disk(now: &HashMap<String, SitePolicy>, before: &HashMap<String, Option<SitePolicy>>) -> HashMap<String, SitePolicy> {
+    let mut out = now.clone();
+    for (host, old) in before {
+        match old {
+            Some(p) => out.insert(host.clone(), p.clone()),
+            None => out.remove(host),
+        };
+    }
+    out
 }
 
 /// Changes whenever something baked into the page script changes (site policies, settings), so
@@ -592,6 +675,9 @@ pub struct GlobalSettings {
     /// Edge tracking prevention: Strict when true, Balanced when false.
     #[serde(default)]
     pub strict_tracking: bool,
+    /// Global Privacy Control: tells sites not to sell or share this visit.
+    #[serde(default = "default_true")]
+    pub gpc: bool,
     /// Close tabs unused for this many hours (Arc-style auto-archive). 0 = never.
     #[serde(default)]
     pub auto_archive_hours: u32,
@@ -705,6 +791,7 @@ impl Default for GlobalSettings {
             custom_downloads_dir: None,
             save_passwords: true,
             https_only: true,
+            gpc: true,
             auto_update: true,
             translate_to: default_theme_mode(),
             translate_ok: false,
@@ -868,22 +955,62 @@ pub fn unique_tmp(path: &std::path::Path) -> PathBuf {
 /// Write a file so that a crash or power cut leaves either the old or the new content, never a
 /// truncated mix (temp file in the same folder, then rename over the original).
 pub fn write_atomic(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
+    if unread().contains(path) {
+        return Err(std::io::Error::other("the file could not be read, so it is not replaced"));
+    }
     let tmp = unique_tmp(path);
-    if let Err(e) = fs::write(&tmp, data).and_then(|_| fs::rename(&tmp, path)) {
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut f = fs::File::create(&tmp)?;
+        f.write_all(data)?;
+        // On the disk before it takes the name: a power cut leaves the old file or the new one.
+        f.sync_all()?;
+        drop(f);
+        fs::rename(&tmp, path)
+    };
+    if let Err(e) = write() {
         let _ = fs::remove_file(&tmp);
         return Err(e);
     }
     Ok(())
 }
 
+/// Files that are there but could not be read in this run (locked, disk error). What is in them is
+/// not known, so nothing is written over them.
+fn unread() -> std::sync::MutexGuard<'static, std::collections::BTreeSet<PathBuf>> {
+    static SET: std::sync::Mutex<std::collections::BTreeSet<PathBuf>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    SET.lock().unwrap_or_else(|e| e.into_inner())
+}
+
 /// Read a JSON file. Missing: `None`. Present but unreadable as `T` (damaged, or from a newer
 /// version): the file is kept as `<name>.unreadable-<time>` so a later save cannot destroy it, and
 /// `None` is returned.
 pub fn load_json<T: serde::de::DeserializeOwned>(path: &std::path::Path) -> Option<T> {
-    let text = fs::read_to_string(path).ok()?;
-    match serde_json::from_str::<T>(&text) {
-        Ok(v) => Some(v),
-        Err(_) => {
+    let mut text = fs::read_to_string(path);
+    // An antivirus or indexer holds a file only for a moment.
+    for _ in 0..3 {
+        match &text {
+            Err(e) if !matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::InvalidData) => {
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                text = fs::read_to_string(path);
+            }
+            _ => break,
+        }
+    }
+    let parsed = match text {
+        Ok(t) => serde_json::from_str::<T>(&t).ok(),
+        Err(e) if e.kind() == std::io::ErrorKind::InvalidData => None,
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                unread().insert(path.to_path_buf());
+            }
+            return None;
+        }
+    };
+    unread().remove(path);
+    match parsed {
+        Some(v) => Some(v),
+        None => {
             let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
             let mut aside = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
             aside.push(format!(".unreadable-{secs}"));
@@ -1024,11 +1151,13 @@ impl BrowserStorage {
             cfg.active_search_engine = 0;
         }
         Self::set_custom_downloads_dir(cfg.custom_downloads_dir.clone());
+        GPC_ON.store(cfg.gpc, std::sync::atomic::Ordering::Relaxed);
         cfg
     }
 
     pub fn save_global_settings(settings: &GlobalSettings) {
         Self::set_custom_downloads_dir(settings.custom_downloads_dir.clone());
+        GPC_ON.store(settings.gpc, std::sync::atomic::Ordering::Relaxed);
         let path = Self::app_data_dir().join("global_settings.json");
         save_json(&path, settings);
         bump_guard_generation();
@@ -1044,7 +1173,7 @@ impl BrowserStorage {
     pub fn save_site_policies(policies: &HashMap<String, SitePolicy>) {
         set_policy_mirror(policies);
         let path = Self::app_data_dir().join("site_policies.json");
-        save_json(&path, policies);
+        save_json(&path, &policies_for_disk(policies, &private_before()));
     }
 
     pub fn load_bookmarks() -> Vec<BookmarkEntry> {
@@ -1078,20 +1207,23 @@ impl BrowserStorage {
         save_json(&path, bookmarks);
     }
 
-    pub fn export_portable_txt_bookmarks(bookmarks: &[BookmarkEntry]) -> PathBuf {
-        let out_path = Self::downloads_root_dir().join("shunno_bookmarks.txt");
+    /// A new file in the downloads folder each time; an earlier one is never replaced.
+    pub fn export_portable_txt_bookmarks(bookmarks: &[BookmarkEntry]) -> std::io::Result<PathBuf> {
+        let out_path = crate::downloader::reserve_unique_path(&Self::downloads_root_dir(), "shunno_bookmarks.txt")?;
         let mut lines = Vec::with_capacity(bookmarks.len());
         for b in bookmarks {
             lines.push(format!("{} | {}", b.title.replace('|', "-"), b.url));
         }
-        let _ = fs::write(&out_path, lines.join("\n"));
-        out_path
+        fs::write(&out_path, lines.join("\n"))?;
+        Ok(out_path)
     }
 
-    pub fn import_portable_txt_bookmarks(existing: &mut Vec<BookmarkEntry>) -> usize {
-        let dir = Self::downloads_root_dir();
-        // Up to v2.59 Shunno had a folder of its own inside Downloads.
-        let Ok(content) = fs::read_to_string(dir.join("shunno_bookmarks.txt")).or_else(|_| fs::read_to_string(dir.join("ShunnoBrowser").join("shunno_bookmarks.txt"))) else {
+    pub fn import_portable_txt_bookmarks(file: &std::path::Path, existing: &mut Vec<BookmarkEntry>) -> usize {
+        // A list of links is small: anything big is not one.
+        if fs::metadata(file).map(|m| m.len() > 4_000_000).unwrap_or(true) {
+            return 0;
+        }
+        let Ok(content) = fs::read_to_string(file) else {
             return 0;
         };
         let mut added = 0;
