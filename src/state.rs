@@ -10,7 +10,7 @@ pub const HISTORY_CAP: usize = 5000;
 /// The same page reported again within this time is the same visit.
 const SAME_VISIT_SECS: u64 = 1800;
 
-pub const APP_VERSION: &str = "v2.61.0";
+pub const APP_VERSION: &str = "v2.62.0";
 
 /// Build a `Command` that never flashes a console window (this is a GUI subsystem app).
 pub fn hidden_command<S: AsRef<std::ffi::OsStr>>(program: S) -> Command {

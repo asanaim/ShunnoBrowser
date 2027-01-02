@@ -1033,5 +1033,41 @@ def nothing_a_site_names_runs_in_the_toolbar(b):
     assert not [e for e in t.errors if "img-src data:" not in e], [e for e in t.errors if "img-src data:" not in e][:3]
 
 
+@test
+def a_closed_downloads_panel_is_not_rebuilt_on_every_update(b):
+    t = Toolbar(b)
+    def item(name, done):
+        return {"id": 1, "status": "DOWNLOADING", "category": "Documents", "file_name": name, "url": "https://a.example/f", "downloaded_bytes": done,
+                "total_bytes": 100, "speed_bps": 1, "threads": 1, "supports_ranges": False, "segment_map": "", "saved_path": "", "sha256": None}
+    t.show("https://a.example/", downloads=[item("old.pdf", 1)])
+    t.p.evaluate("""() => { window.__work = 0; new MutationObserver(m => window.__work += m.length)
+      .observe(document.getElementById('panel-downloads'), {subtree: true, childList: true, attributes: true, characterData: true}); }""")
+    t.show("https://a.example/", downloads=[item("new.pdf", 50)])
+    assert t.p.evaluate("window.__work") == 0, "nobody sees the panel, so nothing is drawn in it"
+    assert t.p.evaluate("document.getElementById('dl-count').textContent") == "1", "the toolbar button still counts"
+    names = "() => [...document.querySelectorAll('#downloads-list .dl-row')].map(r => r.querySelector('.dl-name').textContent)"
+    t.p.click("#btn-downloads")
+    assert t.p.evaluate(names) == ["new.pdf"], ("opening shows what is true now", t.p.evaluate(names))
+    t.show("https://a.example/", downloads=[item("third.pdf", 60)])
+    assert t.p.evaluate(names) == ["third.pdf"], ("an open panel follows", t.p.evaluate(names))
+    assert not t.errors, t.errors
+
+
+@test
+def an_update_that_changes_nothing_rebuilds_no_list(b):
+    t = Toolbar(b)
+    t.show("https://a.example/")
+    t.p.evaluate("""() => { window.__work = [];
+      for (const id of ['engine-logo-btn', 'engine-menu', 'streams-list', 'userscripts-list', 'search-engines-list'])
+        new MutationObserver(() => window.__work.push(id)).observe(document.getElementById(id), {subtree: true, childList: true}); }""")
+    t.show("https://a.example/")
+    assert t.p.evaluate("window.__work") == [], t.p.evaluate("window.__work")
+    t.show("https://a.example/", streams=[{"url": "https://a.example/v.mp4", "name": "v.mp4", "size_label": "1 MB"}])
+    assert t.p.evaluate("window.__work") == ["streams-list"], t.p.evaluate("window.__work")
+    t.show("https://a.example/")
+    assert "No direct media" in t.p.evaluate("document.getElementById('streams-list').textContent")
+    assert not t.errors, t.errors
+
+
 if __name__ == "__main__":
     sys.exit(main())

@@ -3,10 +3,31 @@ pub fn chrome_html() -> &'static str {
     static PAGE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     PAGE.get_or_init(|| {
         let font = crate::extensions::base64(include_bytes!("../assets/fonts/inter-latin.woff2"));
-        CHROME_HTML.replacen("__INTER_WOFF2__", &font, 1)
+        unpack().replacen("__INTER_WOFF2__", &font, 1)
     })
 }
 
+/// CHROME_HTML as build.rs packed it, to about a quarter of its size in the EXE.
+fn unpack() -> String {
+    use std::io::Read;
+    const PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/chrome.html.z"));
+    let mut page = String::new();
+    // The bytes are part of this EXE, so they unpack.
+    flate2::read::ZlibDecoder::new(PACKED).read_to_string(&mut page).expect("packed toolbar page");
+    page
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_packed_page_is_the_page() {
+        assert!(super::unpack() == super::CHROME_HTML);
+    }
+}
+
+/// The toolbar page. The app does not refer to it (build.rs reads it from this file and packs it), so
+/// the EXE holds the packed copy only.
+#[allow(dead_code)]
 pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -2438,6 +2459,11 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const newPanel = activeDrawer !== name;
     activeDrawer = name;
     if (name === 'bookmarks') renderLibrary();
+    if (name === 'downloads' && newPanel) {
+      // Nothing to glide from: the rows on screen last time are stale.
+      motionState.set(document.getElementById('downloads-list'), new Map());
+      renderDownloadsList(lastState);
+    }
     if (name === 'tabsearch') openTabSearch();
 
     sheet.dataset.panel = name;
@@ -3849,9 +3875,20 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     return (state.bookmarks || []).some(b => (b.folder || FAV) === FAV);
   }
 
+  // Writes a list only when it changed: most updates carry the same one, and a rewrite costs a new
+  // layout and replaces buttons that may be under the pointer.
+  const drawnHtml = new WeakMap();
+  function setHtml(el, html) { if (drawnHtml.get(el) !== html) { drawnHtml.set(el, html); el.innerHTML = html; } }
+
   // Downloads list: also called directly by the filters, so they respond without a native round trip.
+  // Drawn only while its panel is open: updates arrive every 750 ms during a download, and this is the
+  // largest part of one. Opening the panel draws it (toggleDrawer).
   function renderDownloadsList(state) {
-    if (!state) return;
+    if (!state || activeDrawer !== 'downloads') return;
+    // Total speed, in the panel's header.
+    const totalSpeed = state.downloads.filter(d => d.status === 'DOWNLOADING').reduce((acc, d) => acc + (d.speed_bps || 0), 0);
+    document.getElementById('dl-live-speed').textContent = totalSpeed > 0 ? '· ' + fmtBytes(totalSpeed) + '/s' : '';
+
     const statusBar = document.getElementById('dl-status-bar');
     statusBar.innerHTML = DL_STATUS_GROUPS.map(([k, label, f]) => {
       const n = state.downloads.filter(f).length;
@@ -4067,15 +4104,15 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     const seMenu = document.getElementById('engine-menu');
     if (state.global.search_engines && state.global.search_engines.length > 0) {
       const activeSe = state.global.search_engines[state.global.active_search_engine] || state.global.search_engines[0];
-      seBtn.innerHTML = getEngineLogoSvg(activeSe.name);
+      setHtml(seBtn, getEngineLogoSvg(activeSe.name));
       seBtn.title = 'Search Engine: ' + activeSe.name;
-      seMenu.innerHTML = state.global.search_engines.map((se, i) => `
+      setHtml(seMenu, state.global.search_engines.map((se, i) => `
         <button class="engine-opt ${i === state.global.active_search_engine ? 'active' : ''}"
                 onclick="send('SET_SEARCH_ENGINE:${i}'); closeEngineMenu();">
           ${getEngineLogoSvg(se.name)}
           <span>${escapeHtml(se.name)}</span>
         </button>
-      `).join('');
+      `).join(''));
     }
 
     drawAddress(isHome ? '' : (state.active_url || ''), state.active_site || '');
@@ -4131,7 +4168,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       dupBanner.style.display = 'none';
     }
 
-    document.getElementById('streams-list').innerHTML = state.streams.length === 0
+    setHtml(document.getElementById('streams-list'), state.streams.length === 0
       ? '<div class="meta">No direct media or file links detected on this page yet.</div>'
       : state.streams.map(s => `
           <div class="list-row" data-k="${escapeHtml(s.url)}">
@@ -4141,7 +4178,7 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
             </div>
             <button class="pill-btn pill-blue" onclick="send('ENQUEUE_DL:' + dlThreads() + '|${encodeAttr(s.url)}'); toggleDrawer('downloads');">⚡</button>
           </div>
-        `).join('');
+        `).join(''));
 
 
     const g = state.global;
@@ -4194,21 +4231,21 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
       ['images_enabled', 'Images', '', state.site.images_enabled],
       ['mobile_ua', 'Request mobile site', '', state.site.mobile_ua]]);
 
-    document.getElementById('userscripts-list').innerHTML = (!state.userscripts || state.userscripts.length === 0)
+    setHtml(document.getElementById('userscripts-list'), (!state.userscripts || state.userscripts.length === 0)
       ? '<div class="sr"><div class="sr-t"><b>No scripts</b><i>Put .js files in the scripts folder</i></div></div>'
       : state.userscripts.map(us => `
           <div class="sr">
             <div class="sr-t"><b>${escapeHtml(us.file_name)}</b><i>${escapeHtml(us.match_pattern)}, SHA ${escapeHtml(us.sha256.slice(0, 10))}</i></div>
             <button class="sb ${us.approved ? '' : 'pri'}" onclick="send('TOGGLE_SCRIPT:${encodeAttr(us.sha256)}')">${us.approved ? 'Approved' : 'Approve'}</button>
-          </div>`).join('');
+          </div>`).join(''));
 
-    document.getElementById('search-engines-list').innerHTML = (state.global.search_engines || []).map((se, i) => `
+    setHtml(document.getElementById('search-engines-list'), (state.global.search_engines || []).map((se, i) => `
       <div class="sr se-row">
         <div class="sr-t" title="${escapeHtml(se.query_url)}"><b>${escapeHtml(se.name)}</b><i style="white-space:nowrap">${escapeHtml(se.query_url)}</i></div>
         <button class="sb ${i === state.global.active_search_engine ? 'pri' : ''}" onclick="send('SET_SEARCH_ENGINE:${i}')">${i === state.global.active_search_engine ? 'Default' : 'Use'}</button>
         ${state.global.search_engines.length > 1 ? `<button class="sb red" aria-label="Remove ${escapeHtml(se.name)}" onclick="send('DEL_SEARCH_ENGINE:${i}')">Remove</button>` : ''}
       </div>
-    `).join('');
+    `).join(''));
 
     renderImport(state);
     renderPeek(state);
@@ -4229,13 +4266,6 @@ pub const CHROME_HTML: &str = r##"<!DOCTYPE html>
     renderPasswords(state);
 
     renderLibrary();
-
-    // Live total download speed in the Downloads header (the old sparkline elements are gone).
-    const totalSpeed = state.downloads
-      .filter(d => d.status === 'DOWNLOADING')
-      .reduce((acc, d) => acc + (d.speed_bps || 0), 0);
-    const liveSpdEl = document.getElementById('dl-live-speed');
-    if (liveSpdEl) liveSpdEl.textContent = totalSpeed > 0 ? '· ' + fmtBytes(totalSpeed) + '/s' : '';
 
     document.getElementById('btn-pause').textContent = state.paused_min ? 'Resume' : 'Pause 15 minutes';
     document.getElementById('pause-note').textContent = state.paused_min ? 'Paused, ' + state.paused_min + ' min left' : 'On for every site that has blocking on';
