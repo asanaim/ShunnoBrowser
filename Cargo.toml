@@ -1,6 +1,6 @@
 [package]
 name = "shunno-browser"
-version = "2.61.0"
+version = "2.62.0"
 edition = "2021"
 description = "Shunno Browser — Lightweight Desktop Web Browser & Native Multi-Threaded Download Manager"
 build = "build.rs"
@@ -76,6 +76,8 @@ windows = { version = "=0.62.2", features = [
 
 [build-dependencies]
 winres = "0.1.12"
+# The same as above: build.rs packs the toolbar page.
+flate2 = { version = "1.1", default-features = false, features = ["zlib-rs"] }
 
 [profile.release]
 opt-level = "z"
@@ -83,3 +85,20 @@ lto = true
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
+
+# The ad filter works on every request, so its libraries are compiled "s" and not "z": about a quarter
+# faster per request, for about 70 KB of EXE. Higher levels cost many times that.
+[profile.release.package.adblock]
+opt-level = "s"
+[profile.release.package.regex]
+opt-level = "s"
+[profile.release.package.regex-automata]
+opt-level = "s"
+[profile.release.package.regex-syntax]
+opt-level = "s"
+[profile.release.package.aho-corasick]
+opt-level = "s"
+[profile.release.package.memchr]
+opt-level = "s"
+[profile.release.package.flatbuffers]
+opt-level = "s"

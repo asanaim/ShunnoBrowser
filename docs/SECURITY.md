@@ -1,6 +1,6 @@
 # Shunno Browser: security and privacy
 
-State: v2.61.0. What is protected, how, and what is not.
+State: v2.62.0. What is protected, how, and what is not.
 
 ## Reporting a problem
 

@@ -1,4 +1,4 @@
-# Shunno Browser: architecture (`v2.61.0`)
+# Shunno Browser: architecture (`v2.62.0`)
 
 ## 1. Process and window model
 - **Window and event loop (`tao`):** a native Win32 window with two kinds of child web views (`wry`, Edge WebView2): the toolbar (`chrome_wv`) and one per loaded tab (`BrowserTab.webview`). One thread owns them all; whatever takes time runs on `tokio` workers and comes back as an `AppEvent`.
@@ -34,7 +34,7 @@ The address a tab shows is `state::Place`, fed by `NavigationStarting`, `SourceC
 - `src/scriptlets.rs`: the wrapper around a site's scriptlets and Shunno's own small set, used until the published resources are there.
 - `src/downloader.rs`: segmented HTTP downloads, HLS and DASH through FFmpeg, yt-dlp, queue, helper tools.
 - `src/passwords.rs`, `src/permissions.rs`, `src/https_guard.rs`, `src/secure_dns.rs`, `src/extensions.rs` (packages, their signatures, updates that take their place at the next start), `src/importer.rs`, `src/updater.rs`, `src/userscripts.rs`, `src/little.rs` (Little Shunno, one instance per profile, default browser).
-- `src/ui_chrome.rs`: the toolbar page, one HTML document. `src/bin/sign_update.rs`: signer used by CI.
+- `src/ui_chrome.rs`: the toolbar page, one HTML document, which `build.rs` packs into the EXE. `src/bin/sign_update.rs`: signer used by CI.
 - `assets/js/content_guard.js`: the page script (hiding rules, download button, password menu, find, element picker, Peek). `scriptlet_page.js`, `stream_replace.js`, `reader.js`, `tab_*.js`, `offline_page.js`: see their first lines.
 
 ## 5. Tests

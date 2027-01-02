@@ -1,3 +1,10 @@
+## v2.62.0
+
+### Changed
+- A smaller EXE: the toolbar page is stored compressed.
+- The ad filter checks each request faster.
+- The toolbar does much less work for each update: the downloads list is drawn only while its panel is open, and other lists only when they change.
+
 ## v2.61.0
 
 ### Added
